@@ -67,5 +67,10 @@ proptest.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Include RAM-backed mounts in the comparison oracle when the test's temp folder is on tmpfs.
+# The production probe already asks the actual volume directly instead of enumerating disks.
+sysinfo = { workspace = true, features = ["linux-tmpfs"] }
+
 [lints]
 workspace = true

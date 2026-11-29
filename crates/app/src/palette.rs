@@ -930,7 +930,7 @@ mod tests {
         assert_eq!(metro.metrics.control_radius, 0.0);
         let fluent = builtins()[8];
         assert_eq!(fluent.id, "fluent");
-        assert_eq!(fluent.icon_set.as_deref(), Some("metro"));
+        assert_eq!(fluent.icon_set.as_deref(), Some("fluent"));
         assert_eq!(fluent.controls.button, ButtonLook::Fluent);
         assert_eq!(fluent.controls.scroll, ScrollLook::Overlay);
         assert_eq!(fluent.metrics.list_row, 40.0);

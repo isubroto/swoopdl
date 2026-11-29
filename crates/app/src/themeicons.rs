@@ -279,6 +279,13 @@ fn colour(s: &str) -> Option<(usize, bool)> {
 /// A built-in set's files, by size: their names as in its folder
 /// (`assets/themes/<set>/icons/<size>/<name>`).
 macro_rules! builtin_files {
+    ($dir:literal; all: [$($f:literal),* $(,)?]) => {
+        builtin_files!($dir;
+            16: [$($f),*];
+            24: [$($f),*];
+            32: [$($f),*];
+            48: [$($f),*])
+    };
     ($dir:literal; $($px:literal: [$($f:literal),* $(,)?]);* $(;)?) => {{
         let mut files: Vec<(u32, &'static str, Arc<[u8]>)> = Vec::new();
         $($(files.push((
@@ -328,34 +335,38 @@ static SETS: LazyLock<Mutex<HashMap<String, Arc<Set>>>> = LazyLock::new(|| {
         32: ["ui-to-tray-symbolic.png"];
         48: ["ui-to-tray-symbolic.png"]);
     sets.insert("metro".to_owned(), Arc::new(Set::from_files(metro, true)));
+    let fluent = builtin_files!("fluent"; all: [
+            "cat-all.svg", "cat-compressed.svg", "cat-documents.svg", "cat-finished.svg",
+            "cat-folder-open.svg", "cat-folder.svg", "cat-music.svg", "cat-programs.svg",
+            "cat-queues.svg", "cat-torrents.svg", "cat-unfinished.svg", "cat-video.svg",
+            "ft-archive.svg", "ft-audio.svg", "ft-code.svg", "ft-disk-image.svg",
+            "ft-document.svg", "ft-executable.svg", "ft-font.svg", "ft-generic.svg",
+            "ft-image.svg", "ft-pdf.svg", "ft-presentation.svg", "ft-spreadsheet.svg",
+            "ft-text.svg", "ft-torrent.svg", "ft-video.svg", "misc-down.svg",
+            "misc-emblem-ok.svg", "misc-remove.svg", "misc-up.svg", "st-complete.svg",
+            "st-downloading.svg", "st-error.svg", "st-paused.svg", "st-queued.svg",
+            "st-seeding.svg", "tb-add-torrent.svg", "tb-add-url.svg", "tb-delete-completed.svg",
+            "tb-delete.svg", "tb-options.svg", "tb-resume.svg", "tb-scheduler.svg",
+            "tb-start-queue.svg", "tb-stop-all.svg", "tb-stop-queue.svg", "tb-stop.svg",
+            "ui-close.svg", "ui-maximize.svg", "ui-minimize.svg", "ui-restore.svg",
+            "ui-to-tray-symbolic.png"]);
+    sets.insert("fluent".to_owned(), Arc::new(Set::from_files(fluent, true)));
     // Original rounded Mac symbols, optically weighted at each size; no system artwork.
-    let mac = builtin_files!("mac";
-        16: ["tb-add-url.svg", "tb-add-torrent.svg", "tb-resume.svg", "tb-stop.svg",
+    let mac = builtin_files!("mac"; all: [
+            "tb-add-url.svg", "tb-add-torrent.svg", "tb-resume.svg", "tb-stop.svg",
             "tb-stop-all.svg", "tb-delete.svg", "tb-delete-completed.svg", "tb-options.svg",
             "tb-scheduler.svg", "tb-start-queue.svg", "tb-stop-queue.svg", "cat-all.svg",
             "cat-compressed.svg", "cat-documents.svg", "cat-music.svg", "cat-programs.svg",
             "cat-video.svg", "cat-torrents.svg", "cat-unfinished.svg", "cat-finished.svg",
             "cat-queues.svg", "cat-folder.svg", "cat-folder-open.svg", "misc-emblem-ok.svg",
-            "misc-up.svg", "misc-down.svg", "misc-remove.svg", "ft-generic.svg", "ft-archive.svg",
-            "ft-audio.svg", "ft-video.svg", "ft-image.svg", "ft-document.svg", "ft-pdf.svg",
-            "ft-spreadsheet.svg", "ft-presentation.svg", "ft-text.svg", "ft-code.svg",
-            "ft-executable.svg", "ft-disk-image.svg", "ft-font.svg", "ft-torrent.svg",
-            "st-complete.svg", "st-downloading.svg", "st-paused.svg", "st-queued.svg",
-            "st-error.svg", "st-seeding.svg", "ui-minimize.svg", "ui-maximize.svg",
-            "ui-restore.svg", "ui-close.svg", "ui-to-tray.svg"];
-        24: ["tb-add-url.svg", "tb-add-torrent.svg", "tb-resume.svg", "tb-stop.svg",
-            "tb-stop-all.svg", "tb-delete.svg", "tb-delete-completed.svg", "tb-options.svg",
-            "tb-scheduler.svg", "tb-start-queue.svg", "tb-stop-queue.svg", "cat-all.svg",
-            "cat-compressed.svg", "cat-documents.svg", "cat-music.svg", "cat-programs.svg",
-            "cat-video.svg", "cat-torrents.svg", "cat-unfinished.svg", "cat-finished.svg",
-            "cat-queues.svg", "cat-folder.svg", "cat-folder-open.svg", "misc-emblem-ok.svg",
-            "misc-up.svg", "misc-down.svg", "misc-remove.svg", "ft-generic.svg", "ft-archive.svg",
-            "ft-audio.svg", "ft-video.svg", "ft-image.svg", "ft-document.svg", "ft-pdf.svg",
-            "ft-spreadsheet.svg", "ft-presentation.svg", "ft-text.svg", "ft-code.svg",
-            "ft-executable.svg", "ft-disk-image.svg", "ft-font.svg", "ft-torrent.svg",
-            "st-complete.svg", "st-downloading.svg", "st-paused.svg", "st-queued.svg",
-            "st-error.svg", "st-seeding.svg", "ui-minimize.svg", "ui-maximize.svg",
-            "ui-restore.svg", "ui-close.svg", "ui-to-tray.svg"]);
+            "misc-up.svg", "misc-down.svg", "misc-remove.svg", "ft-generic.svg",
+            "ft-archive.svg", "ft-audio.svg", "ft-video.svg", "ft-image.svg",
+            "ft-document.svg", "ft-pdf.svg", "ft-spreadsheet.svg", "ft-presentation.svg",
+            "ft-text.svg", "ft-code.svg", "ft-executable.svg", "ft-disk-image.svg",
+            "ft-font.svg", "ft-torrent.svg", "st-complete.svg", "st-downloading.svg",
+            "st-paused.svg", "st-queued.svg", "st-error.svg", "st-seeding.svg",
+            "ui-minimize.svg", "ui-maximize.svg", "ui-restore.svg", "ui-close.svg",
+            "ui-to-tray.svg"]);
     sets.insert("mac".to_owned(), Arc::new(Set::from_files(mac, true)));
     // GNOME's adwaita-icon-theme 51.0 (LGPL-3, assets/themes/adwaita/icons/LICENSE), its files
     // as GNOME ships them: colour pictures at 16 pixels and drawings above, one-colour symbolic
@@ -899,7 +910,9 @@ mod tests {
     #[test]
     fn every_built_in_icon_file_is_a_need_and_carried() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/themes");
-        for name in ["metro", "mac", "adwaita", "breeze", "luna", "aero", "aqua"] {
+        for name in [
+            "metro", "fluent", "mac", "adwaita", "breeze", "luna", "aero", "aqua",
+        ] {
             let carried = set(name).unwrap();
             let mut n = 0;
             for px in SIZES {
@@ -931,7 +944,9 @@ mod tests {
     /// drawing's largest scales cleanly), so no picture is stretched.
     #[test]
     fn pictures_come_in_every_size_the_loader_asks_for() {
-        for name in ["metro", "mac", "adwaita", "breeze", "luna", "aero", "aqua"] {
+        for name in [
+            "metro", "fluent", "mac", "adwaita", "breeze", "luna", "aero", "aqua",
+        ] {
             let set = set(name).unwrap();
             for (need, _) in NEEDS {
                 let sizes: Vec<u32> = SIZES

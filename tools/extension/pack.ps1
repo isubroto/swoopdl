@@ -8,8 +8,24 @@
 #   target/extension/sdl-firefox.xpi  - the firefox folder, zipped (Firefox needs it signed by AMO
 #                                       to install for good; about:debugging loads it unsigned)
 #   target/extension/sdl-chrome-store.zip - what is uploaded to the Chrome Web Store (see below)
+#   target/extension/sdl-safari.zip - web assets for the macOS app extension build
+#   target/extension/sdl-chromium.crx - signed offline package when the project key is available
 # Both manifests get the app's version (Cargo.toml), so an extension and its app always match.
+[CmdletBinding()]
+param([string]$CrxKey = $env:SDL_CRX_KEY, [string]$ChromiumExe = $env:SDL_CRX_BROWSER)
 $ErrorActionPreference = "Stop"
+if (-not $CrxKey -and $IsWindows -and $env:LOCALAPPDATA) {
+  $localKey = Join-Path $env:LOCALAPPDATA 'Swoopdl/ExtensionSigning/offline-crx.pem'
+  if (Test-Path -LiteralPath $localKey -PathType Leaf) { $CrxKey = $localKey }
+}
+if ($CrxKey -and -not $ChromiumExe -and $IsWindows) {
+  $ChromiumExe = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) |
+    Where-Object { $_ } | ForEach-Object {
+      Join-Path $_ 'Google/Chrome/Application/chrome.exe'
+      Join-Path $_ 'Microsoft/Edge/Application/msedge.exe'
+    } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+}
+if ([bool]$CrxKey -ne [bool]$ChromiumExe) { throw 'Set SDL_CRX_KEY and SDL_CRX_BROWSER, or pass -CrxKey and -ChromiumExe.' }
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $src = Join-Path $root "extension"
 # Joined part by part: .NET (the zips below) takes a backslash literally on Linux and macOS.
@@ -55,7 +71,9 @@ Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $bundle = Join-Path $out "bundle"
 if (Test-Path -LiteralPath $bundle) { Remove-Item -LiteralPath $bundle -Recurse -Force }
 New-Item -ItemType Directory -Force $bundle | Out-Null
-Copy-Item -LiteralPath (Join-Path $out "chromium") -Destination $bundle -Recurse
+foreach ($kind in "chromium", "firefox", "safari") {
+  Copy-Item -LiteralPath (Join-Path $out $kind) -Destination $bundle -Recurse
+}
 # Firefox's XPI is copied after the browser packages are zipped below.
 foreach ($helper in "install-local.ps1", "install-local.sh", "Set up browser extension.command") {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $helper) -Destination $bundle
@@ -63,7 +81,7 @@ foreach ($helper in "install-local.ps1", "install-local.sh", "Set up browser ext
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "LOCAL-SETUP.txt") -Destination (Join-Path $bundle "README.txt")
 # The zips have manifest.json at their root. Entries are named with "/" as zip requires
 # (Windows PowerShell's CreateFromDirectory writes "\", which Firefox rejects).
-foreach ($pair in @(@("chromium", "sdl-chromium.zip"), @("firefox", "sdl-firefox.xpi"), @("chrome-store", "sdl-chrome-store.zip"))) {
+foreach ($pair in @(@("chromium", "sdl-chromium.zip"), @("firefox", "sdl-firefox.xpi"), @("safari", "sdl-safari.zip"), @("chrome-store", "sdl-chrome-store.zip"))) {
   $dir = (Resolve-Path (Join-Path $out $pair[0])).Path
   $zip = Join-Path $out $pair[1]
   if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
@@ -75,8 +93,17 @@ foreach ($pair in @(@("chromium", "sdl-chromium.zip"), @("firefox", "sdl-firefox
     }
   } finally { $archive.Dispose() }
 }
-"built $out (chromium, firefox, safari, chrome-store, sdl-chromium.zip, sdl-firefox.xpi, sdl-chrome-store.zip; version $version)"
+"built $out (sdl-chromium.zip, sdl-firefox.xpi, sdl-safari.zip, sdl-chrome-store.zip; version $version)"
 Copy-Item -LiteralPath (Join-Path $out "sdl-firefox.xpi") -Destination $bundle
+Copy-Item -LiteralPath (Join-Path $out "sdl-chromium.zip") -Destination $bundle
+Copy-Item -LiteralPath (Join-Path $out "sdl-safari.zip") -Destination $bundle
+if ($CrxKey) {
+  & node (Join-Path $PSScriptRoot 'pack-crx.mjs') $ChromiumExe (Join-Path $out 'chromium') $CrxKey (Join-Path $out 'sdl-chromium.crx') (Join-Path $src 'chromium-offline-public-key.txt')
+  if ($LASTEXITCODE) { throw 'Chromium CRX packing failed.' }
+  Copy-Item -LiteralPath (Join-Path $out 'sdl-chromium.crx') -Destination $bundle
+} else {
+  Write-Warning 'Offline CRX skipped: set SDL_CRX_KEY and SDL_CRX_BROWSER on the packaging machine.'
+}
 $localZip = Join-Path $out "sdl-local.zip"
 if (Test-Path -LiteralPath $localZip) { Remove-Item -LiteralPath $localZip -Force }
 $archive = [System.IO.Compression.ZipFile]::Open($localZip, [System.IO.Compression.ZipArchiveMode]::Create)

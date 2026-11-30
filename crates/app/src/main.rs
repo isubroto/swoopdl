@@ -22,6 +22,7 @@ mod grabber;
 mod headless;
 mod help;
 mod helpers;
+mod huggingface;
 mod i18n;
 mod icons;
 mod langpick;
@@ -227,6 +228,9 @@ fn main() -> std::process::ExitCode {
     }
     // A server (#157): the app without a window.
     let all: Vec<String> = std::env::args().skip(1).collect();
+    if all.as_slice() == ["--locate-installation"] {
+        return extension::locate_installation();
+    }
     let code = if headless::asked(&all) {
         headless::main(all)
     } else {

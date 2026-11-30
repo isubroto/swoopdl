@@ -8,6 +8,17 @@ The extension files are built from this repository and bundled with Windows, Lin
 
 The setup helpers detect Chrome, Edge, Brave, and Firefox. Chromium-family browsers that support **Load unpacked** can use the same Chromium folder manually. Browser forks and sandboxed packages may need additional native messaging support; see [connection troubleshooting](browser-help.md#linux-sandbox).
 
+### Offline packages
+
+- **Chromium:** Extract `sdl-chromium.zip` and use **Load unpacked** in Chrome, Edge, Brave, or another compatible Chromium browser. The ZIP and the unpacked directory share one stable extension ID. If upgrading an unpacked copy from 0.1.8, remove the old browser entry and load the 0.1.9 folder after updating Swoopdl.
+- **Firefox:** Use `sdl-firefox.xpi` for a temporary install. Mozilla-signed unlisted XPIs can be distributed independently of a public store listing.
+- **Safari:** `sdl-safari.zip` contains the web assets. The macOS app build packages them with the native relay in `Swoopdl.app`.
+- **Combined:** `sdl-local.zip` and the installed extension directory include unpacked folders for Chromium, Firefox, and Safari, their archives, and setup scripts. A build with the project signing key includes the Chromium CRX.
+
+`tools/extension/pack.ps1 -CrxKey <private-key.pem> -ChromiumExe <browser-executable>` additionally builds `sdl-chromium.crx`. Use the project key corresponding to `extension/chromium-offline-public-key.txt`. Keep the private key outside the repository and pass it to other packaging machines through `SDL_CRX_KEY` with `SDL_CRX_BROWSER`. On the Windows build machine, packaging also checks `%LOCALAPPDATA%\Swoopdl\ExtensionSigning\offline-crx.pem`. The CRX uses a separate signing key and extension ID. Chrome's standard Windows and macOS installs use **Load unpacked** for local testing. The CRX is for supported packed-extension routes such as Linux.
+
+If the toolbar says Swoopdl cannot connect, click **Locate Swoopdl…** on Windows or Linux. The repair launcher opens a folder picker and registers the native messaging helper from the selected installation. Approve the browser prompt if shown. Reopen the popup after setup to check the connection. The Windows installer and Linux .deb/.rpm install the launcher. For an older or unpacked Windows installation without it, run `./install-local.ps1 -InstallRepairLauncher` from the updated extension folder. This registers it only for the current Windows user and does not require reinstalling Swoopdl. For macOS, use the bundled setup helper to choose the folder.
+
 ## Set it up
 
 There are two parts: register the bundled native messaging helper, then load the extension in your browser. Use the instructions for your platform below. Keep Swoopdl and its extension folder in the same permanent location after setup.
@@ -33,6 +44,8 @@ To choose a browser explicitly, run the bundled helper from PowerShell:
 
 Supported choices are `Auto`, `Chrome`, `Edge`, `Brave`, `Firefox`, and `Both` (Chrome and Firefox).
 
+The setup script looks beside the bundle, under `SubrotoSaha\sdl` in both Program Files folders, and in standard Swoopdl install locations. Use `-AppDir` to select a custom directory containing `swoopdl.exe` and `swoopdl-nmhost.exe`. Per-user native host manifests live under `%LOCALAPPDATA%\Swoopdl\NativeMessagingHosts` even when the app is in Program Files.
+
 ### Linux
 
 For a .deb or .rpm installation, choose **Swoopdl Browser Setup** from the applications menu, or run:
@@ -41,7 +54,7 @@ For a .deb or .rpm installation, choose **Swoopdl Browser Setup** from the appli
 sh /usr/share/swoopdl/extension/install-local.sh
 ```
 
-For the extracted tar.gz package, run `sh extension/install-local.sh` from its folder. The helper registers the adjacent native messaging host for your user, then opens the browser's local setup page. Use `--browser chromium` or `--browser firefox` to select a family.
+For the extracted tar.gz package, run `sh extension/install-local.sh` from its folder. The helper checks the package layout and common Linux binary directories, then registers the host and opens the browser setup page. Use `--app-dir /path/to/bin` for a custom directory, or `--browser chromium` or `--browser firefox` to select a family.
 
 An AppImage mount is temporary. Extract the AppImage into a permanent folder before using local browser setup:
 
@@ -81,7 +94,7 @@ The setup helper prints the correct local folder. On Windows, it is the `extensi
 
 ### Safari (macOS)
 
-Safari integration is not included in the current Chromium/Firefox packages. Use a supported browser or paste download URLs into Swoopdl. Safari extension source remains available for development; these installation steps do not enable it.
+Open the installed `Swoopdl.app`, then enable Swoopdl in **Safari → Settings → Extensions**. The macOS build embeds `Swoopdl.appex` inside the app. The Safari ZIP is for the macOS build or testing the web assets. Without Apple distribution signing, the embedded extension is a development build and Safari requires its developer testing setting to load it.
 
 ### From the plain zip
 
@@ -99,7 +112,7 @@ Install the matching Swoopdl package and use its bundled extension files. Reload
 
 When you click a download, the extension checks SDL's Options:
 
-- **Options → General → Use advanced browser integration** must be on. Turn it off to send nothing to SDL.
+- **Options → General → Use advanced browser integration** turns on automatic download capture. Manual actions, including the video button, can still send a download you choose.
 - **Options → General → Capture downloads from the following browsers** must have your browser ticked.
 - **Options → File types → Automatically start downloading the following file types** must list the file's type. The list starts with the usual ones: ZIP, RAR, 7Z, EXE, MSI, ISO, DMG, DEB, RPM, APPIMAGE, MP3, MP4, MKV, WEBM, PDF, AI models such as GGUF and SAFETENSORS, 3D files such as GLB and STL, and many more. Anything else can be added to the list.
 - **Options → File types → Don't start downloading automatically from the following sites** must not list the site. Names are separated by spaces, and `*` matches any part, as in `*.update.microsoft.com`. **Edit list ...** below it lists whole addresses to leave alone, one per line (`https://example.com/private/*`).
@@ -207,18 +220,20 @@ If SDL can't be reached when you choose one of these, the help page opens at the
 ## The download button over videos
 
 
-Point at a video on a web page and a small **Download video** button appears at its edge. Click it and SDL's **Download video from a page** window opens and looks up the qualities it can download. It takes the video you clicked: its own file when it plays one, or the stream the player loaded (HLS or DASH), else the page. When the button can't tell which one you mean, the toolbar button's [Media on this page](#media-on-this-page) lists them all. Embedded players work too, and your sign-in for the site, the page that embeds the player and your browser's User-Agent go with it, so videos for members, or that play only on the site that embeds them, can be downloaded. Sound players get the button too.
+Hover a video or focus its player with the keyboard to show **Download with Swoopdl** near the top-right edge. Click it to open SDL's **Download video from a page** window, which looks up available qualities. It uses the video you picked, the stream its player loaded (HLS or DASH), or the page address. If it cannot identify the video, check [Media on this page](#media-on-this-page) in the toolbar popup. Embedded players and visible audio controls can also show the button.
 
-It stays out of the way: it shows only while you point at a video (or the player has the keyboard's focus; **Tab** then moves to the button), fades when the pointer rests, and leaves out small videos and short muted loops (animated pictures, backgrounds). In fullscreen it follows the video when the player allows it. On a copy-protected video (DRM) it says that the video can't be saved.
+The button and its menu follow the site's light or dark mode and update when the page switches themes. If an embedded player exposes no theme, SDL uses its parent page's theme when both pages share an origin. The browser's color preference supplies the fallback.
+
+The button fades when the pointer leaves or rests, during playback and while paused. It stays visible while you use its controls or focus the player with the keyboard. It skips tiny players and small short muted loops such as animated backgrounds. In fullscreen it follows the video when the player allows it. On copy-protected video (DRM), it reports that the video cannot be saved.
 
 - **Move it**: drag it anywhere along the video's edge; it snaps to the nearest edge and stays there on that site.
-- **Its menu** (the arrow next to it): **Hide on this video**, **Never on** the site (SDL remembers the site), and **Button settings...**, which opens SDL's Options.
+- **Its menu** (the arrow next to it): see media detected in the player's frame, with format, resolution, and size where available. Select a file to send it to SDL or a stream to open its desktop quality picker. Protected items are marked and cannot be selected. The menu also includes **Hide on this video**, **Never on** the site, and **Button settings...**.
 - **Turn it off, or see the sites it stays off**: **Options → General → Customize SDL Download panels in browsers → Edit...**.
 
 ![The Download panels settings: the button on or off, and the sites it never shows on](images/help/download-panels.webp)
 *Options → General → Edit...: turn the button off, or list sites it never shows on.*
 
-The button follows the rest of the integration: it doesn't show when **Use advanced browser integration** is off or the browser is unticked.
+The video button uses the **Download panels** settings independently of automatic capture. The browser must be enabled and have permission to read the site. You can turn the button off globally or hide it for a site.
 
 ## Keys to force or prevent capture
 

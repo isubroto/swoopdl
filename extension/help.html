@@ -19,6 +19,15 @@
   <h1>Browser integration</h1>
   <p class="lead">This guide is bundled with Swoopdl. It does not load websites, submit diagnostics, or require an internet connection.</p>
   <section id="not-installed"><h2>Desktop app or host not installed</h2><p>Install Swoopdl with browser integration selected. If you installed the extension before the app, finish the desktop installation, then reload the extension. The extension needs the <code>com.swoopdl.host</code> Native Messaging host registered by the installer.</p></section>
+  <section id="locate"><h2>Locate Swoopdl</h2>
+    <p>Run the setup helper from the extension folder shipped with Swoopdl. Select the installed app folder in the setup helper. Your browser cannot register the native host itself.</p>
+    <ul>
+      <li><strong>Windows:</strong> Open <b>Swoopdl Browser Setup</b> from Start. If the browser says the launcher is missing, run <code>.\install-local.ps1 -InstallRepairLauncher</code> once from the updated extension folder. Then try <b>Locate Swoopdl…</b> again.</li>
+      <li><strong>macOS or Linux:</strong> Run <code>sh install-local.sh --choose-app-dir</code> from the extension folder. You can also pass the path with <code>--app-dir</code>.</li>
+      <li><strong>Safari:</strong> Open the installed <code>Swoopdl.app</code> and enable its extension in Safari Settings. Safari uses the native relay inside the app.</li>
+    </ul>
+    <p>After setup, reopen this popup to check the connection.</p>
+  </section>
   <section id="forbidden"><h2>Browser access is restricted</h2><p>Confirm the extension is enabled and allowed to access the required sites. Check enterprise/browser restrictions if Native Messaging is disabled by policy.</p></section>
   <section id="not-running"><h2>Swoopdl is not responding</h2><p>Start the desktop app, wait for it to finish opening, then reopen the extension. Try repairing the Swoopdl desktop installation if the connection still fails.</p></section>
   <section id="host-failed"><h2>Native host could not connect</h2><p>Restart the browser and the desktop app. Verify the installer registered the host and that the executable path still exists. Reinstall or repair Swoopdl if the registration is stale.</p></section>

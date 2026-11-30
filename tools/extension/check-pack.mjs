@@ -14,6 +14,7 @@ const cargo = readFileSync(new URL("Cargo.toml", root), "utf8");
 const version = cargo.match(/^version\s*=\s*"([^"]+)"/m)[1];
 const ipc = readFileSync(new URL("crates/ipc/src/extension.rs", root), "utf8");
 const unpackedId = ipc.match(/UNPACKED_ID: &str = "([a-p]{32})"/)[1];
+const offlineId = ipc.match(/OFFLINE_CRX_ID: &str = "([a-p]{32})"/)[1];
 const firefoxId = ipc.match(/FIREFOX_ID: &str = "([^"]+)"/)[1];
 
 // A Chromium extension's ID: the first 32 hex digits of SHA-256 of its public key, 0-f as a-p.
@@ -51,13 +52,32 @@ for (const kind of ["chromium", "chrome-store", "firefox", "safari"]) {
     assert.ok(m.permissions.includes("nativeMessaging"), "Safari: the app extension is reached by native messaging");
   }
 }
-for (const zip of ["sdl-chromium.zip", "sdl-firefox.xpi", "sdl-chrome-store.zip"]) {
+for (const zip of ["sdl-chromium.zip", "sdl-firefox.xpi", "sdl-safari.zip", "sdl-chrome-store.zip"]) {
   assert.ok(existsSync(new URL(zip, out)), zip);
 }
 const bundle = new URL("bundle/", out);
-for (const file of ["chromium/manifest.json", "sdl-firefox.xpi", "install-local.ps1", "install-local.sh", "README.txt", "Set up browser extension.command"]) {
+for (const file of ["chromium/manifest.json", "firefox/manifest.json", "safari/manifest.json", "sdl-chromium.zip", "sdl-firefox.xpi", "sdl-safari.zip", "install-local.ps1", "install-local.sh", "README.txt", "Set up browser extension.command"]) {
   assert.ok(existsSync(new URL(file, bundle)), `offline bundle: ${file}`);
 }
-assert.equal(JSON.parse(readFileSync(new URL("chromium/manifest.json", bundle), "utf8")).version, version);
+const offlineKey = readFileSync(new URL("extension/chromium-offline-public-key.txt", root), "utf8").trim();
+assert.equal(idOf(offlineKey), offlineId, "offline CRX key matches the native host's allowed ID");
+const setup = readFileSync(new URL("install-local.ps1", bundle), "utf8");
+assert.ok(setup.includes(`$expectedChromeId = '${unpackedId}'`), "Windows setup checks the unpacked Chromium identity");
+assert.ok(setup.includes(`$expectedOfflineId = '${offlineId}'`), "Windows setup checks the offline CRX identity");
+const crx = new URL("sdl-chromium.crx", bundle);
+if (existsSync(crx)) {
+  const packed = readFileSync(crx);
+  assert.equal(packed.toString("ascii", 0, 4), "Cr24");
+  assert.equal(packed.readUInt32LE(4), 3);
+  const headerEnd = 12 + packed.readUInt32LE(8);
+  assert.ok(packed.subarray(12, headerEnd).includes(Buffer.from(offlineKey, "base64")));
+  assert.equal(packed.toString("binary", headerEnd, headerEnd + 4), "PK\x03\x04");
+  assert.deepEqual(packed, readFileSync(new URL("sdl-chromium.crx", out)));
+} else if (process.env.SDL_CRX_KEY) {
+  assert.fail("CRX missing from bundle despite configured project signing key");
+}
+const bundledChromium = JSON.parse(readFileSync(new URL("chromium/manifest.json", bundle), "utf8"));
+assert.equal(bundledChromium.version, version);
+assert.equal(idOf(bundledChromium.key), unpackedId, "offline bundle uses the unpacked Chromium identity");
 assert.ok(existsSync(new URL("sdl-local.zip", out)), "offline bundle archive");
 console.log(`packages and offline bundle ok (version ${version}, unpacked ID ${unpackedId})`);

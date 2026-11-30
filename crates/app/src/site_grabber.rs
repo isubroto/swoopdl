@@ -13,12 +13,44 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use url::Url;
+
+/// GitHub's supported archive endpoint, deliberately for the whole default branch.
+/// A folder URL does not identify an unambiguous ref (branch names may contain slashes).
+pub(crate) fn repository_archive(seed: &Url) -> Option<Url> {
+    if seed.scheme() != "https"
+        || seed.host_str() != Some("github.com")
+        || seed.port().is_some()
+        || !seed.username().is_empty()
+        || seed.password().is_some()
+    {
+        return None;
+    }
+    let mut parts = seed.path_segments()?;
+    let owner = parts.next()?;
+    let name = parts.next()?;
+    let repo = name.strip_suffix(".git").unwrap_or(name);
+    let safe = |s: &str| {
+        !s.is_empty()
+            && s != "."
+            && s != ".."
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    if !safe(owner) || !safe(repo) {
+        return None;
+    }
+    Url::parse(&format!(
+        "https://api.github.com/repos/{owner}/{repo}/zipball"
+    ))
+    .ok()
+}
 mod results;
 mod view;
 mod wizard;
 use wizard::{ProjectTemplate, WizardStep};
 
 pub enum SiteAction {
+    RepositoryArchive(Url),
     StartExploring(ProjectId),
     StopExploring(ProjectId),
     CheckCandidates(ProjectId, Vec<(sdl_grabber::UrlKey, bool)>),
@@ -864,6 +896,64 @@ impl SiteGrabber {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[ignore = "Live GitHub archive test; downloads the small public octocat/Hello-World ZIP"]
+    async fn live_public_repository_archive_uses_normal_engine() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("repository.zip");
+        let seed = "https://github.com/octocat/Hello-World/tree/master"
+            .parse()
+            .unwrap();
+        let download = sdl_engine::Download::start(
+            sdl_engine::Request {
+                url: repository_archive(&seed).unwrap(),
+                headers: Default::default(),
+                dest: sdl_engine::Destination::File(output.clone()),
+            },
+            sdl_engine::Options {
+                proxy: sdl_engine::Proxy::None,
+                ..Default::default()
+            },
+        );
+        let result = tokio::time::timeout(std::time::Duration::from_secs(45), download.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(result.size > 0 && result.size < 1_048_576);
+        let bytes = std::fs::read(output).unwrap();
+        assert!(bytes.starts_with(b"PK\x03\x04"));
+    }
+    #[test]
+    fn repository_archives_use_the_whole_default_branch_without_importing_secrets() {
+        for path in [
+            "repo",
+            "repo.git",
+            "repo/tree/feature/topic/app",
+            "repo/blob/main/README.md",
+        ] {
+            let url = Url::parse(&format!(
+                "https://github.com/Owner/{path}?token=secret#folder"
+            ))
+            .unwrap();
+            assert_eq!(
+                repository_archive(&url).unwrap().as_str(),
+                "https://api.github.com/repos/Owner/repo/zipball"
+            );
+        }
+        for input in [
+            "http://github.com/Owner/repo",
+            "https://github.com.evil.test/Owner/repo",
+            "https://github.com:444/Owner/repo",
+            "https://secret@github.com/Owner/repo",
+            "https://github.com/Owner",
+            "https://github.com/Owner/repo%2Fother",
+        ] {
+            assert!(
+                repository_archive(&Url::parse(input).unwrap()).is_none(),
+                "{input}"
+            );
+        }
+    }
     #[test]
     fn site_grabber_nonempty_base_uses_safe_project_subfolder() {
         let dir = tempfile::tempdir().unwrap();

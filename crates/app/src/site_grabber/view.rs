@@ -5,7 +5,7 @@ use egui::{Align, Button, Layout, Rect, RichText, Ui, UiBuilder, vec2};
 const WIDTH: f32 = 820.0;
 const HEIGHT: f32 = 620.0;
 
-fn region<R>(ui: &mut Ui, rect: Rect, body: impl FnOnce(&mut Ui) -> R) -> R {
+pub(super) fn region<R>(ui: &mut Ui, rect: Rect, body: impl FnOnce(&mut Ui) -> R) -> R {
     ui.scope_builder(
         UiBuilder::new()
             .max_rect(rect)
@@ -21,6 +21,25 @@ fn region<R>(ui: &mut Ui, rect: Rect, body: impl FnOnce(&mut Ui) -> R) -> R {
 pub(super) fn note(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).color(crate::theme::colors().muted));
 }
+pub(super) fn selection_text(selected: bool, text: impl Into<String>) -> RichText {
+    let text = RichText::new(text);
+    if selected {
+        text.color(crate::theme::colors().selection_text)
+    } else {
+        text
+    }
+}
+pub(super) fn report_reason(url: &Url, reason: &str) -> String {
+    // Old saved reports remain readable without rewriting the project's history.
+    if matches!(
+        reason,
+        "Robots disallows the destination" | "Robots disallows this download"
+    ) {
+        sdl_grabber::robots::denial_reason(url)
+    } else {
+        reason.to_owned()
+    }
+}
 pub(super) fn field(ui: &mut Ui, label: &str, value: &mut String, password: bool) {
     let label = ui.label(label);
     ui.add_sized(
@@ -29,14 +48,34 @@ pub(super) fn field(ui: &mut Ui, label: &str, value: &mut String, password: bool
     )
     .labelled_by(label.id);
 }
-fn primary(ui: &mut Ui, label: &str, enabled: bool) -> egui::Response {
-    let c = crate::theme::colors();
-    ui.add_enabled(
-        enabled,
+pub(super) fn primary_button(label: &str) -> Button<'_> {
+    let button = Button::new(label).min_size(vec2(112.0, 30.0));
+    if crate::dialogs::fluent_active() {
+        let c = crate::theme::colors();
         Button::new(RichText::new(label).color(c.button_accent_text))
             .fill(c.button_accent)
-            .min_size(vec2(112.0, 32.0)),
-    )
+            .min_size(vec2(112.0, 30.0))
+    } else {
+        button
+    }
+}
+fn primary(ui: &mut Ui, label: &str, enabled: bool) -> egui::Response {
+    ui.add_enabled(enabled, primary_button(label))
+}
+pub(super) fn repository_notice(ui: &mut Ui, seed: &Url, action: &mut Option<SiteAction>) {
+    if repository_archive(seed).is_none() {
+        return;
+    }
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.strong(t("GitHub repository"));
+        ui.label(t("GitHub blocks HTML folder crawling. Download the entire default branch as a ZIP instead. Folder URLs do not limit the ZIP to that folder."));
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(t("Download repository ZIP")).clicked() {
+                *action = Some(SiteAction::RepositoryArchive(seed.clone()));
+            }
+            ui.hyperlink_to(t("Site robots policy"), "https://github.com/robots.txt");
+        });
+    });
 }
 fn secondary(ui: &mut Ui, label: &str, enabled: bool) -> egui::Response {
     ui.add_enabled(enabled, Button::new(label).min_size(vec2(88.0, 32.0)))
@@ -103,16 +142,17 @@ impl SiteGrabber {
             Rect::from_min_size(at + vec2(24.0, 16.0), vec2(772.0, 56.0)),
             |ui| {
                 ui.horizontal(|ui| {
-                    if ui.button(t("Files")).clicked() {
+                    if ui.selectable_label(false, t("Files")).clicked() {
                         self.show_files = true;
                     }
+                    let _ = ui.selectable_label(true, selection_text(true, t("Offline website")));
                     ui.label(
                         RichText::new(if self.creating {
                             t("New capture project")
                         } else {
                             t("Site Grabber")
                         })
-                        .size(23.0)
+                        .size(17.0)
                         .strong(),
                     );
                     if self.creating {
@@ -148,19 +188,9 @@ impl SiteGrabber {
                 for step in WizardStep::ALL {
                     let current = self.wizard.step == step;
                     let text = format!("{}.  {}", step.index() + 1, step.title());
-                    let button = Button::new(RichText::new(text).color(if current {
-                        c.button_accent_text
-                    } else {
-                        c.text
-                    }))
-                    .fill(if current {
-                        c.button_accent
-                    } else {
-                        egui::Color32::TRANSPARENT
-                    })
-                    .stroke(egui::Stroke::NONE)
-                    .min_size(vec2(176.0, 48.0))
-                    .wrap();
+                    let button = Button::selectable(current, selection_text(current, text))
+                        .min_size(vec2(176.0, 36.0))
+                        .wrap();
                     if ui
                         .add_enabled(!busy && step.index() <= self.wizard.step.index(), button)
                         .clicked()
@@ -185,7 +215,7 @@ impl SiteGrabber {
                             );
                             if ui
                                 .add(
-                                    Button::new(text)
+                                    Button::new(selection_text(selected, text))
                                         .selected(selected)
                                         .min_size(vec2(176.0, 52.0))
                                         .wrap(),
@@ -225,6 +255,11 @@ impl SiteGrabber {
                             .inner
                         {
                             action = Some(SiteAction::BrowseDestination);
+                        }
+                        if self.wizard.step == WizardStep::Project
+                            && let Ok(seed) = Url::parse(self.wizard.seed.trim())
+                        {
+                            repository_notice(ui, &seed, &mut action);
                         }
                     } else {
                         self.project_details(ui, &mut action);
@@ -359,6 +394,7 @@ impl SiteGrabber {
         });
         ui.label(sdl_grabber::report::sanitized_url(&p.state.config.seed));
         note(ui, &p.state.config.destination.to_string_lossy());
+        repository_notice(ui, &p.state.config.seed, action);
         ui.add_space(4.0);
         let progress = self.active.as_ref().filter(|a| a.id == p.id);
         let idle = self.active.is_none() && !self.folder_pending && !self.validating_destination;
@@ -405,7 +441,7 @@ impl SiteGrabber {
             ui.colored_label(crate::theme::colors().error, error);
         }
         if let Some(reason) = p.state.reports.last() {
-            note(ui, &reason.reason);
+            note(ui, &report_reason(&reason.url, &reason.reason));
         }
         ui.horizontal_wrapped(|ui| {
             let label = match p.state.status {

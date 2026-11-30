@@ -197,7 +197,7 @@ const PILL_STYLE = `function () {
   if (!p) return null;
   const r = p.getBoundingClientRect();
   const s = getComputedStyle(p);
-  return JSON.stringify({ h: r.height, w: r.width, image: s.backgroundImage, color: s.backgroundColor });
+  return JSON.stringify({ h: r.height, w: r.width, color: s.backgroundColor });
 }`;
 
 // Each driver opens `page` in the browser with the extension loaded and returns `evaluate`
@@ -978,6 +978,27 @@ export async function videoFocus(session) {
   const shown = () => rect(session, "sdl-video-button");
   const idle = () => sleep(3100); // 2600 ms idle + the 180 ms fade, with room for a slow frame.
   const v = await rect(session, "#video");
+  await session.mouse(1, 1);
+  await session.evaluate(`(() => {
+    const video = document.querySelector("#video");
+    const canvas = document.createElement("canvas");
+    video.muted = true;
+    video.srcObject = canvas.captureStream();
+    canvas.getContext("2d").fillRect(0, 0, 100, 100);
+    return video.play();
+  })()`);
+  await sleep(1000); // Let the periodic player scan run during playback.
+  if (await shown()) throw new Error("playing video showed the download button without hover");
+  await session.mouse((v.l + v.r) / 2, (v.t + v.b) / 2);
+  await until("the hovered playing video button", 5000, shown);
+  await session.mouse(1, 1);
+  await until("the playing video button hidden on pointer exit", 5000, async () => !(await shown()));
+  await session.evaluate(`(() => {
+    const video = document.querySelector("#video");
+    video.pause();
+    video.srcObject.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
+  })()`);
   await session.mouse((v.l + v.r) / 2, (v.t + v.b) / 2, "click");
   if (!(await focused("focus-player")) || await keyboard()) throw new Error("player did not receive mouse focus");
   await until("the video button", 5000, shown);
@@ -1005,6 +1026,11 @@ export async function videoFocus(session) {
   await session.key("Tab");
   if (!(await focused("focus-player")) || !(await keyboard())) throw new Error("Tab did not give the player keyboard focus");
   await until("the keyboard video button", 5000, shown);
+  const buttonTheme = () => session.evaluate('document.querySelector("sdl-video-button")?.dataset.theme');
+  await session.evaluate('document.documentElement.dataset.theme = "dark"');
+  await until("the dark video button", 1500, async () => await buttonTheme() === "dark");
+  await session.evaluate('document.documentElement.dataset.theme = "light"');
+  await until("the light video button", 1500, async () => await buttonTheme() === "light");
   await idle();
   if (!(await shown())) throw new Error("keyboard-focused player lost its video button");
   await session.key("Tab");
@@ -1026,7 +1052,7 @@ export async function videoFocus(session) {
   await until("the hovered video button", 5000, shown);
   await session.key("Tab");
   if (!(await session.evaluate('document.activeElement?.localName === "sdl-video-button"'))) throw new Error("Tab from a mouse-focused player skipped the video button");
-  return "mouse focus fades in normal view and fullscreen; keyboard focus stays, Tab enters and leaves, switching to the mouse fades again";
+  return "playback alone leaves the overlay hidden; hover shows it, keyboard focus keeps it, and site theme updates live";
 }
 
 // Point at the video (rectangle `v`) until the button shows; its rectangle, or null.
@@ -1649,17 +1675,18 @@ const CASES = {
   // The video button on a page whose Content-Security-Policy allows no inline style.
   async csp(t) {
     await t.session.navigate(`${LAB}/page?csp=strict`);
+    await t.session.evaluate('document.documentElement.dataset.theme = "light"');
     const v = await rect(t.session, "#video");
     const b = await hover(t.session, v);
     if (!b) throw new Error("no button over the video under csp=strict");
-    near(b.b - b.t, 34, "the button's height");
+    near(b.b - b.t, 36, "the button's height");
     const pill = await t.session.pill();
     if (!pill) throw new Error("the button's pill wasn't found");
-    if (Math.abs(pill.h - 34) > 2 || !/gradient/.test(pill.image)) throw new Error(`the pill isn't styled: ${JSON.stringify(pill)}`);
+    if (Math.abs(pill.h - 36) > 2 || pill.color !== "rgb(247, 250, 255)") throw new Error(`the light pill isn't styled: ${JSON.stringify(pill)}`);
     const address = await clickButton(t.session, b);
     const want = `${LAB}/gen/1M/clip.mp4?inline=1`;
     if (address !== want) throw new Error(`the video window got ${address}, not ${want}`);
-    return `styled (${Math.round(pill.h)}px, ${pill.image.slice(0, 15)}...), sent ${address.replace(LAB, "")}`;
+    return `styled (${Math.round(pill.h)}px, ${pill.color}), sent ${address.replace(LAB, "")}`;
   },
 
   // The button doesn't sit on a control of the page (#421: a thumbnail's watch-later button at

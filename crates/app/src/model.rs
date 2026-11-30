@@ -340,6 +340,9 @@ pub enum Status {
 /// One row of the download list. The persisted part is everything but `live`.
 #[derive(Serialize, Deserialize)]
 pub struct Item {
+    /// Immutable Hub origin and repository commit; credentials are resolved at start only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub huggingface: Option<crate::huggingface::Job>,
     /// Runtime constraints; persisted only in the isolated guarded-job store.
     #[serde(skip)]
     pub site: Option<sdl_grabber::jobs::SiteDownloadRequest>,
@@ -676,6 +679,7 @@ impl Item {
     /// A new, not yet started download (queued state, nothing on disk).
     pub fn new(id: u64, url: Url, dest: PathBuf, category: Category) -> Self {
         Item {
+            huggingface: None,
             site: None,
             id,
             url,

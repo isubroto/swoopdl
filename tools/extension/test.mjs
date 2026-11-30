@@ -403,6 +403,24 @@ const ok = (what) => {
   ok("the app's file types decide, asked once");
 }
 
+{
+  const options = { types: "ZIP", capture: false, captureOff: "integration-off" };
+  const { api, calls, listeners } = fakeApi({ firefox: false, rules: options });
+  load(api, false);
+  await settle();
+  // Options were saved since the worker cached the old rules.
+  options.types = "ZIP ISO";
+  options.capture = true;
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  listeners.determining({
+    id: 22, url: "https://x/download", finalUrl: "https://cdn.test/image", filename: "D:\\Downloads\\image.ISO",
+  }, () => {});
+  await settle();
+  assert.equal(natives(calls).find((m) => m.filename === "image.ISO")?.finalUrl, "https://cdn.test/image");
+  assert.ok(calls.some((c) => c[0] === "cancel" && c[1] === 22));
+  ok("Chrome: an ISO follows newly saved capture and file type settings");
+}
+
 // Swoopdl not installed (no host): everything stays with the browser, and the
 // toolbar button says something is wrong.
 {
@@ -721,6 +739,64 @@ const MPD = (protect) => `<?xml version="1.0"?>
 <Representation id="1080p" bandwidth="4000000" width="1920" height="1080"/>
 <Representation id="480p" bandwidth="900000" width="854" height="480"/>
 </AdaptationSet></Period></MPD>`;
+{
+  const page = "https://watch.test/post";
+  const frame = "https://player.test/embed";
+  const movie = "https://files.test/movie.mp4?token=private";
+  const protectedFile = "https://files.test/protected.mp4";
+  const stream = "https://cdn.test/v/master.m3u8";
+  const other = "https://other.test/video.mp4";
+  served = { [stream]: { body: MASTER } };
+  const { api, listeners, calls } = fakeApi({
+    tabs: { 9: { id: 9, url: page, title: "Fixture" } },
+    frames: {
+      0: { href: page, players: [] },
+      2: { href: frame, players: [{ src: movie, h: 1080, w: 1920 }, { src: protectedFile, drm: true }] },
+    },
+  });
+  load(api, false);
+  listeners.tabUpdated(9, { url: page });
+  await settle();
+  // The same file loaded in a sibling frame still belongs in this frame's menu.
+  listeners.responseStarted(res(movie, "media"));
+  const oldStream = "https://old.test/previous.mpd";
+  listeners.responseStarted(res(oldStream, "media", [], { frameId: 2, documentId: "previous" }));
+  for (const url of [protectedFile, stream, movie]) listeners.responseStarted(res(url, "media", [], { frameId: 2, documentId: "current" }));
+  listeners.responseStarted(res("https://files.test/old.mp4", "media", [], { frameId: 2, documentId: "previous" }));
+  listeners.responseStarted(res(other, "media"));
+  await settle();
+  const sender = { id: "ours", url: frame, frameId: 2, documentId: "current", tab: { id: 9, url: page } };
+  const ask = (m) => new Promise((resolve) => listeners.message(m, sender, (v) => resolve(JSON.parse(JSON.stringify(v)))));
+  await ask({ type: "video", src: "" });
+  const selected = natives(calls).filter((m) => m.video).at(-1);
+  assert.equal(selected.src, stream, "download uses the active document's stream");
+  const newSender = { ...sender, documentId: "new" };
+  await new Promise((resolve) => listeners.message({ type: "video", src: "" }, newSender, resolve));
+  assert.equal(natives(calls).filter((m) => m.video).at(-1).src, undefined, "unresolved player uses its page, not another document's stream");
+  const sibling = { ...sender, frameId: 3 };
+  await new Promise((resolve) => listeners.message({ type: "video", src: "" }, sibling, resolve));
+  assert.equal(natives(calls).filter((m) => m.video).at(-1).src, undefined, "unresolved player does not use a sibling frame's stream");
+  const { media } = await ask({ type: "player-media", tab: 99, src: movie });
+  assert.deepEqual(media.map((m) => m.url), [movie, protectedFile, stream]);
+  assert.deepEqual(media[0].heights, [1080]);
+  assert.equal(media[1].drm, true);
+  assert.deepEqual(media[2].heights, [720, 360]);
+  assert.deepEqual(await ask({ type: "player-media-download", url: protectedFile }), { ok: false, why: "drm" });
+  assert.deepEqual(await ask({ type: "player-media-download", url: other }), { ok: false, why: "gone" });
+  assert.deepEqual(await ask({ type: "player-media-download", url: "https://files.test/old.mp4" }), { ok: false, why: "gone" });
+  assert.deepEqual(await ask({ type: "player-media-download", url: "https://files.test/unseen.mp4" }), { ok: false, why: "gone" });
+  assert.equal((await ask({ type: "player-media-download", url: stream })).ok, true);
+  assert.ok(natives(calls).some((m) => m.video && m.src === stream && m.url === frame && m.referrer === page));
+  assert.equal((await ask({ type: "player-media-download", url: movie })).ok, true);
+  assert.ok(natives(calls).some((m) => m.url === movie && m.referrer === frame));
+  listeners.tabUpdated(9, { url: "https://watch.test/other" });
+  await settle();
+  assert.deepEqual(await ask({ type: "player-media-download", url: movie }), { ok: false, why: "gone" });
+  await ask({ type: "hide-site" });
+  assert.deepEqual(await ask({ type: "player-media" }), { ok: false, why: "options" });
+  assert.deepEqual(await ask({ type: "player-media-download", url: movie }), { ok: false, why: "options" });
+  ok("player menu: frame-scoped media, quality metadata, protected and stale selections");
+}
 {
   served = {
     "https://cdn.test/v/master.m3u8": { body: MASTER },
@@ -1276,6 +1352,8 @@ const MPD = (protect) => `<?xml version="1.0"?>
   const english = JSON.parse(readFileSync(new URL("en/messages.json", dir), "utf8"));
   for (const locale of readdirSync(dir)) {
     const m = JSON.parse(readFileSync(new URL(`${locale}/messages.json`, dir), "utf8"));
+    // New controls use the browser's default-locale fallback until translated.
+    for (const key of ["popup_locate", "video_media_gone", "video_media_loading", "video_open_picker"]) m[key] ??= english[key];
     assert.deepEqual(Object.keys(m).sort(), Object.keys(english).sort(), `${locale} has every text`);
   }
   for (const name of ["manifest.json", "manifest.firefox.json"]) {

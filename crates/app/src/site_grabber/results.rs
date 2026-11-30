@@ -188,17 +188,36 @@ impl FilesWorkspace {
             "files-filters" => WizardStep::Filters,
             _ => WizardStep::Project,
         };
-        if stage != "files-results" {
+        if stage == "files-github" {
+            w.name = "GitHub repository".into();
+            w.seed = "https://github.com/FortoGraphy/prism-download-manager".into();
+        }
+        if !matches!(stage, "files-results" | "files-github") {
             self.wizard = Some(w);
             return;
         }
         let mut p = FileProject::new(w.config().unwrap());
         p.explore_status = ExploreStatus::Completed;
+        if stage == "files-github" {
+            for folder in ["app", ".github"] {
+                p.reports.push(sdl_grabber::ReportEntry {
+                    url: p
+                        .config
+                        .seed
+                        .join(&format!("prism-download-manager/tree/main/{folder}"))
+                        .unwrap(),
+                    reason: "Robots disallows the destination".into(),
+                });
+            }
+        }
         for (name, size) in [
             ("episode-01.mkv", Some(1048576)),
             ("episode-02.mp4", Some(2097152)),
             ("episode-03.mkv", None),
         ] {
+            if stage == "files-github" {
+                continue;
+            }
             let url = p.config.seed.join(&format!("season-01/{name}")).unwrap();
             let key = UrlKey::of(&url);
             p.merge(sdl_grabber::CandidateMetadata {
@@ -449,37 +468,54 @@ impl FilesWorkspace {
             ctx,
             "site-grabber",
             "Site Grabber",
-            [1000.0, 720.0],
+            [960.0, 700.0],
             true,
             crate::theme::colors().window,
             |ui, origin| {
-                ui.scope_builder(
-                    egui::UiBuilder::new()
-                        .max_rect(egui::Rect::from_min_size(origin, egui::vec2(1000.0, 720.0)))
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                    |ui| {
-                        ui.set_width(980.0);
-                        ui.visuals_mut().override_text_color = Some(crate::theme::colors().text);
-                        ui.horizontal(|ui| {
-                            ui.heading(t("Site Grabber"));
-                            ui.label(t("Files"));
-                            if ui.button(t("Offline website")).clicked() {
-                                *files_mode = false;
-                            }
+                let bounds = egui::Rect::from_min_size(origin, egui::vec2(960.0, 700.0));
+                super::view::region(ui, bounds.shrink2(egui::vec2(16.0, 12.0)), |ui| {
+                    ui.visuals_mut().override_text_color = Some(crate::theme::colors().text);
+                    ui.horizontal(|ui| {
+                        ui.strong(t("Site Grabber"));
+                        ui.separator();
+                        let _ = ui
+                            .selectable_label(true, super::view::selection_text(true, t("Files")));
+                        if ui.selectable_label(false, t("Offline website")).clicked() {
+                            *files_mode = false;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.button(t("Close")).clicked() {
                                 *open = false;
                             }
                         });
-                        if let Some(error) = &self.error {
-                            ui.colored_label(crate::theme::colors().muted, error);
-                        }
-                        if self.wizard.is_some() {
-                            self.wizard_view(ui, &mut action);
-                        } else {
-                            self.results_view(ui, &mut action);
-                        }
-                    },
+                    });
+                    ui.separator();
+                });
+                let content = egui::Rect::from_min_size(
+                    origin + egui::vec2(16.0, 60.0),
+                    egui::vec2(928.0, 624.0),
                 );
+                super::view::region(ui, content, |ui| {
+                    if self.wizard.is_some() {
+                        self.wizard_view(ui, &mut action);
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .id_salt("file-workspace")
+                            .max_height(530.0)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                if let Some(error) = &self.error {
+                                    ui.colored_label(crate::theme::colors().error, error);
+                                }
+                                self.results_view(ui, &mut action);
+                            });
+                        let footer = egui::Rect::from_min_size(
+                            content.min + egui::vec2(0.0, 548.0),
+                            egui::vec2(content.width(), 76.0),
+                        );
+                        super::view::region(ui, footer, |ui| self.results_footer(ui, &mut action));
+                    }
+                });
                 Outcome::<()>::Open
             },
         );
@@ -500,182 +536,284 @@ impl FilesWorkspace {
         }
     }
     fn wizard_view(&mut self, ui: &mut egui::Ui, action: &mut Option<SiteAction>) {
+        let mut cancel = false;
         let w = self.wizard.as_mut().unwrap();
-        ui.horizontal(|ui| {
-            for step in WizardStep::ALL {
-                ui.add_enabled(
-                    false,
-                    egui::Button::new(step.title()).selected(w.step == step),
-                );
-            }
-        });
-        egui::ScrollArea::vertical()
-            .max_height(560.0)
-            .show(ui, |ui| {
-                if w.fields(ui, self.busy) {
-                    *action = Some(SiteAction::BrowseFilesDestination);
-                }
+        let bounds = ui.max_rect();
+        let rail = egui::Rect::from_min_size(bounds.min, egui::vec2(208.0, 540.0));
+        super::view::region(ui, rail, |ui| {
+            ui.strong(if self.editing.is_some() {
+                t("Edit project")
+            } else {
+                t("New file project")
             });
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(!self.busy, egui::Button::new(t("Back")))
-                .clicked()
-            {
-                w.back();
+            ui.separator();
+            for step in WizardStep::ALL {
+                let response = ui.add_enabled(
+                    !self.busy && step.index() <= w.step.index(),
+                    egui::Button::selectable(
+                        w.step == step,
+                        super::view::selection_text(
+                            w.step == step,
+                            format!("{}. {}", step.index() + 1, step.title()),
+                        ),
+                    )
+                    .min_size(egui::vec2(198.0, 36.0))
+                    .wrap(),
+                );
+                if response.clicked() {
+                    w.step = step;
+                    self.error = None;
+                }
             }
-            if w.step != WizardStep::Filters {
+            ui.add_space(12.0);
+            ui.label(crate::i18n::fmt(
+                t("Step {step} of 4"),
+                &[("step", &(w.step.index() + 1).to_string())],
+            ));
+        });
+        let form = egui::Rect::from_min_size(
+            bounds.min + egui::vec2(224.0, 0.0),
+            egui::vec2(bounds.width() - 224.0, 540.0),
+        );
+        super::view::region(ui, form, |ui| {
+            egui::Frame::group(ui.style())
+                .inner_margin(14.0)
+                .show(ui, |ui| {
+                    ui.set_min_width((form.width() - 30.0).max(100.0));
+                    ui.strong(w.step.title());
+                    super::view::note(
+                        ui,
+                        if w.step == WizardStep::Destination {
+                            t("Choose a base folder for this project")
+                        } else {
+                            w.step.description()
+                        },
+                    );
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .id_salt(("file-project-fields", w.step.index()))
+                        .max_height(446.0)
+                        .min_scrolled_height(446.0)
+                        .show(ui, |ui| {
+                            if w.fields(ui, self.busy) {
+                                *action = Some(SiteAction::BrowseFilesDestination);
+                            }
+                            if w.step == WizardStep::Project
+                                && let Ok(seed) = Url::parse(w.seed.trim())
+                            {
+                                super::view::repository_notice(ui, &seed, action);
+                            }
+                            if let Some(error) = &self.error {
+                                ui.colored_label(crate::theme::colors().error, error);
+                            }
+                        });
+                });
+        });
+        let footer = egui::Rect::from_min_size(
+            bounds.min + egui::vec2(0.0, 566.0),
+            egui::vec2(bounds.width(), 54.0),
+        );
+        super::view::region(ui, footer, |ui| {
+            ui.separator();
+            ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!self.busy, egui::Button::new(t("Next")))
+                    .add_enabled(
+                        !self.busy,
+                        egui::Button::new(t("Cancel")).min_size(egui::vec2(96.0, 30.0)),
+                    )
                     .clicked()
                 {
-                    self.error = w.advance().err();
+                    cancel = true;
                 }
-            } else if ui
-                .add_enabled(!self.busy, egui::Button::new(t("Save project")))
-                .clicked()
-            {
-                let result = (|| {
-                    let config = w.config()?;
-                    let rules = file_rules(w)?;
-                    let id = self.editing.clone().unwrap_or_else(|| {
-                        ProjectId::parse(&format!(
-                            "files-{}",
-                            SystemTime::now()
-                                .duration_since(UNIX_EPOCH)
-                                .unwrap_or_default()
-                                .as_nanos()
-                        ))
-                        .unwrap()
-                    });
-                    let mut p = self
-                        .projects
-                        .get(&id)
-                        .cloned()
-                        .unwrap_or_else(|| FileProject::new(config.clone()));
-                    p.config = config;
-                    p.rules = rules;
-                    p.layout = w.layout;
-                    p.collision = w.collision;
-                    p.auto_download = w.auto_download;
-                    p.schedule = w.schedule()?;
-                    p.scheduled_action = w.scheduled_action;
-                    p.rescan();
-                    p.next_run = p
-                        .schedule
-                        .as_ref()
-                        .and_then(|s| next_schedule(s, chrono::Local::now()));
-                    for link in &self.browser_links {
-                        if let Ok(url) = Url::parse(&link.url)
-                            && sdl_grabber::normalize_url(&url, url.as_str()).is_ok()
-                            && p.frontier.len() < p.config.limits.urls
-                        {
-                            p.frontier.push_back(ScanPending {
-                                url,
-                                depth: 0,
-                                source_page: link
-                                    .referer
-                                    .as_ref()
-                                    .and_then(|r| Url::parse(r).ok())
-                                    .unwrap_or_else(|| p.config.seed.clone()),
-                            });
+                ui.add_space((ui.available_width() - 224.0).max(0.0));
+                if ui
+                    .add_enabled(
+                        !self.busy && w.step != WizardStep::Project,
+                        egui::Button::new(t("Back")).min_size(egui::vec2(96.0, 30.0)),
+                    )
+                    .clicked()
+                {
+                    w.back();
+                    self.error = None;
+                }
+                if w.step != WizardStep::Filters {
+                    if ui
+                        .add_enabled(!self.busy, super::view::primary_button(t("Next")))
+                        .clicked()
+                    {
+                        self.error = w.advance().err();
+                    }
+                } else if ui
+                    .add_enabled(!self.busy, super::view::primary_button(t("Save project")))
+                    .clicked()
+                {
+                    let result = (|| {
+                        let config = w.config()?;
+                        let rules = file_rules(w)?;
+                        let id = self.editing.clone().unwrap_or_else(|| {
+                            ProjectId::parse(&format!(
+                                "files-{}",
+                                SystemTime::now()
+                                    .duration_since(UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_nanos()
+                            ))
+                            .unwrap()
+                        });
+                        let mut p = self
+                            .projects
+                            .get(&id)
+                            .cloned()
+                            .unwrap_or_else(|| FileProject::new(config.clone()));
+                        p.config = config;
+                        p.rules = rules;
+                        p.layout = w.layout;
+                        p.collision = w.collision;
+                        p.auto_download = w.auto_download;
+                        p.schedule = w.schedule()?;
+                        p.scheduled_action = w.scheduled_action;
+                        p.rescan();
+                        p.next_run = p
+                            .schedule
+                            .as_ref()
+                            .and_then(|s| next_schedule(s, chrono::Local::now()));
+                        for link in &self.browser_links {
+                            if let Ok(url) = Url::parse(&link.url)
+                                && sdl_grabber::normalize_url(&url, url.as_str()).is_ok()
+                                && p.frontier.len() < p.config.limits.urls
+                            {
+                                p.frontier.push_back(ScanPending {
+                                    url,
+                                    depth: 0,
+                                    source_page: link
+                                        .referer
+                                        .as_ref()
+                                        .and_then(|r| Url::parse(r).ok())
+                                        .unwrap_or_else(|| p.config.seed.clone()),
+                                });
+                            }
                         }
+                        if let Some((origin, cookie)) = &self.browser_cookie {
+                            let reference = browser_reference(origin, &p)?;
+                            self.memory
+                                .insert(session_key(&id, &reference), cookie.clone());
+                            p.credential = Some(reference);
+                        }
+                        Ok::<_, String>((id, p))
+                    })();
+                    match result {
+                        Ok((id, p)) => *action = Some(SiteAction::SaveFileProject(id, Box::new(p))),
+                        Err(e) => self.error = Some(e),
                     }
-                    if let Some((origin, cookie)) = &self.browser_cookie {
-                        let reference = browser_reference(origin, &p)?;
-                        self.memory
-                            .insert(session_key(&id, &reference), cookie.clone());
-                        p.credential = Some(reference);
-                    }
-                    Ok::<_, String>((id, p))
-                })();
-                match result {
-                    Ok((id, p)) => *action = Some(SiteAction::SaveFileProject(id, Box::new(p))),
-                    Err(e) => self.error = Some(e),
                 }
-            }
+            });
         });
+
+        if cancel {
+            self.wizard = None;
+            self.editing = None;
+            self.browser_links.clear();
+            self.browser_cookie = None;
+            self.error = None;
+        }
     }
     fn results_view(&mut self, ui: &mut egui::Ui, action: &mut Option<SiteAction>) {
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(!self.busy, egui::Button::new(t("New project")))
-                .clicked()
-            {
-                self.browser_links.clear();
-                self.browser_cookie = None;
-                self.wizard = Some(default_wizard());
-                self.editing = None;
-                self.error = None;
-            }
+        let previous = self.selected.clone();
+        ui.horizontal_wrapped(|ui| {
             let label = self
                 .selected
                 .as_ref()
                 .and_then(|id| self.projects.get(id))
                 .map_or(t("Saved projects"), |p| p.config.name.as_str());
             egui::ComboBox::from_id_salt("file-projects")
+                .truncate()
+                .width(300.0)
                 .selected_text(label)
                 .show_ui(ui, |ui| {
                     for (id, p) in &self.projects {
-                        ui.selectable_value(&mut self.selected, Some(id.clone()), &p.config.name);
+                        let label = super::view::selection_text(
+                            self.selected.as_ref() == Some(id),
+                            p.config.name.as_str(),
+                        );
+                        ui.selectable_value(&mut self.selected, Some(id.clone()), label);
                     }
                 });
+            if ui
+                .add_enabled(!self.busy, egui::Button::new(t("New project")))
+                .clicked()
+            {
+                self.browser_links.clear();
+                self.browser_cookie = None;
+                self.source_filter = None;
+                self.filter.clear();
+                self.wizard = Some(default_wizard());
+                self.editing = None;
+                self.error = None;
+            }
+            if let Some(id) = &self.selected
+                && ui
+                    .add_enabled(
+                        !self.busy && self.active.is_none(),
+                        egui::Button::new(t("Edit project")),
+                    )
+                    .clicked()
+            {
+                *action = Some(SiteAction::EditFileProject(id.clone()));
+            }
             if !self.loaded {
                 ui.spinner();
+                ui.label(t("Loading saved projects..."));
             }
         });
+        if previous != self.selected {
+            self.source_filter = None;
+            self.filter.clear();
+        }
         let Some((id, p)) = self
             .selected
             .as_ref()
             .and_then(|id| self.projects.get(id).map(|p| (id, p)))
         else {
-            ui.label(t(
-                "Explore a website, review matching files, then download checked files.",
-            ));
+            ui.add_space(20.0);
+            egui::Frame::group(ui.style()).fill(crate::theme::colors().tab_page).inner_margin(16.0).show(ui, |ui| {
+                ui.heading(t("No project selected"));
+                ui.label(t("Create a project with a start page and save folder. Explore first, review the results, then download checked files."));
+                ui.add_space(8.0);
+                ui.strong(t("1. Set up a project     2. Explore the site     3. Download your selection"));
+            });
             return;
         };
-        ui.label(sdl_grabber::report::sanitized_url(&p.config.seed));
-        ui.label(p.config.destination.to_string_lossy());
-        let (count, bytes, unknown) = p.selected_totals();
         ui.horizontal_wrapped(|ui| {
-            ui.label(t("Candidates"));
-            ui.label(p.candidates.len().to_string());
-            ui.label(t("Checked"));
-            ui.label(count.to_string());
-            ui.label(crate::model::size(bytes));
-            ui.label(t("Unknown sizes"));
-            ui.label(unknown.to_string());
-            ui.label(t("Scan bytes"));
-            ui.label(crate::model::size(p.scan_bytes));
-            ui.label(explore_label(p.explore_status));
+            ui.label(
+                egui::RichText::new(sdl_grabber::report::sanitized_url(&p.config.seed))
+                    .color(crate::theme::colors().muted),
+            );
+            ui.separator();
+            ui.label(
+                egui::RichText::new(p.config.destination.to_string_lossy())
+                    .color(crate::theme::colors().muted),
+            );
         });
         ui.horizontal_wrapped(|ui| {
-            for (status, label) in [
-                (sdl_grabber::catalog::TransferStatus::Queued, t("Queued")),
-                (
-                    sdl_grabber::catalog::TransferStatus::Downloading,
-                    t("Downloading"),
-                ),
-                (
-                    sdl_grabber::catalog::TransferStatus::Completed,
-                    t("Completed"),
-                ),
-                (sdl_grabber::catalog::TransferStatus::Failed, t("Failed")),
-            ] {
-                ui.label(label);
-                ui.label(
-                    p.candidates
-                        .values()
-                        .filter(|r| r.status == status)
-                        .count()
-                        .to_string(),
-                );
-            }
-            ui.label(t("Transfer bytes"));
-            ui.label(crate::model::size(
-                self.transfer_bytes.get(id).copied().unwrap_or(0),
+            ui.strong(format!("{}: {}", t("Files found"), p.candidates.len()));
+            ui.separator();
+            ui.label(format!(
+                "{}: {}",
+                t("Exploration"),
+                explore_label(p.explore_status)
+            ));
+            ui.label(format!(
+                "{} {}",
+                crate::model::size(p.scan_bytes),
+                t("scanned")
             ));
         });
+        super::view::repository_notice(ui, &p.config.seed, action);
         ui.horizontal_wrapped(|ui| {
+            let active = self.active.as_ref().is_some_and(|(active, _)| active == id);
+            if active {
+                ui.spinner();
+            }
             if ui
                 .add_enabled(
                     !self.busy && self.active.is_none(),
@@ -686,14 +824,23 @@ impl FilesWorkspace {
                 *action = Some(SiteAction::StartExploring(id.clone()));
             }
             if ui
-                .add_enabled(
-                    self.active.as_ref().is_some_and(|(active, _)| active == id),
-                    egui::Button::new(t("Stop Exploring")),
-                )
+                .add_enabled(active, egui::Button::new(t("Stop Exploring")))
                 .clicked()
             {
                 *action = Some(SiteAction::StopExploring(id.clone()));
             }
+            ui.label(
+                egui::RichText::new(t(
+                    "Exploration finds links. Downloads run separately in your queue.",
+                ))
+                .color(crate::theme::colors().muted),
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label(t("Filter results"));
+            ui.add(egui::TextEdit::singleline(&mut self.filter).desired_width(300.0))
+                .labelled_by(label.id);
+            ui.checkbox(&mut self.sort_size, t("Sort by size"));
             if ui
                 .add_enabled(
                     !self.busy && self.active.is_none(),
@@ -718,10 +865,211 @@ impl FilesWorkspace {
                     p.candidates.keys().map(|k| (k.clone(), false)).collect(),
                 ));
             }
+        });
+        // Tree nodes are source directories. Candidate identity and selection are independent of view order.
+        let sources: BTreeSet<_> = p
+            .candidates
+            .values()
+            .map(|r| sdl_grabber::report::sanitized_url(&r.metadata.source_page))
+            .collect();
+        let filter = self.filter.to_lowercase();
+        let mut rows: Vec<_> = p
+            .candidates
+            .iter()
+            .filter(|(_, r)| r.metadata.name.to_lowercase().contains(&filter))
+            .filter(|(_, r)| {
+                self.source_filter.as_ref().is_none_or(|s| {
+                    s == &sdl_grabber::report::sanitized_url(&r.metadata.source_page)
+                })
+            })
+            .collect();
+        if self.sort_size {
+            rows.sort_by_key(|(_, r)| r.metadata.size);
+        } else {
+            rows.sort_by(|a, b| a.1.metadata.name.cmp(&b.1.metadata.name));
+        }
+        ui.horizontal_top(|ui| {
+            egui::Frame::group(ui.style())
+                .inner_margin(8.0)
+                .show(ui, |ui| {
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.set_width(160.0);
+                        ui.strong(t("Sources"));
+                        ui.separator();
+                        egui::ScrollArea::vertical()
+                            .id_salt("file-tree")
+                            .max_height(285.0)
+                            .min_scrolled_height(285.0)
+                            .show(ui, |ui| {
+                                let label = super::view::selection_text(
+                                    self.source_filter.is_none(),
+                                    t("All source folders"),
+                                );
+                                ui.selectable_value(&mut self.source_filter, None, label);
+                                for source in sources {
+                                    let selected = self.source_filter.as_ref() == Some(&source);
+                                    if ui
+                                        .add(
+                                            egui::Button::selectable(
+                                                selected,
+                                                super::view::selection_text(
+                                                    selected,
+                                                    source.as_str(),
+                                                ),
+                                            )
+                                            .wrap(),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.source_filter = Some(source);
+                                    }
+                                }
+                            });
+                    });
+                });
+            ui.vertical(|ui| {
+                ui.set_width((ui.available_width() - 4.0).max(250.0));
+                if rows.is_empty() {
+                    if !p.candidates.is_empty() {
+                        ui.strong(t("No matching files"));
+                        ui.label(t("Try another filter or choose All source folders."));
+                    } else if p.explore_status == ExploreStatus::Ready {
+                        ui.strong(t("Ready to explore"));
+                        ui.label(t(
+                            "Start exploring to discover downloadable files from this site.",
+                        ));
+                    } else if p.explore_status == ExploreStatus::Exploring {
+                        ui.strong(explore_label(p.explore_status));
+                    } else {
+                        ui.strong(t("No downloadable files found"));
+                        if !p.reports.is_empty() {
+                            ui.label(t("Open scan details to review skipped URLs."));
+                        }
+                    }
+                } else {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    egui_extras::TableBuilder::new(ui)
+                        .id_salt("file-results")
+                        .striped(true)
+                        .column(egui_extras::Column::remainder().at_least(220.0).clip(true))
+                        .column(egui_extras::Column::exact(100.0))
+                        .column(egui_extras::Column::exact(110.0))
+                        .max_scroll_height(290.0)
+                        .min_scrolled_height(290.0)
+                        .header(28.0, |mut header| {
+                            header.col(|ui| {
+                                ui.strong(t("File and type"));
+                            });
+                            header.col(|ui| {
+                                ui.strong(t("Size"));
+                            });
+                            header.col(|ui| {
+                                ui.strong(t("Status"));
+                            });
+                        })
+                        .body(|body| {
+                            body.rows(44.0, rows.len(), |mut row| {
+                                let (key, r) = rows[row.index()];
+                                row.col(|ui| {
+                                    ui.push_id(&key.0, |ui| {
+                                        ui.vertical(|ui| {
+                                            let mut checked = r.checked;
+                                            let check = ui.add_enabled(
+                                                !self.busy
+                                                    && self.active.is_none()
+                                                    && (r.dispatch_id.is_some()
+                                                        || p.download_allowed(&r.metadata)),
+                                                egui::Checkbox::new(&mut checked, &r.metadata.name),
+                                            );
+                                            if check.changed() {
+                                                *action = Some(SiteAction::CheckCandidates(
+                                                    id.clone(),
+                                                    vec![(key.clone(), checked)],
+                                                ));
+                                            }
+                                            ui.small(
+                                                r.metadata.mime.as_deref().unwrap_or(t("Unknown")),
+                                            );
+                                        });
+                                    });
+                                });
+                                row.col(|ui| {
+                                    ui.label(r.metadata.size.map_or_else(
+                                        || t("Unknown").to_owned(),
+                                        crate::model::size,
+                                    ));
+                                });
+                                row.col(|ui| {
+                                    ui.label(transfer_label(r.status))
+                                        .on_hover_text(r.reason.as_deref().unwrap_or(""));
+                                    if sdl_grabber::classify::is_manifest(&r.metadata)
+                                        && ui.small_button(t("Open media tools")).clicked()
+                                    {
+                                        *action = Some(SiteAction::OpenCandidateMedia(
+                                            id.clone(),
+                                            key.clone(),
+                                        ));
+                                    }
+                                });
+                                row.response().on_hover_text(format!(
+                                    "{}\n{}\n{}",
+                                    sdl_grabber::report::sanitized_url(&r.metadata.final_url),
+                                    sdl_grabber::report::sanitized_url(&r.metadata.source_page),
+                                    r.reason.as_deref().unwrap_or("")
+                                ));
+                            });
+                        });
+                }
+            });
+        });
+        ui.collapsing(t("Session, browser import and scan details"), |ui| {
+            if p.credential.is_some() {
+                ui.horizontal(|ui| {
+                    let label = ui.label(t("Replacement session"));
+                    ui.add(egui::TextEdit::singleline(&mut self.session).password(true)).labelled_by(label.id);
+                    if ui.button(t("Use session")).clicked() && let Some(reference) = &p.credential {
+                        self.memory.insert(session_key(id, reference), std::mem::take(&mut self.session));
+                    }
+                });
+            }
+            ui.collapsing(t("Import browser links"), |ui| {
+                ui.label(t("Paste links exported from your browser. Imported links keep their source page and are checked before use."));
+                ui.text_edit_multiline(&mut self.imports);
+                if ui.add_enabled(!self.busy && self.active.is_none(), egui::Button::new(t("Import links"))).clicked() {
+                    *action = Some(SiteAction::ImportFileLinks(id.clone(), std::mem::take(&mut self.imports)));
+                }
+            });
+            ui.collapsing(t("Skipped URLs and limitations"), |ui| {
+                ui.label(t("Static HTTP(S) discovery only. Dynamic pages need browser link import. HLS/DASH uses media tools. DRM, FTP traversal, proxy-side DNS and app-closed schedules are unsupported."));
+                egui::ScrollArea::vertical().max_height(100.0).show(ui, |ui| {
+                    for report in p.reports.iter().rev().take(50) { ui.label(format!("{}: {}", sdl_grabber::report::sanitized_url(&report.url), super::view::report_reason(&report.url, &report.reason))); }
+                });
+            });
+        });
+    }
+    fn results_footer(&self, ui: &mut egui::Ui, action: &mut Option<SiteAction>) {
+        ui.separator();
+        let Some((id, p)) = self
+            .selected
+            .as_ref()
+            .and_then(|id| self.projects.get(id).map(|p| (id, p)))
+        else {
+            return;
+        };
+        let (count, bytes, unknown) = p.selected_totals();
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(crate::i18n::fmt(
+                t("{count} checked"),
+                &[("count", &count.to_string())],
+            ));
+            ui.label(crate::model::size(bytes));
+            if unknown > 0 {
+                ui.small(format!("{} {}", unknown, t("with unknown size")));
+            }
             if ui
                 .add_enabled(
                     count > 0 && !self.busy,
-                    egui::Button::new(t("Download checked")),
+                    super::view::primary_button(t("Download checked")),
                 )
                 .clicked()
             {
@@ -736,148 +1084,31 @@ impl FilesWorkspace {
             {
                 *action = Some(SiteAction::AddSelectedToQueue(id.clone()));
             }
-            if ui
-                .add_enabled(
-                    !self.busy && self.active.is_none(),
-                    egui::Button::new(t("Edit project")),
-                )
-                .clicked()
-            {
-                *action = Some(SiteAction::EditFileProject(id.clone()));
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (status, label) in [
+                (sdl_grabber::catalog::TransferStatus::Queued, t("Queued")),
+                (
+                    sdl_grabber::catalog::TransferStatus::Downloading,
+                    t("Downloading"),
+                ),
+                (
+                    sdl_grabber::catalog::TransferStatus::Completed,
+                    t("Completed"),
+                ),
+                (sdl_grabber::catalog::TransferStatus::Failed, t("Failed")),
+            ] {
+                ui.small(format!(
+                    "{}: {}",
+                    label,
+                    p.candidates.values().filter(|r| r.status == status).count()
+                ));
             }
-        });
-        ui.horizontal(|ui| {
-            let l = ui.label(t("Filter results"));
-            ui.text_edit_singleline(&mut self.filter).labelled_by(l.id);
-            ui.checkbox(&mut self.sort_size, t("Sort by size"));
-        });
-        // Tree nodes are source directories. Candidate identity and selection are independent of view order.
-        let sources: BTreeSet<_> = p
-            .candidates
-            .values()
-            .map(|r| sdl_grabber::report::sanitized_url(&r.metadata.source_page))
-            .collect();
-        let mut rows: Vec<_> = p
-            .candidates
-            .iter()
-            .filter(|(_, r)| {
-                self.filter.is_empty()
-                    || r.metadata
-                        .name
-                        .to_lowercase()
-                        .contains(&self.filter.to_lowercase())
-            })
-            .filter(|(_, r)| {
-                self.source_filter.as_ref().is_none_or(|s| {
-                    s == &sdl_grabber::report::sanitized_url(&r.metadata.source_page)
-                })
-            })
-            .collect();
-        if self.sort_size {
-            rows.sort_by_key(|(_, r)| r.metadata.size);
-        } else {
-            rows.sort_by(|a, b| a.1.metadata.name.cmp(&b.1.metadata.name));
-        }
-        ui.columns(2, |columns| {
-            egui::ScrollArea::vertical()
-                .id_salt("file-tree")
-                .max_height(340.0)
-                .show(&mut columns[0], |ui| {
-                    ui.selectable_value(&mut self.source_filter, None, t("All source folders"));
-                    for source in sources {
-                        ui.selectable_value(&mut self.source_filter, Some(source.clone()), source);
-                    }
-                });
-            egui::ScrollArea::vertical()
-                .id_salt("file-results")
-                .max_height(340.0)
-                .show_rows(&mut columns[1], 56.0, rows.len(), |ui, range| {
-                    for index in range {
-                        let (key, r) = rows[index];
-                        ui.push_id(&key.0, |ui| {
-                            ui.horizontal(|ui| {
-                                let mut checked = r.checked;
-                                let checkbox = ui.add_enabled(
-                                    !self.busy
-                                        && self.active.is_none()
-                                        && (r.dispatch_id.is_some()
-                                            || p.download_allowed(&r.metadata)),
-                                    egui::Checkbox::new(&mut checked, ""),
-                                );
-                                let width = (ui.available_width() - 160.0).max(60.0);
-                                let name = ui
-                                    .add_sized(
-                                        [width, 22.0],
-                                        egui::Label::new(&r.metadata.name).truncate(),
-                                    )
-                                    .on_hover_text(&r.metadata.name);
-                                if checkbox.labelled_by(name.id).changed() {
-                                    *action = Some(SiteAction::CheckCandidates(
-                                        id.clone(),
-                                        vec![(key.clone(), checked)],
-                                    ));
-                                }
-                                ui.label(
-                                    r.metadata.size.map_or_else(
-                                        || t("Unknown").to_owned(),
-                                        crate::model::size,
-                                    ),
-                                );
-                                ui.label(transfer_label(r.status));
-                            });
-                            let details = format!(
-                                "{}\n{}\n{}",
-                                sdl_grabber::report::sanitized_url(&r.metadata.final_url),
-                                sdl_grabber::report::sanitized_url(&r.metadata.source_page),
-                                r.reason.as_deref().unwrap_or("")
-                            );
-                            if sdl_grabber::classify::is_manifest(&r.metadata) {
-                                if ui
-                                    .button(t("Open media tools"))
-                                    .on_hover_text(details)
-                                    .clicked()
-                                {
-                                    *action = Some(SiteAction::OpenCandidateMedia(
-                                        id.clone(),
-                                        key.clone(),
-                                    ));
-                                }
-                            } else {
-                                ui.add(
-                                    egui::Label::new(
-                                        r.metadata.mime.as_deref().unwrap_or(t("Unknown")),
-                                    )
-                                    .truncate(),
-                                )
-                                .on_hover_text(details);
-                            }
-                        });
-                    }
-                });
-        });
-        if p.credential.is_some() {
-            ui.horizontal(|ui| {
-                let l = ui.label(t("Replacement session"));
-                ui.add(egui::TextEdit::singleline(&mut self.session).password(true))
-                    .labelled_by(l.id);
-                if ui.button(t("Use session")).clicked()
-                    && let Some(reference) = &p.credential
-                {
-                    self.memory.insert(
-                        session_key(id, reference),
-                        std::mem::take(&mut self.session),
-                    );
-                }
-            });
-        }
-        ui.collapsing(t("Import browser links"),|ui|{
-            ui.label(t("Paste links exported from your browser. Imported links keep their source page and are checked before use."));
-            ui.text_edit_multiline(&mut self.imports);
-            if ui.add_enabled(!self.busy && self.active.is_none(),egui::Button::new(t("Import links"))).clicked(){*action=Some(SiteAction::ImportFileLinks(id.clone(),std::mem::take(&mut self.imports)));}
-        });
-        ui.collapsing(t("Skipped URLs and limitations"),|ui|{
-            ui.label(t("Static HTTP(S) discovery only. Dynamic pages need browser link import. HLS/DASH uses media tools. DRM, FTP traversal, proxy-side DNS and app-closed schedules are unsupported."));
-            egui::ScrollArea::vertical().max_height(100.0).show(ui,|ui|{for r in p.reports.iter().rev().take(50){ui.label(format!("{}: {}",sdl_grabber::report::sanitized_url(&r.url),r.reason));}});
+            ui.small(format!(
+                "{}: {}",
+                t("Transfer bytes"),
+                crate::model::size(self.transfer_bytes.get(id).copied().unwrap_or(0))
+            ));
         });
     }
     pub(super) fn dispatch(

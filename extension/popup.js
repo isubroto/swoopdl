@@ -8,6 +8,8 @@ const t = (key, ...subs) => ext.i18n.getMessage(key, subs) || key;
 const $ = (id) => document.getElementById(id);
 const ask = (m) => ext.runtime.sendMessage(m).catch(() => ({ ok: false }));
 const lang = ext.i18n.getUILanguage();
+const platform = ext.runtime.getPlatformInfo?.().catch(() => null);
+let repairRequested = false;
 
 document.documentElement.lang = lang;
 document.documentElement.dir = t("@@bidi_dir") === "rtl" ? "rtl" : "ltr";
@@ -26,6 +28,7 @@ async function currentTab() {
 
 async function show() {
   const s = await ask({ type: "state" });
+  if (s.connected) repairRequested = false;
   const box = $("status");
   const text = $("status-text");
   box.classList.remove("ok", "bad", "warn");
@@ -50,6 +53,10 @@ async function show() {
   const fix = $("fix");
   fix.hidden = s.connected && s.why !== "update-app";
   fix.href = `${HELP}#${s.why || "not-installed"}`;
+  const locate = $("locate");
+  const os = (await platform)?.os;
+  locate.hidden = (os !== "win" && os !== "linux") || Boolean(s.connected) ||
+    ![undefined, null, "not-installed", "not-running", "host-failed"].includes(s.why);
   $("take").checked = !s.paused && s.connected;
   showDeclined(s.connected && s.declined);
   $("take").disabled = !s.connected;
@@ -301,4 +308,7 @@ $("remote-pair").addEventListener("click", async () => {
   said.hidden = false;
 });
 
+$("locate").addEventListener("click", () => { repairRequested = true; });
+// Recheck if the browser kept this popup open while the native picker ran.
+window.addEventListener("focus", () => { if (repairRequested) show(); });
 show();

@@ -58,6 +58,16 @@ Project metadata is capped at 256 MiB. Each rewritten document is capped at 64 M
 
 ## Limitations
 
+### GitHub repository folders
+
+GitHub's wildcard robots policy excludes HTML `/tree/` pages, including repository subfolders such as `app` and `.github`. A matching exclusion is intentional; changing the connection or retrying the crawl does not remove it.
+
+For a public GitHub repository, choose **Download repository ZIP** in Site Grabber. This opens the normal download flow using GitHub's official archive API. The ZIP contains the **entire default branch**, even when the start URL names a different branch, file, or subfolder. It does not capture an offline website or provide a folder-only download. Choose the save destination in the normal download dialog. Site sessions are not copied to the archive request. Private repositories require authentication through an appropriate download flow.
+
+Other sites retain their robots checks. Reports identify the site's `robots.txt` URL and distinguish a genuine exclusion from a failed lookup. Older saved reports receive the same explanation when displayed.
+
+### Routing and static content
+
 System proxy settings work when the effective route is verified DIRECT, including per-URL proxy bypass rules. Every redirect gets a fresh route check. Windows automatic discovery now resolves the route for each URL instead of rejecting the discovery flag. A verified DIRECT result or no discoverable WPAD configuration permits the existing direct/static/environment fallback; separately configured proxies are never cleared. A discovered proxy, explicit PAC script, failed discovery, or unknown configuration stops with a routing error. Native discovery runs off the async thread with a request deadline, so pause and cancellation remain responsive. System routing on macOS remains unavailable until automatic settings can be checked independently; explicit direct routing works.
 
 “Robots disallows the destination” means a retrieved policy contains a matching exclusion. “Robots lookup failed” instead identifies a routing, connection, timeout, HTTP, decoding, or local-file problem. Capture stops conservatively and retains the pending URL. After correcting the problem, use **Start / Resume** on the existing project. Failed runs require manual retry and suspend their schedule. Pause and byte-limit stops remain **Paused** and **Limited**, with consumed bytes retained.

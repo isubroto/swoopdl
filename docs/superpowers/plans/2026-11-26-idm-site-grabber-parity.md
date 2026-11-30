@@ -10,7 +10,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-26-idm-site-grabber-workflow.md` — implementation reference authorized by the user's request.
 
-**Execution status (2026-11-29):** User authorized implementation and requested completion. All six tasks are implemented and verified for the Windows milestone. The workspace run passed 969 tests with zero failures and 23 ignored tests; strict Clippy and the debug build passed. Native visual previews and the bounded discovery-only Flash run are recorded in `docs/site-grabber-verification.md`. Linux/macOS and independent/manual acceptance remain outside this completed milestone. Version remains 0.1.7; no release or publication was performed.
+**Execution status (2026-11-29):** User authorized implementation and requested completion. All six tasks are implemented and verified for the Windows milestone. The workspace run passed 969 tests with zero failures and 23 ignored tests; strict Clippy and the debug build passed. Native visual previews and the bounded discovery-only Flash run are recorded in `docs/site-grabber-verification.md`. Additional manual/native acceptance and independent review remain outside this completed milestone. Version remains 0.1.7; no release or publication was performed.
+
+**CI follow-up (2026-11-29):** The requested `ci.yml` validation exposed Fluent icon/contrast integration defects and a Linux tmpfs comparison-oracle issue. Those were fixed in application code/assets and a Linux-only test dependency; no YAML or test exclusion changed. Local Windows and Ubuntu suites passed, and [hosted CI run 46241316455](https://github.com/isubroto/swoopdl/actions/runs/46241316455) passed Windows, Ubuntu, macOS, browser extension packaging, and Safari's sandbox self-test on commit `da7af40`. Independent review and additional manual/native acceptance remain unperformed.
 
 ## Consolidation status (2026-11-26)
 

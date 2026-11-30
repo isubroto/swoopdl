@@ -61,6 +61,8 @@ impl DebridAccount {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Hub browser preferences; never includes a token.
+    pub huggingface: crate::huggingface::Preferences,
     /// Downloads → Speed Limiter → Turn on / Turn off.
     pub speed_limit_on: bool,
     /// "Maximum download speed for one file", KBytes/sec (IDM default 10).
@@ -346,6 +348,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            huggingface: Default::default(),
             speed_limit_on: false,
             speed_limit_kb: 10,
             limiter_on_startup: false,

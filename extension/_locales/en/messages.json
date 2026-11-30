@@ -41,6 +41,18 @@
     "message": "Sent to Swoopdl",
     "description": "shown briefly on the download button after it was clicked; keep the name Swoopdl as it is"
   },
+  "video_media_loading": {
+    "message": "Finding media…",
+    "description": "status while the video button's menu looks for detected files and streams"
+  },
+  "video_media_gone": {
+    "message": "Media changed. Open the menu again.",
+    "description": "status when a detected video file or stream is no longer available"
+  },
+  "video_open_picker": {
+    "message": "Choose quality in Swoopdl…",
+    "description": "opens the desktop quality picker for the video under the download button"
+  },
   "video_failed": {
     "message": "Swoopdl isn't installed or didn't start",
     "description": "shown briefly on the download button when the app could not be reached; keep the name Swoopdl as it is"
@@ -150,6 +162,10 @@
   "popup_support": {
     "message": "Support SDL",
     "description": "link at the foot of the toolbar button's popup to the creator's GitHub Sponsors page (SDL is free; this is an optional donation)"
+  },
+  "popup_locate": {
+    "message": "Locate Swoopdl…",
+    "description": "Toolbar action that opens a native installation folder picker when the host cannot connect"
   },
   "popup_fix": {
     "message": "How to fix it",

@@ -5,6 +5,20 @@ pub struct Robots {
 }
 type Rule = (bool, String);
 type Group = (Vec<String>, Vec<Rule>);
+
+/// Explain a real exclusion without disclosing credentials, query strings or fragments.
+pub fn denial_reason(url: &url::Url) -> String {
+    let policy = format!("{}/robots.txt", url.origin().ascii_serialization());
+    if url.host_str() == Some("github.com") {
+        format!(
+            "Robots disallows the destination. GitHub blocks HTML folder crawling ({policy}). Use Download repository ZIP for the whole default branch."
+        )
+    } else {
+        format!(
+            "Robots disallows the destination. The site excludes this path in {policy}. Use a direct file link permitted by the site."
+        )
+    }
+}
 impl Robots {
     pub fn blocked() -> Self {
         Self {

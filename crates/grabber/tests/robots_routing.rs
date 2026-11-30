@@ -130,7 +130,7 @@ async fn genuine_robots_disallow_never_requests_seed() {
         state
             .reports
             .iter()
-            .any(|r| r.reason == "Robots disallows the destination")
+            .any(|r| r.reason.contains("Robots disallows the destination"))
     );
 }
 

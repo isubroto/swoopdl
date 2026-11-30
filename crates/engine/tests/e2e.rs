@@ -564,6 +564,54 @@ async fn respects_server_connection_limit() {
 }
 
 #[tokio::test]
+async fn explicit_no_ranges_uses_only_the_original_get() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let data = std::sync::Arc::new(vec![b'x'; 3 << 20]);
+    let served = data.clone();
+    let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hits = requests.clone();
+    let server = tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let served = served.clone();
+            tokio::spawn(async move {
+                let mut header = Vec::new();
+                while !header.ends_with(b"\r\n\r\n") {
+                    let Ok(b) = socket.read_u8().await else {
+                        return;
+                    };
+                    header.push(b);
+                }
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nAccept-Ranges: none\r\nConnection: close\r\n\r\n",
+                    served.len()
+                );
+                if socket.write_all(response.as_bytes()).await.is_err() {
+                    return;
+                }
+                // Give any extra range workers time to connect before the original GET finishes.
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                let _ = socket.write_all(&served).await;
+            });
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let request = Request {
+        url: format!("http://{addr}/file.bin").parse().unwrap(),
+        headers: Default::default(),
+        dest: Destination::Dir(dir.path().to_owned()),
+    };
+    let download = Download::start(request, fast_opts());
+    let outcome = download.wait().await.unwrap();
+    server.abort();
+    assert_eq!(std::fs::read(outcome.path).unwrap(), *data);
+    assert_eq!(requests.load(std::sync::atomic::Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
 async fn no_range_server_uses_one_connection() {
     // Rate-limited: unlimited, the 200 sent to a range attempt can fit whole into the socket
     // buffers before the engine drops it, and the server logs it complete (macOS runners). The

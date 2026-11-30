@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 const HOST: &str = env!("CARGO_BIN_EXE_swoopdl-nmhost");
-const CALLER: &str = "chrome-extension://oogbclbbninliongijffeeggalppliok/";
+const CALLER: &str = "chrome-extension://jhaddebijogepcjfoepkcfinckoifohm/";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/141.0.0.0 Safari/537.36";
 
 /// A data folder of its own, with the app's Options as `settings` (downloads.json).
@@ -110,6 +110,32 @@ fn the_default_list_takes_a_model_and_leaves_a_picture() {
     );
     assert_ne!(replies[1]["ok"], true, "{:?}", replies[1]);
     assert!(app.recv_timeout(Duration::from_millis(300)).is_err());
+}
+
+#[test]
+fn a_redirected_iso_reaches_the_app_by_its_browser_filename() {
+    let dir = data_dir(
+        "iso",
+        serde_json::json!({ "advanced_integration": true, "auto_types": "ZIP ISO" }),
+    );
+    let app = fake_app(&dir, "ok");
+    let (replies, ok) = run(
+        &dir,
+        CALLER,
+        &[serde_json::json!({
+            "url": "https://download.test/get?id=1",
+            "finalUrl": "https://cdn.test/image",
+            "filename": "C:\\Downloads\\image.ISO",
+            "mime": "application/octet-stream",
+            "userAgent": UA
+        })],
+    );
+    assert!(ok);
+    assert_eq!(replies[0]["ok"], true);
+    let sent = app.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(sent["name"], "image.ISO");
+    assert_eq!(sent["final_url"], "https://cdn.test/image");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -251,12 +277,13 @@ fn what_is_left_to_the_browser_is_logged() {
 #[test]
 fn strangers_are_refused() {
     let dir = data_dir("strangers", serde_json::json!({}));
-    let (replies, ok) = run(
-        &dir,
+    for caller in [
         "chrome-extension://someoneelse/",
-        &[serde_json::json!({ "rules": true })],
-    );
-    assert!(!ok && replies.is_empty());
+        "chrome-extension://oogbclbbninliongijffeeggalppliok/",
+    ] {
+        let (replies, ok) = run(&dir, caller, &[serde_json::json!({ "rules": true })]);
+        assert!(!ok && replies.is_empty(), "{caller}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

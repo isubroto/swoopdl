@@ -8,15 +8,78 @@ param(
     [switch]$RequireFirefoxSigned,
     [switch]$RequireNativeHost,
     [switch]$NoPause,
-    [string]$PackageRoot = ''
+    [switch]$ChooseAppDir,
+    [switch]$InstallRepairLauncher,
+    [switch]$RepairOnly,
+    [string]$PackageRoot = '',
+    [string]$AppDir = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$expectedChromeId = 'oogbclbbninliongijffeeggalppliok'
+$expectedChromeId = 'jhaddebijogepcjfoepkcfinckoifohm'
+$expectedOfflineId = 'alabkgnmnmjgdjmoimkboccflbmangob'
 $expectedFirefoxId = 'integration@swoopdl.example'
 $hostName = 'com.swoopdl.host'
 
 function Say([string]$Text) { Write-Host ('[Swoopdl] ' + $Text) }
+function Select-AppDir {
+    Add-Type -AssemblyName System.Windows.Forms
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    try {
+        $dialog.Description = 'Select the Swoopdl installation folder containing swoopdl.exe.'
+        $dialog.ShowNewFolderButton = $false
+        if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { return $dialog.SelectedPath }
+        throw [OperationCanceledException]::new('No Swoopdl installation folder selected.')
+    } finally { $dialog.Dispose() }
+}
+function Install-LocalRepairLauncher {
+    # Keep an existing installer-managed launcher while its app is present.
+    $scheme = 'Software\Classes\swoopdl-repair'
+    $openCommand = 'shell\open\command'
+    $existing = [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey("swoopdl-repair\$openCommand")
+    if ($existing) {
+        try { $command = [string]$existing.GetValue('') } finally { $existing.Dispose() }
+        if ($command -match '^"([^"]+)" --locate-installation$' -and
+            (Test-Path -LiteralPath $Matches[1] -PathType Leaf)) { return }
+    }
+    $dir = Join-Path $env:LOCALAPPDATA 'Swoopdl\BrowserRepair'
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $script = Join-Path $dir 'install-local.ps1'
+    if ($PSCommandPath -ne $script) { Copy-Item -LiteralPath $PSCommandPath -Destination $script -Force }
+    $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    # Fixed arguments only. Never forward the browser's URL to PowerShell.
+    $command = '"{0}" -NoLogo -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "{1}" -RepairOnly -ChooseAppDir -NoPause' -f $powershell, $script
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($scheme)
+    try {
+        $key.SetValue('', 'URL:Swoopdl Browser Repair')
+        $key.SetValue('URL Protocol', '')
+        $open = $key.CreateSubKey($openCommand)
+        try { $open.SetValue('', $command) } finally { $open.Dispose() }
+    } finally { $key.Dispose() }
+    Say 'Locate Swoopdl launcher registered for this Windows user.'
+}
+function Find-NativeHost([string]$Package, [string]$Override) {
+    if ($Override) {
+        $dir = [IO.Path]::GetFullPath($Override)
+        $exe = Join-Path $dir 'swoopdl-nmhost.exe'
+        if ((Test-Path -LiteralPath $exe -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $dir 'swoopdl.exe') -PathType Leaf)) { return $exe }
+        throw "Swoopdl app and native host must both be present in: $dir"
+    }
+    $dirs = @(Split-Path -Parent $Package)
+    foreach ($root in @($env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if ($root) {
+            $dirs += (Join-Path $root 'SubrotoSaha\sdl'), (Join-Path $root 'Swoopdl')
+        }
+    }
+    if ($env:LOCALAPPDATA) { $dirs += Join-Path $env:LOCALAPPDATA 'Programs\Swoopdl' }
+    foreach ($dir in $dirs) {
+        $exe = Join-Path $dir 'swoopdl-nmhost.exe'
+        if ((Test-Path -LiteralPath $exe -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $dir 'swoopdl.exe') -PathType Leaf)) { return $exe }
+    }
+    return $null
+}
 function Get-BrowserExe([string]$Name) {
     $relative = switch ($Name) {
         'Chrome' { 'Google\Chrome\Application\chrome.exe' }
@@ -63,33 +126,65 @@ function Read-XpiManifest([string]$XpiPath) {
         return @{ Manifest = $manifest; HasSignatureFiles = $signature }
     } finally { $archive.Dispose() }
 }
-function NativeHostStatus([string]$BrowserName, [string]$ExtensionId, [string]$ExpectedExecutable) {
-    $branch = if ($BrowserName -eq 'Firefox') {
-        'Software\Mozilla\NativeMessagingHosts'
-    } else {
-        'Software\Google\Chrome\NativeMessagingHosts'
+function NativeHostStatus([string]$BrowserName, [string[]]$ExtensionIds, [string]$ExpectedExecutable) {
+    $branch = switch ($BrowserName) {
+        'Firefox' { 'Software\Mozilla\NativeMessagingHosts' }
+        'Edge' { 'Software\Microsoft\Edge\NativeMessagingHosts' }
+        'Brave' { 'Software\BraveSoftware\Brave-Browser\NativeMessagingHosts' }
+        default { 'Software\Google\Chrome\NativeMessagingHosts' }
     }
     foreach ($hive in @('HKEY_CURRENT_USER', 'HKEY_LOCAL_MACHINE')) {
         $regPath = "Registry::$hive\$branch\$hostName"
         if (-not (Test-Path -LiteralPath $regPath)) { continue }
-        $manifestPath = (Get-Item -LiteralPath $regPath).GetValue('')
-        if (-not $manifestPath -or -not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { continue }
-        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-        $trusted = if ($BrowserName -eq 'Firefox') {
-            @($manifest.allowed_extensions) -contains $ExtensionId
-        } else {
-            @($manifest.allowed_origins) -contains ('chrome-extension://' + $ExtensionId + '/')
+        try {
+            $manifestPath = (Get-Item -LiteralPath $regPath).GetValue('')
+            if ($manifestPath -and (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+                $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+                $trusted = if ($BrowserName -eq 'Firefox') {
+                    @($manifest.allowed_extensions) -contains $ExtensionIds[0]
+                } else {
+                    $missing = @($ExtensionIds | Where-Object { @($manifest.allowed_origins) -notcontains ('chrome-extension://' + $_ + '/') })
+                    $missing.Count -eq 0
+                }
+                $exeMatches = $manifest.path -and
+                    ([IO.Path]::GetFullPath([string]$manifest.path) -eq [IO.Path]::GetFullPath($ExpectedExecutable))
+                if ($trusted -and $exeMatches -and $manifest.name -eq $hostName -and $manifest.type -eq 'stdio') {
+                    return "OK ($hive)"
+                }
+            }
+        } catch {
+            # Broken or outdated manifests can be repaired by registering the selected host.
         }
-        $exeMatches = $manifest.path -and
-            ([IO.Path]::GetFullPath([string]$manifest.path) -eq [IO.Path]::GetFullPath($ExpectedExecutable))
-        if ($trusted -and $exeMatches -and $manifest.name -eq $hostName -and $manifest.type -eq 'stdio') {
-            return "OK ($hive)"
-        }
+        return "NOT REGISTERED or manifest mismatch ($hive)"
     }
     return 'NOT REGISTERED or manifest mismatch'
 }
 
 try {
+    if ($ChooseAppDir -and ($CheckOnly -or $AppDir)) { throw 'Use -ChooseAppDir on its own or supply -AppDir for inspection.' }
+    if ($InstallRepairLauncher) {
+        if ($RepairOnly -or $CheckOnly) { throw '-InstallRepairLauncher cannot be combined with -RepairOnly or -CheckOnly.' }
+        Install-LocalRepairLauncher
+        exit 0
+    }
+    if ($RepairOnly) {
+        if ($CheckOnly -or (-not $ChooseAppDir -and -not $AppDir)) { throw 'Use -RepairOnly with -ChooseAppDir or -AppDir.' }
+        try {
+            if ($ChooseAppDir) { $AppDir = Select-AppDir }
+            $hostExe = Find-NativeHost $PSScriptRoot $AppDir
+            & $hostExe --register
+            if ($LASTEXITCODE) { throw 'Could not register the native host from the selected folder.' }
+            Say 'Browser connection registered. Reopen the popup to check it.'
+        } catch [OperationCanceledException] {
+            exit 0
+        } catch {
+            if ($ChooseAppDir) {
+                [void][System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Locate Swoopdl')
+            }
+            throw
+        }
+        exit 0
+    }
     # Installed: {app}\extension\ ; source: {repo}\tools\extension\ with target\extension\.
     if ($PackageRoot) { $package = [IO.Path]::GetFullPath($PackageRoot) }
     elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'chromium\manifest.json')) {
@@ -101,6 +196,10 @@ try {
     $chromeFolder = Join-Path $package 'chromium'
     $chromeManifestPath = Join-Path $chromeFolder 'manifest.json'
     $xpi = Join-Path $package 'sdl-firefox.xpi'
+    $chromeIds = @($expectedChromeId)
+    if (Test-Path -LiteralPath (Join-Path $package 'sdl-chromium.crx') -PathType Leaf) {
+        $chromeIds += $expectedOfflineId
+    }
     if (-not (Test-Path -LiteralPath $chromeManifestPath -PathType Leaf)) { throw "Chromium package missing: $chromeManifestPath" }
     if (-not (Test-Path -LiteralPath $xpi -PathType Leaf)) { throw "Firefox package missing: $xpi" }
     $chromeManifest = Get-Content -LiteralPath $chromeManifestPath -Raw | ConvertFrom-Json
@@ -122,18 +221,21 @@ try {
     }
     Say 'Browser extension package manifests and IDs: PASS'
 
-    # When installed, native host lives next to the application executable.
-    $appDir = Split-Path -Parent $package
-    $hostExe = Join-Path $appDir 'swoopdl-nmhost.exe'
-    if (Test-Path -LiteralPath $hostExe -PathType Leaf) {
+    if ($ChooseAppDir) { $AppDir = Select-AppDir }
+    $hostExe = Find-NativeHost $package $AppDir
+    if (-not $hostExe -and -not $CheckOnly -and -not $NoPause) {
+        $hostExe = Find-NativeHost $package (Select-AppDir)
+    }
+    if ($hostExe) {
+        Say "Native host found: $hostExe"
         foreach ($family in @('Chrome', 'Firefox')) {
-            $id = if ($family -eq 'Firefox') { $expectedFirefoxId } else { $expectedChromeId }
-            $status = NativeHostStatus $family $id $hostExe
+            $ids = if ($family -eq 'Firefox') { $expectedFirefoxId } else { $chromeIds }
+            $status = NativeHostStatus $family $ids $hostExe
             Say "$family native host: $status"
             if ($RequireNativeHost -and $status -notlike 'OK*') { throw "$family native host not registered." }
         }
     } elseif ($RequireNativeHost) {
-        throw "Native host exe missing: $hostExe"
+        throw 'Swoopdl native host not found. Supply the installation folder with -AppDir.'
     } else {
         Say 'Native host registration: skipped (running from source/build output).'
     }
@@ -143,6 +245,8 @@ try {
         Say 'Firefox XPI signature files present (Firefox must still verify authenticity).'
     }
     if ($CheckOnly) { Say 'Inspection finished; nothing launched or modified.'; exit 0 }
+    if (-not $hostExe) { throw 'Swoopdl native host not found. Install Swoopdl or use -AppDir.' }
+    Install-LocalRepairLauncher
 
     if ($Browser -eq 'Auto') {
         foreach ($candidate in @('Chrome', 'Edge', 'Brave', 'Firefox')) {
@@ -152,10 +256,15 @@ try {
         Say "Recommended installed browser: $Browser"
     }
 
-    # Portable archives register only when the user explicitly runs this setup helper.
-    if (Test-Path -LiteralPath $hostExe -PathType Leaf) {
-        & $hostExe --register
-        if ($LASTEXITCODE) { throw 'Native messaging host registration failed.' }
+    # Reuse valid system registration when the user cannot write into Program Files.
+    $targets = if ($Browser -eq 'Both') { @('Chrome', 'Firefox') } else { @($Browser) }
+    foreach ($target in $targets) {
+        $ids = if ($target -eq 'Firefox') { $expectedFirefoxId } else { $chromeIds }
+        if ((NativeHostStatus $target $ids $hostExe) -notlike 'OK*') {
+            & $hostExe --register
+            if ($LASTEXITCODE) { throw 'Native messaging host registration failed.' }
+            break
+        }
     }
 
     if ($Browser -in @('Both', 'Chrome', 'Edge', 'Brave')) {

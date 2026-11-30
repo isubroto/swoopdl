@@ -43,7 +43,7 @@ impl CrawlAccess for Access {
             .query()
             .map_or_else(|| url.path().to_owned(), |q| format!("{}?{q}", url.path()));
         if !rule.allows(&path) {
-            return Err("Robots disallows the destination".into());
+            return Err(crate::robots::denial_reason(url));
         }
         Ok(())
     }

@@ -102,7 +102,7 @@ impl CrawlAccess for ScopedAccess {
             .get(&url.origin().ascii_serialization())
             .ok_or("Redirect origin has no verified robots policy")?;
         if !robots.allows(&request_path(url)) {
-            return Err("Robots disallows the destination".into());
+            return Err(crate::robots::denial_reason(url));
         }
         let mut seen = self.seen.lock().map_err(|_| "Capture state unavailable")?;
         let key = UrlKey::of(url);

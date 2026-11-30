@@ -5922,6 +5922,7 @@ impl OptionsDialog {
             Sub::Test(mut checks) => {
                 let h = 120.0 + checks.len() as f32 * 22.0;
                 let mut set_up = false;
+                let mut enable_capture = false;
                 let out = window(
                     ctx,
                     "opt-test",
@@ -5943,11 +5944,17 @@ impl OptionsDialog {
                             winui::text_in_window(ui, &p, o.x + 34.0, y, &c.text, LIGHT_TEXT());
                         }
                         let first = checks.iter().find(|c| !c.ok);
+                        let capture_off = first.is_some_and(|c| c.why == Some("options"));
+                        let action_label = if capture_off {
+                            crate::i18n::mark("Enable capture")
+                        } else {
+                            crate::i18n::mark("Set it up")
+                        };
                         let y = h - 46.0;
                         // As wide as their labels in this language (#192), short of Close.
                         let [fix_at, set_up_at] = winui::button_row_from_left(
                             &p,
-                            &[("How to fix it", 14.0, 110.0), ("Set it up", 132.0, 110.0)],
+                            &[("How to fix it", 14.0, 110.0), (action_label, 132.0, 110.0)],
                             8.0,
                             440.0 - 14.0 - 73.0 - 8.0,
                             200.0,
@@ -5968,19 +5975,21 @@ impl OptionsDialog {
                             {
                                 crate::help::open_page(&sdl_ipc::extension::help_doc(why));
                             }
-                            if c.why == Some("not-installed")
-                                && sdl_ipc::portable_dir().is_none()
+                            if (capture_off
+                                || (c.why == Some("not-installed")
+                                    && sdl_ipc::portable_dir().is_none()))
                                 && winui::button_light(
                                     ui,
                                     r(o, set_up_at.0, y, set_up_at.1, 25.0),
                                     // i18n: button in Test browser integration: register SDL's helper with the browsers
-                                    "Set it up",
+                                    action_label,
                                     ButtonKind::Normal,
                                     false,
                                 )
                                 .clicked()
                             {
-                                set_up = true;
+                                enable_capture = capture_off;
+                                set_up = !capture_off;
                             }
                         }
                         let close = winui::button_light(
@@ -6001,6 +6010,10 @@ impl OptionsDialog {
                 // Set it up runs on a thread of its own; the checks are read again once it's done.
                 if set_up {
                     crate::extension::set_up(ctx);
+                }
+                if enable_capture {
+                    self.s.advanced_integration = true;
+                    checks = crate::extension::checks(&self.s);
                 }
                 if crate::extension::set_up_finished(&mut self.set_up_seen) {
                     checks = crate::extension::checks(&self.s);

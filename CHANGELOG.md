@@ -1,11 +1,36 @@
 # Swoopdl Changelog
 
-This log records Swoopdl application development releases. Version numbers follow the rule that `0.x.0` is a feature release and `0.x.x` (nonzero final component) is a fix release. A release candidate is not considered Windows-qualified until its Windows tests pass.
+This log records Swoopdl application development releases. During pre-1.0 development, patch releases can include new features and fixes. A release candidate is not considered Windows-qualified until its Windows tests pass.
 
-## Unreleased — Site Grabber file exploration
+## [0.1.9] — Browser integration and download refinements
 
 ### Added
 
+- Bundle unpacked extensions for Chromium, Firefox, and Safari with the desktop installation. Build a signed offline Chromium CRX when the project key is available and embed the Safari extension in the macOS app.
+- Let Locate Swoopdl open a native folder picker on Windows and Linux and register the selected installation with the browser.
+- Hugging Face model and dataset search, repository browsing, GGUF quantization and shard selection, gated-access tokens, HTTPS mirrors, SHA-256 verification, and LM Studio folder support.
+- Show **Download with Swoopdl** on pointer hover or keyboard focus. Hide it when the pointer leaves or rests, while keeping the menu available during interaction.
+- Redesign the in-player **Download with Swoopdl** button and menu to follow the website's light or dark mode.
+
+### Fixed
+
+- Offer browser downloads after refreshing recently changed capture settings, and flag stale Chromium native messaging registration in the desktop integration test.
+- Keep downloads that advertise `Accept-Ranges: none` on the original request, avoiding redundant range attempts.
+- Keep video stream handoff scoped to the active frame and document so a previous player cannot supply its manifest.
+- Keep manual video buttons available when automatic browser capture is off, including on portrait and embedded players.
+- Find the installed native messaging host from the offline extension bundle on Windows, macOS, and Linux. On Windows, keep per-user manifests writable when the app is in Program Files.
+
+### Changed
+
+- List detected files and streams in the player menu with available resolutions and sizes. Select a file to download it or a stream to open the quality picker.
+- Assign a new ID to the unpacked Chromium extension and update native messaging registration.
+- Set the workspace, desktop application, and packaged extensions to 0.1.9.
+
+## [0.1.8] — Hugging Face and Site Grabber file exploration
+
+### Added
+
+- An explicit GitHub default-branch repository ZIP action for projects whose HTML folder pages cannot be crawled.
 - Separate Files and Offline website workflows, with bounded metadata-only exploration, durable checked candidates, source-folder results, and selected-file queue handoff.
 - Guarded normal-engine jobs with isolated persistence, duplicate dispatch recovery, fresh robots checks, checked DNS/redirects/routing, and origin-scoped session context.
 - Flat, original-subfolder, and category layouts with safe names and non-destructive collisions; stopped-project editing and distinct schedule actions.
@@ -15,6 +40,13 @@ This log records Swoopdl application development releases. Version numbers follo
 
 - Classify linked media before applying page depth or file filters; detect HTML disguised as video and cap ignored-Range metadata responses.
 - Include nested native UI modules when extracting translatable English strings.
+- Explain genuine robots exclusions with the blocked site's policy URL and a supported download alternative for GitHub repositories.
+
+### Changed
+
+- Rework the file explorer as a classic desktop dialog with all four setup steps, a compact results table, and fixed navigation and download controls.
+- Use the active theme's surfaces and control styling in Site Grabber, including Classic, Fluent, Win, and custom themes.
+- Set all workspace packages and application version resources to 0.1.8.
 
 ## [0.1.7] — Site Grabber recovery and routing (release candidate)
 
@@ -31,11 +63,13 @@ This log records Swoopdl application development releases. Version numbers follo
 - Show template-specific file guidance and retain explicit per-file and run budgets for large videos.
 
 ### Changed
+
 - Set all workspace packages and application version resources to 0.1.7.
 
 ## [0.1.6] — Site Grabber projects and setup wizard (release candidate)
 
 ### Added
+
 - Added **Tasks → Site Grabber** for saved static HTML/CSS website captures, while retaining Link Grabber for individual download links.
 - Added scoped crawling, robots rules, depth and URL ceilings, decoded-byte budgets, retries, and durable pause/resume.
 - Added offline copies with rewritten local links, immutable raw bodies, separate published generations, and sanitized capture reports.
@@ -43,21 +77,25 @@ This log records Swoopdl application development releases. Version numbers follo
 - Added a themed four-step setup wizard with image, audio, video, document, and offline-site templates, folder browsing, exploration rules, and file filters.
 
 ### Fixed
+
 - Enforced checked DNS and redirect policies, origin-scoped credentials, safe output paths, and decoded-body accounting.
 - Disabled active scripts and forms in offline copies and preserved earlier published copies during interrupted updates.
 
 ### Validation
+
 - Recorded Windows tests, offline browser checks, bounded-frontier measurements, and remaining platform acceptance in [Site Grabber verification](docs/site-grabber-verification.md).
 - JavaScript rendering, app-closed scheduling, and proxy-based captures remain unsupported. Destination validation and recovery improvements are recorded under **0.1.7**.
 
 ## [0.1.5] — Fluent download-dialog refinement (release candidate)
 
 ### Fixed
+
 - Separated progress-window navigation tabs from the download status content, progress meter, and action row to prevent overlapping controls.
 - Improved Add URL, Download Complete, and Download File Info alignment, visual hierarchy, field sizes, and footer spacing.
 - Preserved Classic layout geometry and existing download actions, keyboard shortcuts, and state handling.
 
 ### Changed
+
 - Improved Fluent-only dialog headers, icon tiles, typography, and button emphasis.
 - Added layout geometry checks and a guarded, reversible source upgrade.
 

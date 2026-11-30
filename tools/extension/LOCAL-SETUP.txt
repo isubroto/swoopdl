@@ -6,6 +6,10 @@ extension from a website or browser store. Browser approval is required.
 Windows
 Select browser integration in the installer, then run the optional local
 setup on its final page. You can also run install-local.ps1 from this folder.
+Setup checks next to the extension, both Program Files SubrotoSaha\sdl
+folders, and the standard Swoopdl install folders. For a custom installation:
+  .\install-local.ps1 -AppDir "D:\Apps\Swoopdl"
+Use -CheckOnly -NoPause to inspect without registering or launching anything.
 
 Linux
 Choose "Swoopdl Browser Setup" from the applications menu for .deb/.rpm
@@ -14,17 +18,24 @@ For an AppImage, extract it to a permanent location first:
   ./Swoopdl.AppImage --appimage-extract
   sh squashfs-root/usr/share/swoopdl/extension/install-local.sh
 Keep that extracted folder in place after setup.
+Setup checks the installed and extracted layouts and common system and user
+binary folders. Use --app-dir /path/to/bin for a custom location.
 
 macOS
 Copy Swoopdl.app to Applications, then double-click "Set up browser
 extension.command" in the disk image. The same launcher is also bundled at:
   Swoopdl.app/Contents/Resources/extension/
 Safari integration is not included in this Chromium/Firefox setup.
+Safari's extension runs inside Swoopdl.app. sdl-safari.zip contains its web
+assets for the macOS build; it is not a stand-alone Safari installer.
+Use --app-dir /path/to/Swoopdl.app for a custom app location.
 
 Chromium browsers (Chrome, Edge, Brave, Chromium)
 Open the browser's extensions page, enable Developer mode, select
 "Load unpacked", and choose the chromium folder beside this file.
 Keep the installation folder in place. Do not select a ZIP file.
+A CRX, when supplied, uses the offline Chromium identity and is for compatible
+packed-extension install routes. Use Load unpacked on standard Windows and macOS Chrome.
 
 Firefox
 The build produces an unsigned development XPI. Open about:debugging,
@@ -33,7 +44,12 @@ This temporary installation lasts only until Firefox restarts.
 Permanent installation in standard Firefox requires a Mozilla-signed XPI.
 A signed XPI can be distributed inside this installer without a store listing.
 
-The setup helpers register the bundled native messaging host for your user.
+The setup helpers register the native messaging host from your Swoopdl installation.
 They do not change browser profiles or enterprise policies.
 For manual host registration, run the installed swoopdl-nmhost with --register.
 Portable Windows archives do not register anything automatically.
+If the popup cannot reach Swoopdl, choose Locate Swoopdl on Windows or Linux.
+The installed app opens a folder picker and registers the selected installation.
+If the launcher is unavailable, use -ChooseAppDir or --choose-app-dir in setup.
+On Windows, .\install-local.ps1 -InstallRepairLauncher registers the picker
+for an existing or unpacked installation without reinstalling the app.

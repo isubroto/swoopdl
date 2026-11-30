@@ -220,6 +220,7 @@ async function storedRules() {
 
 // One question at a time: callers meanwhile get its answer.
 let asking = null;
+let lastCaptureRecheck = 0;
 // When Safari's page.js last had them asked for (once a minute at most, from every page).
 let rulesAskedAt = 0;
 function refreshRules() {
@@ -482,7 +483,7 @@ const bypass = new Map();
 // manifests (HLS .m3u8, DASH .mpd; a master playlist comes before its variants) and plain video
 // and sound files (a <video>'s or <audio>'s own file, or a large whole file a player fetched). The
 // popup lists them (`mediaList`); the download button over a video sends the stream its frame
-// loaded first (`streamOf`): a player that plays from a blob: has no address of its own, and
+// loaded first (`streamFor`): a player that plays from a blob: has no address of its own, and
 // yt-dlp reads the manifest (qualities, separate audio). Segments and byte ranges are pieces of a
 // stream, never listed. Bounded: MEDIA_MAX per tab, MEDIA_TABS tabs; forgotten when the tab goes
 // to another page or closes.
@@ -554,6 +555,9 @@ function mediaKind(d) {
 }
 
 const isStream = (it) => it.kind === "hls" || it.kind === "dash";
+const sameMedia = (a, b) => a.url === b.url && a.frameId === b.frameId && a.documentId === b.documentId;
+const inScope = (item, scope) => !scope || (item.frameId === scope.frameId &&
+  (!scope.documentId || !item.documentId || item.documentId === scope.documentId));
 // The folder a manifest's pieces are in ("https://cdn/v/"), or null for a site's root (every
 // file of the site would be its piece).
 function folderOf(url) {
@@ -564,15 +568,17 @@ function folderOf(url) {
 
 function noteMedia(d, found) {
   const tab = media.get(d.tabId) || { page: null, items: [] };
-  const old = tab.items.find((it) => it.url === d.url);
+  const frameId = d.frameId || 0;
+  const old = tab.items.find((it) => it.url === d.url && it.frameId === frameId && it.documentId === d.documentId);
   if (old) {
     if (found.size && !old.size) old.size = found.size;
     return;
   }
   // A file in a stream's own folder is one of its pieces (a DASH init segment, a fragment).
-  const inStream = (it) => isStream(it) && folderOf(it.url) && d.url.startsWith(folderOf(it.url));
+  const inStream = (it) => it.frameId === frameId && it.documentId === d.documentId &&
+    isStream(it) && folderOf(it.url) && d.url.startsWith(folderOf(it.url));
   if (!isStream(found) && tab.items.some(inStream)) return;
-  tab.items.push({ url: d.url, kind: found.kind, frameId: d.frameId || 0, mime: found.mime, size: found.size });
+  tab.items.push({ url: d.url, kind: found.kind, frameId, documentId: d.documentId, mime: found.mime, size: found.size });
   // Over the cap: the oldest go, but each frame's first stream stays (the button sends it).
   while (tab.items.length > MEDIA_MAX) {
     const firsts = new Set();
@@ -596,9 +602,10 @@ function noteMedia(d, found) {
 // A response that may be a manifest (#171), noted apart: the newest MAYBE_MAX of the tab.
 function noteMaybe(d, found) {
   const tab = media.get(d.tabId) || { page: null, items: [] };
-  if (tab.items.some((it) => it.url === d.url)) return;
-  tab.maybe = (tab.maybe || []).filter((m) => m.url !== d.url);
-  tab.maybe.push({ url: d.url, frameId: d.frameId || 0, mime: found.mime });
+  const item = { url: d.url, frameId: d.frameId || 0, documentId: d.documentId, mime: found.mime };
+  if (tab.items.some((it) => sameMedia(it, item))) return;
+  tab.maybe = (tab.maybe || []).filter((m) => !sameMedia(m, item));
+  tab.maybe.push(item);
   if (tab.maybe.length > MAYBE_MAX) tab.maybe.splice(0, tab.maybe.length - MAYBE_MAX);
   if (!media.has(d.tabId)) {
     media.set(d.tabId, tab);
@@ -649,18 +656,18 @@ async function sniff(url) {
 // each once: the ones that are become its streams, in the order they were loaded. One reading at
 // a time per tab: a second ask waits for the first.
 const sniffing = new Map();
-function sniffTab(tabId, frames) {
+function sniffTab(tabId, frames, scope) {
   const run = async () => {
     const tab = media.get(tabId);
     if (!tab || !tab.maybe || !tab.maybe.length) return;
-    const asked = tab.maybe.filter((m) => !frames || frames.has(m.frameId));
+    const asked = tab.maybe.filter((m) => (!frames || frames.has(m.frameId)) && inScope(m, scope));
     if (!asked.length) return;
     tab.maybe = tab.maybe.filter((m) => !asked.includes(m));
     const kinds = await Promise.all(asked.map((m) => sniff(m.url)));
     // The tab went to another page meanwhile: its old page's answers don't count.
     if (media.get(tabId) !== tab) return;
     asked.forEach((m, i) => {
-      if (kinds[i]) noteMedia({ tabId, url: m.url, frameId: m.frameId }, { kind: kinds[i], mime: m.mime, size: 0 });
+      if (kinds[i]) noteMedia({ tabId, ...m }, { kind: kinds[i], mime: m.mime, size: 0 });
     });
     keepMedia();
   };
@@ -719,32 +726,26 @@ const mediaBack = session
       .then((v) => {
         for (const [id, kept] of v.media || []) {
           const now = media.get(id);
-          const fresh = ((now && now.items) || []).filter((s) => !kept.items.some((o) => o.url === s.url));
-          const maybe = [...(kept.maybe || []), ...((now && now.maybe) || [])].filter((m, i, all) => all.findIndex((o) => o.url === m.url) === i);
+          const fresh = ((now && now.items) || []).filter((s) => !kept.items.some((o) => sameMedia(o, s)));
+          const maybe = [...(kept.maybe || []), ...((now && now.maybe) || [])].filter((m, i, all) => all.findIndex((o) => sameMedia(o, m)) === i);
           media.set(id, { ...kept, page: (now && now.page) || kept.page, items: [...kept.items, ...fresh].slice(-MEDIA_MAX), maybe: maybe.slice(-MAYBE_MAX) });
         }
       })
       .catch(() => {})
   : Promise.resolve();
 
-// The stream a frame's player loaded first (its master playlist), else the tab's.
-function streamOf(sender) {
-  const list = ((sender.tab && media.get(sender.tab.id)) || { items: [] }).items.filter(isStream);
-  const mine = list.find((s) => s.frameId === sender.frameId);
-  return (mine || list[0] || {}).url || "";
-}
-
-// The same for a player that plays from a blob: (asked by the button over it or the right-click
-// menu), reading the tab's possible manifests when no stream is known (#171): the frame's own
-// first, then the tab's other frames'.
+// The stream the player's frame loaded first (its master playlist), reading its possible
+// manifests when none is known (#171). A stream from a sibling frame or a prior document
+// could belong to another video. Let the page lookup resolve the player in that case.
 async function streamFor(sender) {
-  const tabId = sender.tab && sender.tab.id;
-  if (tabId === undefined || tabId === null) return streamOf(sender);
-  const frameId = sender.frameId || 0;
-  const own = () => ((media.get(tabId) || { items: [] }).items.some((it) => isStream(it) && it.frameId === frameId));
-  if (!own()) await sniffTab(tabId, new Set([frameId]));
-  if (!own() && !streamOf(sender)) await sniffTab(tabId, null);
-  return streamOf(sender);
+  const tabId = sender.tab?.id;
+  if (!Number.isInteger(tabId)) return "";
+  const scope = { frameId: sender.frameId || 0, documentId: sender.documentId };
+  const stream = () => media.get(tabId)?.items.find((it) => isStream(it) && inScope(it, scope))?.url || "";
+  const known = stream();
+  if (known) return known;
+  await sniffTab(tabId, new Set([scope.frameId]), scope);
+  return stream();
 }
 
 // ---- a stream's manifest: its qualities, length, and whether it is protected -------------------
@@ -868,34 +869,40 @@ async function playsStream(tabId) {
 
 // The tab's media as the popup lists them: a stream's variants inside it, each with what is known
 // (qualities, length, size, protected). Manifests are read once.
-async function mediaList(tabId) {
+async function mediaList(tabId, scope) {
   await mediaBack;
-  if (!media.get(tabId)) return [];
+  const tab = media.get(tabId);
+  if (!tab) return [];
   const frames = {};
   try {
-    const found = await withTimeout(ext.scripting.executeScript({ target: { tabId, allFrames: true }, func: mediaElements }), 3000);
+    const target = scope ? { tabId, frameIds: [scope.frameId] } : { tabId, allFrames: true };
+    const found = await withTimeout(ext.scripting.executeScript({ target, func: mediaElements }), 3000);
     for (const f of found || []) if (f && f.result) frames[f.frameId || 0] = f.result;
   } catch {
     // A page extensions may not read: listed without its players' details.
   }
+  if (scope && (frames[scope.frameId]?.href || "").split("#")[0] !== scope.page.split("#")[0]) return [];
+  if (media.get(tabId) !== tab) return [];
   // #171: the possible manifests of frames whose player plays from a blob: (a MediaSource), read.
   const fed = Object.entries(frames)
-    .filter(([, f]) => f.players.some((v) => /^blob:/i.test(v.src)))
+    .filter(([id, f]) => (!scope || Number(id) === scope.frameId) && f.players.some((v) => /^blob:/i.test(v.src)))
     .map(([id]) => Number(id));
-  if (fed.length) await sniffTab(tabId, new Set(fed));
-  const tab = media.get(tabId);
-  if (!tab) return [];
-  await Promise.all(tab.items.filter((it) => isStream(it) && !it.info).map(async (it) => (it.info = await probe(it))));
-  tab.frames = Object.fromEntries(Object.entries(frames).map(([id, f]) => [id, f.href]));
+  if (fed.length) await sniffTab(tabId, new Set(fed), scope);
+  if (media.get(tabId) !== tab) return [];
+  const items = tab.items.filter((it) => inScope(it, scope));
+  await Promise.all(items.filter((it) => isStream(it) && !it.info).map(async (it) => (it.info = await probe(it))));
+  if (media.get(tabId) !== tab) return [];
+  if (!scope) tab.frames = Object.fromEntries(Object.entries(frames).map(([id, f]) => [id, f.href]));
   keepMedia();
   const out = [];
   const shown = [];
-  for (const it of tab.items) {
+  for (const it of items) {
+    if (shown.some((item) => item.url === it.url)) continue;
     // A variant of a master playlist listed already: it names it, or (unread) the variant is in
     // its folder or below.
     const p = pathOf(it.url);
     const variantOf = (s) =>
-      s.info && !s.info.failed ? s.info.children.includes(p) : s.frameId === it.frameId && folderOf(s.url) && p.startsWith(folderOf(s.url));
+      s.frameId === it.frameId && (s.info && !s.info.failed ? s.info.children.includes(p) : folderOf(s.url) && p.startsWith(folderOf(s.url)));
     if (it.kind === "hls" && shown.some((s) => s.kind === "hls" && variantOf(s))) continue;
     shown.push(it);
     const frame = frames[it.frameId] || { players: [] };
@@ -911,7 +918,7 @@ async function mediaList(tabId) {
       duration: (info ? info.duration : player && player.duration) || 0,
       live: Boolean(info && info.live),
       // Protected: its manifest says so, or (unread) its frame's player has a DRM key system.
-      drm: info ? info.drm : isStream(it) && frame.players.some((v) => v.drm),
+      drm: Boolean(player?.drm || (info ? info.drm : isStream(it) && frame.players.some((v) => v.drm))),
     });
   }
   return out;
@@ -937,27 +944,29 @@ function titledName(url, title, includeOriginal = false) {
 // One of the tab's media, handed to the app as the popup asked: a stream to the Download video
 // window (yt-dlp), a file as a download; with the page that played it (the referrer), the cookies
 // its own server gets, and the browser's User-Agent (`native`). A protected one is never sent.
-async function mediaDownload(tabId, url) {
-  const listed = await mediaList(tabId);
+async function mediaDownload(tabId, url, scope) {
+  const listed = await mediaList(tabId, scope);
   const shown = listed.find((x) => x.url === url);
   if (!shown) return { ok: false, why: "gone" };
   if (shown.drm) return { ok: false, why: "drm" };
   const kept = media.get(tabId);
-  const it = kept.items.find((x) => x.url === url);
+  const it = kept?.items.find((x) => x.url === url && inScope(x, scope));
+  if (!it) return { ok: false, why: "gone" };
   let tab;
   try {
     tab = await ext.tabs.get(tabId);
   } catch {
     return { ok: false, why: "gone" };
   }
-  const frame = (kept.frames || {})[it.frameId];
+  if (media.get(tabId) !== kept) return { ok: false, why: "gone" };
+  const frame = scope?.page || (kept.frames || {})[it.frameId];
   const page = frame && /^https?:/i.test(frame) ? frame : tab.url || "";
   const ctx = { incognito: Boolean(tab.incognito), storeId: tab.cookieStoreId };
   if (isStream(it)) {
     return native({
       video: true,
-      // Asked for: whether the button over videos shows on this site doesn't matter.
-      explicit: true,
+      // The popup is an explicit download. The player menu follows the native panel rules.
+      ...(!scope ? { explicit: true } : {}),
       url: page,
       src: it.url,
       title: String(tab.title || "").slice(0, 300),
@@ -1288,15 +1297,22 @@ async function candidate(item, url) {
   if (bypass.has(item.url) || bypass.has(url)) return null;
   const first = firstUrl(item);
   if (bypass.has(first) || postOf(first) === null) return null; // Alt; a form not to post again
-  const r = await currentRules();
+  let r = await currentRules();
   if (!r) return null;
-  const name = (item.filename || "").split(/[\\/]/).pop() || url.split(/[?#]/)[0].split("/").pop() || "";
+  const name = (item.filename || "").split(/[\\/]/).pop() || addressName(url);
+  const type = extensionOf(name);
+  const listed = (rules) => type && typePatterns(rules.types).some((p) => p.test(type));
+  // The host rechecks accepted offers. A cached refusal would otherwise hide a change
+  // made in Options until the next regular refresh.
+  if ((!r.capture || (type && !listed(r))) && Date.now() - Math.max(r.at, lastCaptureRecheck) >= 2000) {
+    lastCaptureRecheck = Date.now();
+    r = (await withTimeout(refreshRules(), 800).catch(() => null)) || r;
+  }
   const left = (why) => ({ left: why, name });
   if (!r.capture) return left(r.captureOff || "browser");
   const by = excludedBy(r, first) || excludedBy(r, url);
   if (by) return left(by);
-  const type = extensionOf(name);
-  if (!type || !typePatterns(r.types).some((p) => p.test(type))) return left("file-type");
+  if (!listed(r)) return left("file-type");
   // Smaller than Options' minimum (when the browser knows the size already).
   const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize;
   if (r.minKb > 0 && size > 0 && size < r.minKb * 1024) return left("small");
@@ -1880,15 +1896,14 @@ async function injectOpenTabs() {
 // ---- messages from the page (video.js, page.js) and the popup (popup.js) -------------------
 
 // The download button over videos asks: may it show on this page, the button was clicked, its
-// menu. The app decides through the native host; its answer for a site is kept a minute (one
-// question per page load at most). A failure to reach it isn't kept.
+// menu. Cache per site briefly so a setting change or a repaired host takes effect on open tabs.
 const panelCache = new Map();
 async function panelOn(page) {
   // The host name without a port: as video.js names the site, and as the app matches sites.
   const site = new URL(page).hostname;
   forget(panelCache, 60000);
   const kept = panelCache.get(site);
-  if (kept) return kept.on;
+  if (kept && Date.now() - kept.at < (kept.on ? 12000 : 2500)) return kept.on;
   const reply = await native({ panel: true, url: page });
   if (reply.ok || !reply.why) panelCache.set(site, { on: Boolean(reply.ok), at: Date.now() });
   return Boolean(reply.ok);
@@ -1964,6 +1979,17 @@ async function pageMessage(m, sender) {
   const page = senderPage(sender);
   const tab = sender.tab || {};
   if (m.type === "panel") return { on: page ? await panelOn(page) : false };
+  if ((m.type === "player-media" || m.type === "player-media-download") && page && Number.isInteger(tab.id)) {
+    if (!(await panelOn(page))) return { ok: false, why: "options" };
+    const scope = { page, frameId: sender.frameId || 0, documentId: sender.documentId };
+    if (m.type === "player-media") {
+      const list = await mediaList(tab.id, scope);
+      list.sort((a, b) => Number(b.url === m.src) - Number(a.url === m.src));
+      return { ok: true, media: list };
+    }
+    const reply = await mediaDownload(tab.id, m.url, scope);
+    return { ok: Boolean(reply.ok), why: reply.why };
+  }
   if (m.type === "link" && typeof m.url === "string") {
     const name = typeof m.name === "string" ? m.name.split(/[\\/]/).pop().slice(0, 255) : "";
     return link(m.url, page || "", Boolean(tab.incognito), name);

@@ -4,7 +4,8 @@
 #   Swoopdl-<version>-macos-x86_64-experimental.dmg  Intel
 # One app per processor, each half the size of a universal one (#25), ad-hoc signed: without an
 # Apple Developer ID, macOS asks before the first start (right-click the app -> Open).
-# Chromium and Firefox extensions are bundled with local setup instructions.
+# Chromium and Firefox extensions are bundled with local setup instructions, and Safari runs
+# the native app extension embedded in Swoopdl.app.
 # Needs: macOS with Xcode command line tools, rustup, PowerShell, Node.js, and signing tools.
 #   tools/installer/build-macos.sh [--no-build]
 set -euo pipefail
@@ -96,6 +97,9 @@ for pair in "${targets[@]}"; do
 </dict>
 </plist>
 EOF
+  bash "$root/tools/safari/build-appex.sh" "$app" "$arch-apple-macos14.0" \
+    "$root/target/extension/safari" "$app/Contents/MacOS/swoopdl-nmhost" "$version" "$sign"
+
   # The helper programs, then the app, which signs its own program (not --deep: that would sign
   # the extension again, without the entitlements it was given). Signing the app's own program
   # alone asks for the others to be signed already, which Intel builds made on an Apple Silicon

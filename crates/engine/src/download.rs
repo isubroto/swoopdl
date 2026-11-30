@@ -894,6 +894,17 @@ pub fn http_client(opts: &Options, url: &Url) -> Result<Client, Error> {
     client(opts, url, &AsGet::default(), &Default::default())
 }
 
+/// A service API client on the download route. Redirects are returned to the caller, so an
+/// authenticated metadata request cannot be silently sent to a different API or login page.
+pub fn metadata_client(opts: &Options, url: &Url) -> Result<Client, Error> {
+    Ok(
+        client_builder(opts, url, &AsGet::default(), &Default::default())?
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()?,
+    )
+}
+
 /// The file's name: the server's (Content-Disposition), else the service's (#44), else the
 /// address's.
 fn name_for(cd: Option<&str>, url: &Url, unlocked: Option<&crate::unlock::Unlocked>) -> String {
@@ -1668,6 +1679,10 @@ async fn run_fresh(
     };
     let ranges = if resp.status() == StatusCode::PARTIAL_CONTENT {
         RANGES_YES
+    } else if header_str(resp.headers(), header::ACCEPT_RANGES)
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("none"))
+    {
+        RANGES_NO
     } else {
         RANGES_UNKNOWN
     };
@@ -1729,7 +1744,9 @@ async fn run_fresh(
     downloading(shared, &dest, size, ranges);
     let file = Arc::new(file);
 
-    let size = if let Some(size) = size {
+    // A response that explicitly declines ranges can finish on this GET without speculative
+    // requests or a resume file. Missing Accept-Ranges still leaves range support unknown.
+    let size = if let Some(size) = size.filter(|_| ranges != RANGES_NO) {
         let mut planner = Planner::new(size, opts.min_split);
         planner.set_preempt_after(preempt_after);
         *shared.planner.lock().unwrap() = Some(planner);
@@ -1888,7 +1905,7 @@ fn downloading(shared: &Shared, dest: &Path, size: Option<u64>, ranges: u8) {
     v.size = size;
     v.resumable = (ranges == RANGES_YES)
         .then_some(true)
-        .or(size.is_none().then_some(false));
+        .or((ranges == RANGES_NO || size.is_none()).then_some(false));
 }
 
 /// A new FTP download: as `run_fresh`, with the server's `SIZE` and `MDTM` for the answer's

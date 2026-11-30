@@ -278,7 +278,7 @@ impl CrawlAccess for RuntimeGuard {
             if robots.allows(&path) {
                 Ok(())
             } else {
-                Err("Robots disallows this download".into())
+                Err(crate::robots::denial_reason(url))
             }
         })
     }

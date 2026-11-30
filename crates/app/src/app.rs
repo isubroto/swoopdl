@@ -167,6 +167,7 @@ enum Cmd {
     /// Tasks → Link grabber… (#37): the window, empty (links pasted in) or as it is.
     LinkGrabber,
     SiteGrabber,
+    HuggingFace,
     /// Downloads → Find (Ctrl-F) / Find Next (F3).
     Find,
     FindNext,
@@ -500,6 +501,7 @@ pub struct App {
     /// packages to tick before adding.
     grabber: Option<crate::grabber::Grabber>,
     site_grabber: crate::site_grabber::SiteGrabber,
+    huggingface: crate::huggingface::Browser,
     /// When `follow_assistive_technology` last asked (#131).
     assistive_checked: Option<Instant>,
     /// Archives extracted when their download completes (#37).
@@ -1092,6 +1094,8 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
         let mut site_grabber = crate::site_grabber::SiteGrabber::new(&rt);
+        let huggingface =
+            crate::huggingface::Browser::new(settings.huggingface.clone(), &downloads, &rt);
         if let Some(error) = loaded.guarded_error {
             site_grabber.set_error(error);
         }
@@ -1141,6 +1145,7 @@ impl App {
             category_for_file_info: false,
             grabber: None,
             site_grabber,
+            huggingface,
             assistive_checked: None,
             extracts: Default::default(),
             queue_pick: None,
@@ -2412,6 +2417,7 @@ impl App {
                 self.site_grabber.open = true;
                 self.site_grabber.preview(tab);
             }
+            "huggingface" => self.huggingface.preview(),
             "options" => {
                 let page = match tab {
                     "types" => 1,
@@ -2860,7 +2866,45 @@ impl App {
         // The file's own remembered limit, else the Speed Limiter's.
         opts.speed_limit = own_limit.or(self.settings.speed_limit());
         opts.checksum = checksum;
-        if site.is_none() {
+        let hub_job = self
+            .items
+            .iter()
+            .find(|i| i.id == id)
+            .and_then(|i| i.huggingface.clone());
+        if let Some(job) = &hub_job {
+            // A startup queue waits for the background credential read instead of treating a
+            // not-yet-read local login as a missing token. The normal clock tries it again.
+            if self.huggingface.credentials_pending(job) {
+                return;
+            }
+            let authorization = self.huggingface.headers(job, &url).and_then(|headers| {
+                let item = self.items.iter().find(|i| i.id == id).unwrap();
+                let state = state_path(&item.dest);
+                if state.exists() && !sdl_engine::state::ResumeState::load(&state).is_ok_and(|saved| saved.url == url && saved.dest == item.dest) {
+                    return Err(crate::i18n::t("The resume state belongs to another Hub download.").into());
+                }
+                if item.dest.exists() && !state_path(&item.dest).exists() {
+                    return Err(crate::i18n::t("The Hub destination is occupied. Choose another folder or remove the existing file.").into());
+                }
+                Ok(headers)
+            });
+            match authorization {
+                Ok(scoped) => {
+                    headers = scoped;
+                    opts.unlocker = None;
+                    opts.post = None;
+                }
+                Err(error) => {
+                    if let Some(item) = self.item(id) {
+                        item.status = Status::Error;
+                        item.error = Some(error);
+                    }
+                    self.dirty = true;
+                    return;
+                }
+            }
+        }
+        if site.is_none() && hub_job.is_none() {
             self.claim_place(id);
         }
         let Some(item) = self.item(id) else { return };
@@ -5687,6 +5731,10 @@ impl App {
                 self.site_grabber.open = true;
                 dialogs::raise(ctx, dialogs::dialog_viewport("site-grabber"));
             }
+            Cmd::HuggingFace => {
+                self.huggingface.open = true;
+                dialogs::raise(ctx, dialogs::dialog_viewport("huggingface"));
+            }
             Cmd::Redownload => {
                 if let Some(id) = target
                     && self.can_redownload(id)
@@ -5915,6 +5963,7 @@ impl App {
                 // i18n: Tasks menu: open Link grabber (links in packages, to tick before adding)
                 I("&Link grabber...", Cmd::LinkGrabber, true, false),
                 I("Site &Grabber...", Cmd::SiteGrabber, true, false),
+                I("&Hugging Face...", Cmd::HuggingFace, true, false),
                 // i18n: Tasks menu: the RSS feeds window (feeds of torrents, and rules that add them)
                 I("&RSS feeds...", Cmd::RssFeeds(false), true, false),
                 Sep,
@@ -8112,6 +8161,18 @@ impl App {
         ctx: &egui::Context,
     ) {
         use crate::site_grabber::SiteAction;
+        if let SiteAction::RepositoryArchive(seed) = &action {
+            if let Some(url) = crate::site_grabber::repository_archive(seed) {
+                self.handle_command(
+                    ipc::Command {
+                        url: Some(url.to_string()),
+                        ..Default::default()
+                    },
+                    ctx,
+                );
+            }
+            return;
+        }
         if let SiteAction::OpenCandidateMedia(id, key) = &action {
             if let Some(metadata) = self.site_grabber.candidate(id, key) {
                 self.handle_command(
@@ -8192,6 +8253,61 @@ impl App {
         } else {
             self.site_grabber.dispatch(action, &self.rt, options, ctx);
         }
+    }
+
+    fn add_huggingface(&mut self, added: crate::huggingface::Added) {
+        let result = (|| {
+            let reservations: Vec<_> = self
+                .items
+                .iter()
+                .map(|i| (i.url.clone(), i.dest.clone()))
+                .collect();
+            let files = crate::huggingface::validate_add(added.files, &reservations, self.next_id)?;
+            let count = files.len();
+            if count == 0 {
+                return Ok(0);
+            }
+            let q = self
+                .queues
+                .iter()
+                .position(|q| q.name == "Hugging Face")
+                .unwrap_or_else(|| {
+                    self.queues
+                        .push(crate::queue::Queue::new("Hugging Face", false));
+                    self.queues.len() - 1
+                });
+            for file in files {
+                let url = file.job.url()?;
+                let category = Category::of(
+                    file.destination
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(""),
+                );
+                let id = self.push_item(
+                    url,
+                    file.destination,
+                    category,
+                    file.job.repository.id.clone(),
+                    file.size,
+                    None,
+                    Default::default(),
+                    crate::i18n::mark("from Hugging Face"),
+                );
+                if let Some(item) = self.item(id) {
+                    item.huggingface = Some(file.job);
+                    item.checksum = file.checksum;
+                    item.direct = true;
+                }
+                self.queues[q].items.push(id);
+            }
+            if added.start {
+                self.start_queue(q);
+            }
+            self.dirty = true;
+            Ok::<_, String>(count)
+        })();
+        self.huggingface.report(result);
     }
 
     /// Can this download be fetched again from the start? A file download that isn't running
@@ -8521,6 +8637,35 @@ impl App {
         self.grabber_checks(ctx);
         if let Outcome::Done(action) = self.site_grabber.show(ctx) {
             self.site_grabber_action(action, ctx);
+        }
+        let hub_options = self
+            .request_parts(
+                &url::Url::parse("https://huggingface.co").unwrap(),
+                None,
+                &Default::default(),
+                true,
+            )
+            .opts;
+        if let Some(action) = self.huggingface.show(ctx, &self.rt, hub_options) {
+            match action {
+                crate::huggingface::Action::Prepare(added) => {
+                    let reservations = self
+                        .items
+                        .iter()
+                        .map(|i| (i.url.clone(), i.dest.clone()))
+                        .collect();
+                    self.huggingface
+                        .prepare(added, reservations, self.next_id, &self.rt, ctx);
+                }
+                crate::huggingface::Action::Enqueue(added) => self.add_huggingface(added),
+            }
+        }
+        let hub_preferences = self
+            .huggingface
+            .saved_preferences(&self.settings.huggingface);
+        if self.settings.huggingface != hub_preferences {
+            self.settings.huggingface = hub_preferences;
+            self.dirty = true;
         }
         if let Some(d) = &mut self.grabber {
             match d.show(ctx) {
@@ -9197,6 +9342,7 @@ impl eframe::App for App {
 impl App {
     /// What runs at every frame, window or not (`logic`, and a headless run's loop).
     pub fn tick(&mut self, ctx: &egui::Context) {
+        let hub_added = self.huggingface.tick();
         self.site_grabber.sync_items(&self.items);
         if let Some(action) = self.site_grabber.poll(ctx) {
             self.site_grabber_action(action, ctx);
@@ -9229,6 +9375,9 @@ impl App {
         }
         self.network_adapter_tick(ctx);
         self.debrid_tick();
+        if let Some(added) = hub_added {
+            self.add_huggingface(added);
+        }
         self.poll(ctx);
         self.poll_remote_torrents();
         // What failed in any window, told here (dialogs::tell).

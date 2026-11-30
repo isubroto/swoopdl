@@ -95,14 +95,19 @@ Source: "{#Bin}\swoopdl-cli.exe"; DestDir: "{app}"; Flags: ignoreversion {#SignF
 Source: "{#Bin}\swoopdl-mcp.exe"; DestDir: "{app}"; Flags: ignoreversion {#SignFlag}
 Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\ATTRIBUTION.md"; DestDir: "{app}"; DestName: "ATTRIBUTION.txt"; Flags: ignoreversion
-Source: "{#Root}\target\extension\bundle\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs; Tasks: browser
+Source: "{#Root}\target\extension\bundle\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
-Name: "{autoprograms}\{#AppName} Browser Setup"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -ExecutionPolicy Bypass -File ""{app}\extension\install-local.ps1"""; Tasks: browser
+Name: "{autoprograms}\{#AppName} Browser Setup"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -ExecutionPolicy Bypass -File ""{app}\extension\install-local.ps1"""
 
 [Registry]
+; The extension can open the picker even if its native host is not registered yet.
+; Ignore the incoming URL: a website must never supply a path or command to this action.
+Root: HKA; Subkey: "Software\Classes\swoopdl-repair"; ValueType: string; ValueData: "URL:Swoopdl Browser Repair"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\swoopdl-repair"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\swoopdl-repair\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" --locate-installation"
 ; The language chosen in the wizard ({language}: "lang_" + a languages.tsv code with "_" for "-",
 ; see languages.py inno_name). The app
 ; takes it on its first start, when it has no language setting yet (settings.rs), then deletes it.

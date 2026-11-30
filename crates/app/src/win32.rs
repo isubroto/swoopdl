@@ -3935,9 +3935,15 @@ pub fn host_registration() -> crate::extension::Registration {
     use crate::extension::Registration;
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     let mut broken = None;
-    for key in [
-        r"Software\Google\Chrome\NativeMessagingHosts\com.swoopdl.host",
-        r"Software\Mozilla\NativeMessagingHosts\com.swoopdl.host",
+    for (chromium, key) in [
+        (
+            true,
+            r"Software\Google\Chrome\NativeMessagingHosts\com.swoopdl.host",
+        ),
+        (
+            false,
+            r"Software\Mozilla\NativeMessagingHosts\com.swoopdl.host",
+        ),
     ] {
         for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
             let Some(manifest) = reg_string_in(root, key, "") else {
@@ -3948,6 +3954,15 @@ pub fn host_registration() -> crate::extension::Registration {
                 continue;
             }
             match sdl_ipc::browsers::manifest_program(&manifest) {
+                Some(p)
+                    if p.is_file()
+                        && chromium
+                        && !sdl_ipc::extension::chromium_manifest_allows_unpacked(&manifest) =>
+                {
+                    // The user manifest takes precedence. A good machine-wide or Firefox
+                    // registration does not grant this Chromium extension access.
+                    return Registration::Missing;
+                }
                 Some(p) if p.is_file() => return Registration::Ready,
                 Some(p) => broken = broken.or(Some(p)),
                 None => {}

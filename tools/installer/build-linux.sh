@@ -68,6 +68,15 @@ Exec=sh /usr/share/swoopdl/extension/install-local.sh
 Terminal=true
 Categories=Network;
 EOF
+cat > "$tree/usr/share/applications/swoopdl-repair.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Swoopdl Browser Repair
+Exec=/usr/bin/swoopdl --locate-installation
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/swoopdl-repair;
+EOF
 python3 - "$root/art/Swoopdl.png" \
   "$tree/usr/share/icons/hicolor/256x256/apps/swoopdl.png" <<'EOF'
 import sys
@@ -147,6 +156,7 @@ cp -a "$system/." %{buildroot}/
 /usr/bin/swoopdl-mcp
 /usr/share/applications/swoopdl.desktop
 /usr/share/applications/swoopdl-browser.desktop
+/usr/share/applications/swoopdl-repair.desktop
 /usr/share/icons/hicolor/256x256/apps/swoopdl.png
 /usr/share/swoopdl
 /usr/share/doc/swoopdl

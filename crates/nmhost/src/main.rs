@@ -785,13 +785,27 @@ fn our_caller(args: &[String]) -> bool {
         || args.get(1).is_some_and(|a| a == FIREFOX_ID)
 }
 
-/// Windows: the manifests beside this exe, and the registry entries naming them, per user
-/// (HKCU) or for everyone (HKLM).
+/// Per-user registration also works when the executable is in read-only Program Files.
+#[cfg(windows)]
+fn windows_manifest_dir(all_users: bool) -> Result<PathBuf, String> {
+    if all_users {
+        return exe_dir();
+    }
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .ok_or("LOCALAPPDATA is unavailable")?;
+    Ok(base.join("Swoopdl").join("NativeMessagingHosts"))
+}
+
+/// Windows: write manifests and register them in HKCU or HKLM.
 #[cfg(windows)]
 fn register(all_users: bool) -> Result<(), String> {
     portable_refused()?;
     let root = if all_users { "HKLM" } else { "HKCU" };
-    let path = exe_dir()?.join(format!("{HOST_NAME}.json"));
+    let dir = windows_manifest_dir(all_users)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join(format!("{HOST_NAME}.json"));
     write_json(&path, &chromium_manifest(&this_program()?))?;
     for key in REGISTRY_KEYS {
         reg(&[
@@ -805,7 +819,7 @@ fn register(all_users: bool) -> Result<(), String> {
             "/f",
         ])?;
     }
-    let ff_path = exe_dir()?.join(format!("{HOST_NAME}.firefox.json"));
+    let ff_path = dir.join(format!("{HOST_NAME}.firefox.json"));
     write_json(&ff_path, &firefox_manifest(&this_program()?))?;
     reg(&[
         "add",
@@ -853,8 +867,10 @@ fn unregister(all_users: bool) -> Result<(), String> {
         "/f",
         "/reg:32",
     ]);
-    let _ = std::fs::remove_file(exe_dir()?.join(format!("{HOST_NAME}.json")));
-    let _ = std::fs::remove_file(exe_dir()?.join(format!("{HOST_NAME}.firefox.json")));
+    if let Ok(dir) = windows_manifest_dir(all_users) {
+        let _ = std::fs::remove_file(dir.join(format!("{HOST_NAME}.json")));
+        let _ = std::fs::remove_file(dir.join(format!("{HOST_NAME}.firefox.json")));
+    }
     println!("unregistered {HOST_NAME}");
     Ok(())
 }
@@ -1200,6 +1216,20 @@ mod tests {
         };
         assert!(answer(ask("https://videos.test/watch"), &rules).ok);
         assert!(!answer(ask("https://www.quiet.test/watch"), &rules).ok);
+        rules.advanced_integration = false;
+        assert!(answer(ask("https://videos.test/watch"), &rules).ok);
+        assert!(
+            video_command(
+                &Message {
+                    video: true,
+                    url: "https://videos.test/watch".into(),
+                    ..Default::default()
+                },
+                &rules,
+                "Google Chrome"
+            )
+            .is_ok()
+        );
         rules.video_panel = false;
         assert!(!answer(ask("https://videos.test/watch"), &rules).ok);
         // Clicked where it's off (the page was open before the change): refused, nothing sent.

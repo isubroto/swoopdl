@@ -3,7 +3,9 @@
 //! install it until one has).
 
 /// The extension's ID loaded unpacked (the public key in extension/manifest.json).
-pub const UNPACKED_ID: &str = "oogbclbbninliongijffeeggalppliok";
+pub const UNPACKED_ID: &str = "jhaddebijogepcjfoepkcfinckoifohm";
+/// The separately signed offline CRX keeps the existing unpacked identity stable.
+pub const OFFLINE_CRX_ID: &str = "alabkgnmnmjgdjmoimkboccflbmangob";
 /// Its ID in the Chrome Web Store, which signs it with the store's own key
 /// (tools/extension/pack.ps1 leaves the manifest's key out of the store's copy). [`store_id`] is
 /// `None` while this is not a valid ID (a placeholder), and then nothing names it.
@@ -31,12 +33,28 @@ pub fn store_id() -> Option<&'static str> {
     valid_id(STORE_ID).then_some(STORE_ID)
 }
 
-/// The Chromium extensions the native host serves: unpacked, and each store's once listed.
+/// The Chromium extensions the native host serves: unpacked, offline, and each store's once listed.
 pub fn chromium_ids() -> Vec<&'static str> {
-    std::iter::once(UNPACKED_ID)
+    [UNPACKED_ID, OFFLINE_CRX_ID]
+        .into_iter()
         .chain(store_id())
         .chain(OTHER_STORE_IDS.into_iter().filter(|id| valid_id(id)))
         .collect()
+}
+
+/// A Chromium native host manifest installed before an unpacked ID change needs registration again.
+pub fn chromium_manifest_allows_unpacked(manifest: &std::path::Path) -> bool {
+    let expected = format!("chrome-extension://{UNPACKED_ID}/");
+    std::fs::read_to_string(manifest)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .is_some_and(|json| {
+            json["allowed_origins"].as_array().is_some_and(|origins| {
+                origins
+                    .iter()
+                    .any(|entry| entry.as_str() == Some(&expected))
+            })
+        })
 }
 
 /// The extension's page in the Chrome Web Store (Chrome, Edge, Brave, Opera and Vivaldi all
@@ -123,13 +141,13 @@ mod tests {
     /// The store's copy and the app folder's (unpacked) both reach the host: the manifests'
     /// allowed_origins and the host's own caller check are this list.
     #[test]
-    fn only_the_unpacked_extension_is_available_until_new_store_listing() {
+    fn only_offline_extensions_are_available_until_new_store_listing() {
         assert_eq!(STORE_ID, "STORE_ID_PENDING");
-        assert_eq!(UNPACKED_ID, "oogbclbbninliongijffeeggalppliok");
         assert!(store_id().is_none());
         assert!(store_page().is_none());
         let ids = chromium_ids();
         assert!(ids.contains(&UNPACKED_ID), "{ids:?}");
+        assert!(ids.contains(&OFFLINE_CRX_ID), "{ids:?}");
         assert!(!ids.contains(&"STORE_ID_PENDING"), "{ids:?}");
     }
 
@@ -143,5 +161,19 @@ mod tests {
             parse_seen("Google Chrome\t0.2.5\nMozilla Firefox\t0.2.5\n").len(),
             2
         );
+    }
+
+    #[test]
+    fn a_stale_chromium_manifest_needs_registration() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = dir.path().join("host.json");
+        let test = |id, allowed| {
+            let json =
+                serde_json::json!({ "allowed_origins": [format!("chrome-extension://{id}/")] });
+            std::fs::write(&manifest, json.to_string()).unwrap();
+            assert_eq!(chromium_manifest_allows_unpacked(&manifest), allowed);
+        };
+        test(UNPACKED_ID, true);
+        test("oogbclbbninliongijffeeggalppliok", false);
     }
 }

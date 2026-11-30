@@ -551,6 +551,95 @@ static SETTING_UP: AtomicBool = AtomicBool::new(false);
 /// How long the native host's `--register` has (it writes a few files, or registry keys).
 const SET_UP_LIMIT: Duration = Duration::from_secs(20);
 
+/// The installed URL handler opens a picker. The browser supplies no path or arguments.
+pub fn locate_installation() -> std::process::ExitCode {
+    use std::process::ExitCode;
+
+    let title = "Locate Swoopdl";
+    let mut picker = rfd::FileDialog::new().set_title("Select the Swoopdl installation folder");
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        picker = picker.set_directory(dir);
+    }
+    let Some(folder) = picker.pick_folder() else {
+        return ExitCode::SUCCESS;
+    };
+    let Some(host) = host_in_installation(&folder) else {
+        rfd::MessageDialog::new()
+            .set_title(title)
+            .set_level(rfd::MessageLevel::Error)
+            .set_description("This folder does not contain Swoopdl and its native messaging helper. Choose the folder where Swoopdl is installed.")
+            .show();
+        return ExitCode::FAILURE;
+    };
+    let registered = crate::launch::run_within(
+        std::process::Command::new(host).arg("--register"),
+        SET_UP_LIMIT,
+    );
+    let (level, message, code) = if registered {
+        (
+            rfd::MessageLevel::Info,
+            "Browser integration is set up. Return to the browser and open the extension to check its connection.",
+            ExitCode::SUCCESS,
+        )
+    } else {
+        (
+            rfd::MessageLevel::Error,
+            "Swoopdl could not register its native messaging helper. Check that the selected installation is current and try again.",
+            ExitCode::FAILURE,
+        )
+    };
+    rfd::MessageDialog::new()
+        .set_title(title)
+        .set_level(level)
+        .set_description(message)
+        .show();
+    code
+}
+
+fn host_in_installation(folder: &std::path::Path) -> Option<PathBuf> {
+    let exe = if cfg!(windows) {
+        "swoopdl.exe"
+    } else {
+        "swoopdl"
+    };
+    let helper = if cfg!(windows) {
+        "swoopdl-nmhost.exe"
+    } else {
+        "swoopdl-nmhost"
+    };
+    let mut dirs = vec![folder.to_path_buf()];
+    if cfg!(target_os = "linux") {
+        dirs.push(folder.join("bin"));
+    }
+    if cfg!(target_os = "macos") {
+        dirs.push(folder.join("Contents/MacOS"));
+    }
+    dirs.into_iter().find_map(|dir| {
+        let host = dir.join(helper);
+        (dir.is_absolute() && dir.join(exe).is_file() && host.is_file()).then_some(host)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn browser_repair_requires_a_matching_installation_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Swoopdl install");
+    std::fs::create_dir(&folder).unwrap();
+    let (app, helper) = if cfg!(windows) {
+        ("swoopdl.exe", "swoopdl-nmhost.exe")
+    } else {
+        ("swoopdl", "swoopdl-nmhost")
+    };
+    let helper = folder.join(helper);
+    std::fs::write(&helper, []).unwrap();
+    assert!(host_in_installation(&folder).is_none());
+    std::fs::write(folder.join(app), []).unwrap();
+    assert_eq!(host_in_installation(&folder), Some(helper));
+}
+
 /// Register it now, for a copy installed without it (the setup's box unticked): the native
 /// host's own `--register`, for this user, on a thread of its own (a program waited for on the
 /// window's thread freezes it for as long as the program takes, #222). The window repaints when
@@ -608,7 +697,11 @@ pub fn checks(settings: &crate::settings::Settings) -> Vec<Check> {
         check(
             settings.advanced_integration,
             // i18n: a check of Test browser integration (Options → General)
-            "Advanced browser integration is on",
+            if settings.advanced_integration {
+                crate::i18n::mark("Automatic browser download capture is on")
+            } else {
+                crate::i18n::mark("Automatic browser download capture is off")
+            },
             Some("options"),
         ),
         check(

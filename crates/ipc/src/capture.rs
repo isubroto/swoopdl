@@ -185,11 +185,15 @@ impl CaptureRules {
     pub fn capture_off(&self, browser: &str) -> Option<Declined> {
         if !self.advanced_integration {
             Some(Declined::IntegrationOff)
-        } else if self.browsers.iter().any(|(b, on)| b == browser && !on) {
+        } else if !self.browser_enabled(browser) {
             Some(Declined::Browser)
         } else {
             None
         }
+    }
+
+    fn browser_enabled(&self, browser: &str) -> bool {
+        !self.browsers.iter().any(|(b, on)| b == browser && !on)
     }
 
     /// May `browser` hand `url` (saved as `file_name`) over?
@@ -221,9 +225,9 @@ impl CaptureRules {
 
 impl CaptureRules {
     /// May the download button show over videos on `page` (its address) in `browser`?
-    /// Integration on, that browser captured, the button on and the site not one it stays off.
+    /// The viewer clicks this button explicitly. Automatic capture can stay off.
     pub fn panel_on(&self, page: &str, browser: &str) -> bool {
-        self.captures(browser) && self.video_panel && !self.panel_hidden_on(page)
+        self.browser_enabled(browser) && self.video_panel && !self.panel_hidden_on(page)
     }
 
     /// Is `page` (an address) on a site the button stays off?
@@ -507,7 +511,11 @@ mod tests {
         assert!(!r.panel_on("https://videos.site/", CHROME));
         r.video_panel = true;
         r.advanced_integration = false;
-        assert!(!r.panel_on("https://videos.site/", CHROME));
+        assert!(!r.captures(CHROME));
+        for site in ["youtube.com", "facebook.com", "x.com", "example.test"] {
+            assert!(r.panel_on(&format!("https://{site}/video"), CHROME));
+        }
+        assert!(!r.panel_on("https://videos.site/", FIREFOX));
     }
 
     #[test]

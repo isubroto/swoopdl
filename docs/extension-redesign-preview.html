@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swoopdl extension redesign preview</title>
+<style>
+:root{color-scheme:light dark;--canvas:#eaf0f7;--surface:#fff;--soft:#f2f6fb;--ink:#15263a;--muted:#435974;--line:#c6d1df;--accent:#164da2;--on:#fff;--good:#075f42;--warn:#794014;--ring:#164da2}
+:root[data-theme=dark]{color-scheme:dark;--canvas:#0d1725;--surface:#152234;--soft:#1d2e43;--ink:#edf4ff;--muted:#afc2d9;--line:#455b75;--accent:#a7cbff;--on:#102e53;--good:#83dfb6;--warn:#ffd19f;--ring:#a7cbff}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--canvas:#0d1725;--surface:#152234;--soft:#1d2e43;--ink:#edf4ff;--muted:#afc2d9;--line:#455b75;--accent:#a7cbff;--on:#102e53;--good:#83dfb6;--warn:#ffd19f;--ring:#a7cbff}}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:var(--canvas);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+.lab{max-inline-size:760px;margin:auto;padding:32px 12px;display:grid;grid-template-columns:1fr minmax(0,380px);gap:32px;align-items:start}
+.controls{display:grid;gap:8px}.controls h1{margin:0;font-size:24px;line-height:1.2}.controls p{margin:0 0 8px;color:var(--muted)}.controls label{font-weight:650}
+.popup{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 34px #07142522;overflow:hidden;min-inline-size:0}
+header,section,footer,.advanced{padding:12px 16px}header,section,.advanced{border-block-end:1px solid var(--line)}
+header,.brand,.row,.actions,.file{display:flex;align-items:center;gap:10px}.row,.file,header{justify-content:space-between}
+.brand img{display:block}.brand strong{font-size:18px}.brand small{display:block;color:var(--muted)}
+h2,p{margin:0} h2{font-size:15px} small,.muted{color:var(--muted)}
+.connection{background:var(--soft)}.connection h2{display:flex;align-items:center;gap:8px;color:var(--good)}.connection.alert h2{color:var(--warn)}
+.dot{inline-size:8px;block-size:8px;border-radius:50%;background:currentColor;flex:none}.connection p{margin-block:3px 0}
+.actions{flex-wrap:wrap;margin-block-start:8px}.row>div{min-inline-size:0}.row p,.file span{overflow-wrap:anywhere}
+button,select,input:not([type=checkbox]){font:inherit;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);padding:6px 9px;min-block-size:32px}
+button,select,summary,input[type=checkbox]{cursor:pointer} button:disabled{cursor:default;opacity:.55}
+button.primary{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:650}
+button:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--accent)}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.toggle{appearance:none;inline-size:40px;block-size:24px;border:1px solid var(--line);border-radius:99px;background:var(--soft);margin:4px;position:relative;flex:none}
+.toggle::before{content:"";position:absolute;inset-block-start:3px;inset-inline-start:3px;inline-size:16px;block-size:16px;border-radius:100%;background:var(--muted)}
+.toggle:checked{background:var(--accent);border-color:var(--accent)}.toggle:checked::before{inset-inline-start:19px;background:var(--on)}.toggle:disabled{opacity:.5;cursor:default}
+.media-list{list-style:none;padding:0;margin:6px 0 0}.file{padding-block:8px;border-block-end:1px solid var(--line)}.file:last-child{border:0;padding-block-end:0}.file small{display:block}
+summary{min-block-size:28px;font-weight:650}.advanced>div{display:grid;gap:8px}.advanced .row{min-block-size:28px}
+form{display:grid;gap:4px}form label{font-weight:650}form input{inline-size:100%}form p{color:var(--warn);margin-block-end:5px}
+footer .actions{margin:0} #feedback:not(:empty){margin-block-start:8px;color:var(--accent)}
+@media(max-width:660px){.lab{grid-template-columns:minmax(0,380px);justify-content:center;gap:16px;padding-block:16px}}
+@media(forced-colors:active){.toggle{appearance:auto;inline-size:24px}.toggle::before{display:none}}
+</style>
+<div class="lab">
+  <aside class="controls" aria-label="Preview controls">
+    <h1>Extension preview</h1>
+    <p>Explore sample states. Actions only affect this preview.</p>
+    <label for="scenario">Scenario</label>
+    <select id="scenario">
+      <option value="local">Connected · media detected</option>
+      <option value="paused">Capture paused</option>
+      <option value="setup">Browser setup needed</option>
+      <option value="update">App update needed</option>
+      <option value="remote">Paired remote device</option>
+      <option value="pair">Remote pairing error</option>
+      <option value="declined">Download kept in browser</option>
+      <option value="empty">No media detected</option>
+    </select>
+    <label for="theme">Appearance</label>
+    <select id="theme"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+  </aside>
+  <main class="popup" aria-label="Swoopdl toolbar popup">
+    <header>
+      <div class="brand"><img src="../extension/icons/icon-32.png" width="32" height="32" alt=""><div><strong>Swoopdl</strong><small>Browser integration</small></div></div>
+      <small>v0.1.8</small>
+    </header>
+    <section id="connection" class="connection">
+      <div role="status" aria-live="polite"><h2><span class="dot" aria-hidden="true"></span><span id="connection-title">Connected</span></h2><p id="connection-detail"></p></div>
+      <div class="actions" id="recovery" hidden><button class="primary" id="guide">Setup guide</button><button id="retry">Retry connection</button></div>
+    </section>
+    <section>
+      <div class="row"><div><h2><label for="capture">Capture downloads</label></h2><p id="capture-detail" class="muted">Eligible files go to Swoopdl.</p></div><input id="capture" class="toggle" type="checkbox" role="switch" aria-describedby="capture-detail"></div>
+    </section>
+    <section id="last-download" hidden><h2>Kept in browser</h2><p class="muted">notes.txt · File type excluded in Swoopdl Options.</p></section>
+    <section id="media">
+      <div class="row"><h2>Media on this tab</h2><small id="media-count"></small></div>
+      <ul class="media-list" id="media-list">
+        <li class="file"><span>Product walkthrough<small>MP4 · 1080p · 42 MB</small></span><button type="button" aria-label="Send Product walkthrough" data-send="Product walkthrough">Send</button></li>
+        <li class="file"><span>Audio commentary<small>M4A · 3:18 · 5 MB</small></span><button type="button" aria-label="Send Audio commentary" data-send="Audio commentary">Send</button></li>
+      </ul>
+      <p class="muted" id="media-empty" hidden>Play a video or audio file, then reopen this popup.</p>
+    </section>
+    <details class="advanced" id="settings">
+      <summary>Destination and site settings</summary>
+      <div>
+        <label for="destination">Send downloads to</label>
+        <select id="destination"><option value="local">This computer</option><option value="remote">Paired device</option></select>
+        <form id="pairing" hidden>
+          <label for="address">Secure device address</label>
+          <input id="address" type="url" placeholder="https://device.example" autocomplete="off" required>
+          <label for="code">Pairing code</label>
+          <input id="code" inputmode="numeric" autocomplete="one-time-code" required aria-describedby="pair-error">
+          <p id="pair-error" role="status" hidden></p>
+          <button class="primary" type="submit">Pair device</button>
+        </form>
+        <div class="row"><label for="proxy">Use browser proxy</label><input type="checkbox" id="proxy" class="toggle" role="switch"></div>
+        <div class="row"><label for="title-name">Use page title for media names</label><input type="checkbox" id="title-name" class="toggle" role="switch"></div>
+        <button id="site">Leave downloads from media.example in the browser</button>
+      </div>
+    </details>
+    <footer>
+      <div class="actions"><button id="open" class="primary">Open Swoopdl</button><button id="options">Options</button><a href="../extension/help.html" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">Help</a></div>
+      <p id="feedback" role="status"></p>
+    </footer>
+  </main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const scenarios = {
+  local: ["Connected", "Sending to this computer."],
+  paused: ["Connected", "Sending to this computer."],
+  setup: ["Setup needed", "The browser cannot reach the Swoopdl helper."],
+  update: ["Update needed", "Update the desktop app to reconnect this browser."],
+  remote: ["Connected", "Sending to an example paired device."],
+  pair: ["Connected", "Downloads still go to this computer until pairing succeeds."],
+  declined: ["Connected", "Sending to this computer."],
+  empty: ["Connected", "Sending to this computer."]
+};
+let current = "local";
+let captured = true;
+function show(state) {
+  current = state;
+  const [title, detail] = scenarios[state];
+  const needsHelp = state === "setup" || state === "update";
+  const remote = state === "remote";
+  const pair = state === "pair";
+  const empty = state === "empty";
+  $("connection").classList.toggle("alert", needsHelp);
+  $("connection-title").textContent = title;
+  $("connection-detail").textContent = detail;
+  $("recovery").hidden = !needsHelp;
+  $("guide").textContent = state === "update" ? "Update help" : "Setup guide";
+  showCapture(needsHelp);
+  $("open").disabled = $("options").disabled = needsHelp || remote;
+  $("last-download").hidden = state !== "declined";
+  $("media").hidden = needsHelp;
+  $("media-count").textContent = empty ? "" : "2 found";
+  $("media-list").hidden = empty;
+  $("media-empty").hidden = !empty;
+  $("destination").value = remote || pair ? "remote" : "local";
+  $("pairing").hidden = !pair;
+  $("pair-error").hidden = !pair;
+  if (pair) {
+    $("address").value = "https://device.example";
+    $("pair-error").textContent = "The code expired. Generate a new code on the remote device.";
+  }
+  $("site").disabled = needsHelp;
+}
+function showCapture(needsHelp) {
+  $("capture").checked = captured && !needsHelp;
+  $("capture").disabled = needsHelp;
+  $("capture-detail").textContent = needsHelp ? "Downloads stay in the browser until connected." :
+    captured ? "Eligible files go to Swoopdl." : "Paused. Downloads stay in the browser.";
+}
+$("scenario").addEventListener("change", e => {
+  $("feedback").textContent = "";
+  captured = e.target.value !== "paused";
+  $("settings").open = e.target.value === "pair";
+  show(e.target.value);
+});
+$("theme").addEventListener("change", e => {
+  if (e.target.value) document.documentElement.dataset.theme = e.target.value;
+  else delete document.documentElement.dataset.theme;
+});
+$("capture").addEventListener("change", e => { captured = e.target.checked; showCapture(false); });
+$("destination").addEventListener("change", e => {
+  $("pairing").hidden = e.target.value !== "remote";
+  $("pair-error").hidden = true;
+  if (!$("pairing").hidden) $("address").focus();
+  else if (current === "remote" || current === "pair") show("local");
+});
+$("pairing").addEventListener("submit", e => {
+  e.preventDefault();
+  if (new URL($("address").value).protocol !== "https:") {
+    $("pair-error").textContent = "Enter an HTTPS device address.";
+    $("pair-error").hidden = false;
+    $("address").focus();
+    return;
+  }
+  $("code").value = "";
+  show("remote");
+  $("destination").focus();
+  $("feedback").textContent = "Preview · Device paired.";
+});
+$("retry").onclick = () => { $("feedback").textContent = "Preview · The connection still needs attention."; };
+$("guide").onclick = () => { $("feedback").textContent = "Preview · This opens the matching help section."; };
+$("site").onclick = () => { $("feedback").textContent = "Preview · Site excluded."; };
+$("open").onclick = () => { $("feedback").textContent = "Preview · Swoopdl opened."; };
+$("options").onclick = () => { $("feedback").textContent = "Preview · Options opened."; };
+for (const button of document.querySelectorAll("[data-send]")) button.onclick = () => {
+  $("feedback").textContent = "Preview · Sent " + button.dataset.send + ".";
+};
+show(current);
+</script>
+</html>

@@ -190,14 +190,19 @@ class Bidi {
   }
 }
 
-// What the button's pill looks like (in its closed shadow root, which only the browser's own
-// protocol reaches): its size and background.
+// Measure the overlay and the download button in the closed shadow root.
 const PILL_STYLE = `function () {
   const p = this.querySelector ? this.querySelector(".pill") : this;
   if (!p) return null;
   const r = p.getBoundingClientRect();
-  const s = getComputedStyle(p);
-  return JSON.stringify({ h: r.height, w: r.width, color: s.backgroundColor });
+  const go = p.querySelector(".go");
+  const more = p.querySelector(".more");
+  const primary = go.getBoundingClientRect();
+  const options = more.getBoundingClientRect();
+  return JSON.stringify({
+    h: r.height, w: r.width, color: getComputedStyle(go).backgroundColor,
+    gap: Math.max(primary.left - options.right, options.left - primary.right),
+  });
 }`;
 
 // Each driver opens `page` in the browser with the extension loaded and returns `evaluate`
@@ -1679,10 +1684,12 @@ const CASES = {
     const v = await rect(t.session, "#video");
     const b = await hover(t.session, v);
     if (!b) throw new Error("no button over the video under csp=strict");
-    near(b.b - b.t, 36, "the button's height");
+    near(b.b - b.t, 40, "the button's height");
     const pill = await t.session.pill();
     if (!pill) throw new Error("the button's pill wasn't found");
-    if (Math.abs(pill.h - 36) > 2 || pill.color !== "rgb(247, 250, 255)") throw new Error(`the light pill isn't styled: ${JSON.stringify(pill)}`);
+    if (Math.abs(pill.h - 40) > 2 || pill.gap < 5 || pill.color !== "rgb(251, 252, 252)") {
+      throw new Error(`the light overlay isn't styled: ${JSON.stringify(pill)}`);
+    }
     const address = await clickButton(t.session, b);
     const want = `${LAB}/gen/1M/clip.mp4?inline=1`;
     if (address !== want) throw new Error(`the video window got ${address}, not ${want}`);

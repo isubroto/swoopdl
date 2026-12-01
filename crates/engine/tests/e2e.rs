@@ -1517,6 +1517,81 @@ async fn speed_limit_caps_the_whole_download() {
     );
 }
 
+#[tokio::test]
+async fn downloads_share_only_their_own_queue_budget() {
+    use sdl_engine::limiter::Limiter;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    let s = server("").await;
+    let shared = Arc::new(Limiter::new(Some(512 << 10)));
+    let other = Arc::new(Limiter::new(Some(64 << 20)));
+    let global = Arc::new(Limiter::new(None));
+    let opts = |queue_limit, max_connections| Options {
+        speed_limit: Some(32 << 20),
+        global: Some(global.clone()),
+        queue_limit: Some(queue_limit),
+        max_connections,
+        ..fast_opts()
+    };
+    let started = Instant::now();
+    let (a, b, c) = tokio::join!(
+        fetch(&s, "/gen/512K/a.bin?seed=1", 1, opts(shared.clone(), 8)),
+        fetch(
+            &s,
+            "/gen/512K/b.bin?seed=2&no_range=true",
+            2,
+            opts(shared.clone(), 1),
+        ),
+        fetch(&s, "/gen/512K/c.bin?seed=3", 3, opts(other.clone(), 1)),
+    );
+    assert_eq!(shared.taken(), a.1 + b.1);
+    assert_eq!(other.taken(), c.1);
+    assert_eq!(global.taken(), a.1 + b.1 + c.1);
+    assert!(started.elapsed() >= Duration::from_millis(1900));
+}
+
+#[tokio::test]
+async fn a_queue_change_releases_an_in_flight_throttle_wait() {
+    use sdl_engine::limiter::Limiter;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let s = server("").await;
+    let dir = tempfile::tempdir().unwrap();
+    let original = Arc::new(Limiter::new(Some(1024)));
+    let faster = Arc::new(Limiter::new(Some(16 << 20)));
+    // Put the queue in debt so the first chunk would wait many minutes at the old rate.
+    let debt = 1 << 20;
+    let _ = tokio::time::timeout(Duration::ZERO, original.acquire(debt)).await;
+    let dl = Download::start(
+        Request {
+            url: s.url("/gen/256K/changed.bin?seed=42").parse().unwrap(),
+            headers: Default::default(),
+            dest: Destination::Dir(dir.path().to_owned()),
+        },
+        Options {
+            queue_limit: Some(original.clone()),
+            ..fast_opts()
+        },
+    );
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while original.taken() == debt {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the download waits at its original queue cap");
+
+    dl.set_queue_limiter(Some(faster.clone()));
+    let out = tokio::time::timeout(Duration::from_secs(20), dl.wait())
+        .await
+        .expect("the new queue cap takes effect immediately")
+        .unwrap();
+    assert_eq!(original.taken(), debt);
+    assert_eq!(faster.taken(), out.size);
+}
+
 /// #39: under a low limit each connection waits seconds for its turn; Stop ends those waits
 /// at once instead of waiting them out (it took about 4 s at 400 KB/s in the app).
 #[tokio::test]

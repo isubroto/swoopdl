@@ -330,7 +330,9 @@ fn supervise(
     let mut relaxed_to: Option<String> = None;
     let mut reroute = true;
     let mut last = String::from("yt-dlp stopped");
-    for _ in 0..5 {
+    let mut tries = 0;
+    while tries < 5 {
+        tries += 1;
         match attempt(
             exe, url, &ours, browser, progress, child, expected, retry, &dead, reroute,
         ) {
@@ -361,6 +363,18 @@ fn supervise(
             }
             Attempt::Failed { error, rerouted } => {
                 end(child);
+                if error.contains("Unable to communicate with SponsorBlock API")
+                    && let Some(mark) = ours.iter().position(|arg| arg == "--sponsorblock-mark")
+                {
+                    ours.drain(mark..mark + 2);
+                    note(
+                        progress,
+                        "SponsorBlock is unavailable. Saving the video with its original chapters."
+                            .into(),
+                    );
+                    tries -= 1;
+                    continue;
+                }
                 let gone: Vec<String> = servers::unreachable_in(&error)
                     .into_iter()
                     .filter(|h| !dead.contains(h))
@@ -826,6 +840,27 @@ const FINAL: &str = "after_move:SDLF %(filepath)s";
 /// it when it isn't the one asked for, #94).
 const QUALITY: &str = "video:SDLQ %(format_id)s %(resolution)s";
 
+/// Optional chapter markers for a video saved with FFmpeg.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ChapterOptions {
+    pub embed: bool,
+    pub sponsorblock: bool,
+}
+
+impl ChapterOptions {
+    fn args(self, ffmpeg: bool, video: bool) -> Vec<String> {
+        let mut args = Vec::new();
+        if ffmpeg && video && (self.embed || self.sponsorblock) {
+            args.push("--embed-chapters".into());
+            if self.sponsorblock {
+                args.extend(["--sponsorblock-mark".into(), "sponsor".into()]);
+            }
+        }
+        args
+    }
+}
+
 impl VideoJob {
     /// Download `url` in format `selector` to `dir/<stem>.<ext>`, at most `rate` bytes/s;
     /// `ffmpeg` (its exe) merges separate video and audio into an MP4. `expected`: the size the
@@ -845,6 +880,35 @@ impl VideoJob {
         expected: Option<u64>,
         browser: &proc::FromBrowser,
         subs: &Subs,
+    ) -> Result<VideoJob, ProcError> {
+        Self::start_with_chapters(
+            exe,
+            url,
+            selector,
+            dir,
+            stem,
+            rate,
+            ffmpeg,
+            expected,
+            browser,
+            subs,
+            ChapterOptions::default(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with_chapters(
+        exe: &Path,
+        url: &str,
+        selector: &str,
+        dir: &Path,
+        stem: &str,
+        rate: Option<u64>,
+        ffmpeg: Option<&Path>,
+        expected: Option<u64>,
+        browser: &proc::FromBrowser,
+        subs: &Subs,
+        chapters: ChapterOptions,
     ) -> Result<VideoJob, ProcError> {
         proc::safe(url)?;
         let output = dir.join(format!("{}.%(ext)s", template_text(stem)));
@@ -883,6 +947,7 @@ impl VideoJob {
             output.to_string_lossy().into_owned(),
             "--no-playlist".into(),
         ];
+        ours.extend(chapters.args(ffmpeg.is_some(), convert.is_none() && selector != "ba"));
         match convert {
             Some(a) => {
                 ours.extend(["-x".into(), "--audio-format".into(), a.format.into()]);
@@ -1347,4 +1412,16 @@ mod tests {
     fn percent_signs_in_titles_stay_text() {
         assert_eq!(template_text("100% fun"), "100%% fun");
     }
+}
+#[test]
+fn chapter_options_are_opt_in_and_require_ffmpeg_and_video() {
+    let chapters = ChapterOptions {
+        embed: true,
+        sponsorblock: true,
+    };
+    let args = chapters.args(true, true);
+    assert_eq!(args, ["--embed-chapters", "--sponsorblock-mark", "sponsor"]);
+    assert!(chapters.args(false, true).is_empty());
+    assert!(chapters.args(true, false).is_empty());
+    assert!(ChapterOptions::default().args(true, true).is_empty());
 }

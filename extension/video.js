@@ -24,8 +24,6 @@
   const IDLE_MS = 2600;
   const INSET = 10;
   const DRAG_PX = 4;
-  // Our app icon (extension/icons/icon-48.png, as data: no extension file is exposed to pages).
-  const LOGO = "data:image/png;base64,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";
 
   const t = (key, ...subs) => ext.i18n.getMessage(key, subs) || FALLBACK[key] || key;
   const FALLBACK = {
@@ -233,72 +231,94 @@
   const CSS = `
 :host {
   all: initial;
-  --surface: #f7faff; --ink: #172a42; --muted: #385472;
-  --border: #8194aa; --divider: #b8c8da; --hover: #e2edfb; --pressed: #cddff4;
-  --brand: #deecf9; --focus: #175db7;
+  /* Fluent palette: crates/app/assets/themes/fluent.toml. */
+  --surface: #fbfcfc; --ink: #18222b; --muted: #4b5c6b;
+  --border: #a5b5c4; --divider: #d3dbe2; --hover: #f2f5f8; --pressed: #e6edf3;
+  --accent: #2f4d6b; --accent-surface: #e6edf3; --focus: #2f4d6b;
   --ok-bg: #e5f5eb; --ok-ink: #135637; --ok-border: #4f886a;
   --err-bg: #fff0ef; --err-ink: #872f36; --err-border: #a66165;
 }
 :host([data-theme="dark"]) {
-  --surface: #192638; --ink: #eff5ff; --muted: #bcd2e9;
-  --border: #778da6; --divider: #4e627a; --hover: #29415c; --pressed: #355575;
-  --brand: #2b4562; --focus: #98d3ff;
+  --surface: #20272f; --ink: #edf1f4; --muted: #aebdcb;
+  --border: #566678; --divider: #3d4957; --hover: #304050; --pressed: #1d2630;
+  --accent: #8db4da; --accent-surface: #2b3948; --focus: #ffffff;
   --ok-bg: #1e392f; --ok-ink: #bbf4d2; --ok-border: #6fb48d;
   --err-bg: #452930; --err-ink: #ffd5d8; --err-border: #d0888c;
 }
 * { box-sizing: border-box; }
 .pill {
-  display: flex; align-items: stretch; height: 36px; border-radius: 10px;
-  background: var(--surface); color: var(--ink); border: 1px solid var(--border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, .38);
-  font: 600 13px/1 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-  opacity: 0; transform: translateY(-3px) scale(.98);
+  display: flex; align-items: stretch; gap: 6px; height: 40px;
+  font: 600 13px/1.15 "Segoe UI", system-ui, sans-serif;
+  opacity: 0; transform: translateY(-4px);
   transition: opacity .16s ease-out, transform .16s ease-out;
   user-select: none; -webkit-user-select: none; touch-action: none; white-space: nowrap;
 }
 .pill.shown { opacity: 1; transform: none; }
-.pill.dragging { cursor: grabbing; box-shadow: 0 10px 28px rgba(0, 0, 0, .45); transition: none; }
+.pill.dragging { cursor: grabbing; transition: none; }
 .pill.dragging .go { cursor: grabbing; }
-.pill.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-ink); }
-.pill.err { background: var(--err-bg); border-color: var(--err-border); color: var(--err-ink); }
+.pill.ok .go { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-ink); }
+.pill.err .go { background: var(--err-bg); border-color: var(--err-border); color: var(--err-ink); }
 button {
   /* all: unset resets box-sizing too, past the rule above: without it a menu item's 100 % width
      plus its padding ran past the menu's edge (#81). */
   all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px;
   color: inherit; cursor: pointer; font: inherit;
 }
+.go, .more {
+  color: var(--ink); background: var(--surface); border: 1px solid var(--border);
+  box-shadow: 0 3px 12px #0005, inset 0 1px 0 #ffffff0a;
+}
 .go {
-  padding-inline: 5px 11px; min-width: 0; border-start-start-radius: 9px;
-  border-end-start-radius: 9px; cursor: grab;
+  padding-inline: 6px 12px; min-width: 0; border-radius: 10px; cursor: grab;
 }
 .more {
-  flex: 0 0 34px; justify-content: center; color: var(--muted);
-  border-inline-start: 1px solid var(--divider); border-start-end-radius: 9px;
-  border-end-end-radius: 9px;
+  flex: 0 0 40px; justify-content: center; border-radius: 10px;
 }
-.go:hover, .more:hover, .more[aria-expanded="true"] { background: var(--hover); }
-.go:active, .more:active { background: var(--pressed); }
-.pill:is(.ok, .err) .go:hover { background: none; }
+.pill:not(.ok, .err) .go:hover { background: var(--hover); }
+.pill:not(.ok, .err) .go:active { background: var(--pressed); }
+.more:hover, .more[aria-expanded="true"] { background: var(--hover); }
+.more[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.more:active { background: var(--pressed); }
+.go:active { box-shadow: 0 1px 4px #0005; }
 button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.go img { width: 24px; height: 24px; padding: 2px; border-radius: 6px; flex: none; background: var(--brand); }
-.label { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
-.more svg { width: 14px; height: 14px; }
-.compact .label { display: none; }
-.compact .go { padding-inline: 5px; }
+.go svg {
+  box-sizing: content-box; padding: 5px; width: 16px; height: 16px; flex: none;
+  color: var(--accent); background: var(--accent-surface); border-radius: 6px;
+}
+.more svg { width: 17px; height: 17px; flex: none; }
+.label { max-width: min(248px, calc(100vw - 116px)); overflow: hidden; text-overflow: ellipsis; }
+.compact .label, .media-meta[hidden] { display: none; }
+.compact .go { padding-inline: 6px; }
 .menu {
-  position: absolute; width: max-content; min-width: min(208px, calc(100vw - 16px));
-  max-width: min(304px, calc(100vw - 16px)); overflow-y: auto; padding: 4px; border-radius: 10px;
+  position: absolute; width: min(310px, calc(100vw - 16px)); overflow-y: auto;
+  padding: 9px; border-radius: 16px;
   background: var(--surface); color: var(--ink); border: 1px solid var(--border);
   box-shadow: 0 12px 32px rgba(0, 0, 0, .35);
-  font: 400 13px/1.2 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  font: 400 13px/1.35 "Segoe UI", system-ui, sans-serif;
   display: none;
 }
 .menu.open { display: block; }
-.menu button { display: block; width: 100%; padding: 9px 12px; border-radius: 6px; overflow-wrap: anywhere; }
+.menu button { display: block; width: 100%; min-height: 34px; padding: 8px 10px; border-radius: 8px; overflow-wrap: anywhere; }
 .menu button:hover, .menu button:focus-visible { background: var(--hover); }
-.menu hr { border: 0; border-top: 1px solid var(--divider); margin: 4px 2px; }
-.media-heading, .media-state { margin: 0; padding: 8px 12px 5px; color: var(--muted); font-size: 12px; }
-.media-heading { font-weight: 600; }
+.menu button[data-act="download"] {
+  background: var(--accent-surface); color: var(--ink); font-weight: 600; min-height: 40px;
+  border-inline-start: 3px solid var(--accent);
+}
+.menu button[data-act="download"]:hover { background: var(--hover); }
+.menu hr { border: 0; border-top: 1px solid var(--divider); margin: 7px 2px; }
+.media-heading, .media-state { margin: 0; padding: 3px 8px 6px; color: var(--muted); font-size: 12px; }
+.media-heading { font-weight: 700; }
+.media-list { display: grid; gap: 4px; }
+.menu .media-list button {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); text-align: start; gap: 9px;
+  align-items: center; min-height: 46px; border: 1px solid var(--divider);
+}
+.media-format {
+  align-self: start; min-width: 37px; max-width: 74px; margin-top: 1px; padding: 3px 5px;
+  color: var(--accent); background: var(--accent-surface); border-radius: 5px;
+  text-align: center; font: 650 10px/1.4 system-ui, sans-serif;
+}
+.media-copy { min-width: 0; }
 .media-name, .media-meta { display: block; }
 .media-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .media-meta { margin-top: 3px; color: var(--muted); font-size: 12px; }
@@ -320,12 +340,13 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   shadow.innerHTML += `
 <div class="pill" part="pill">
   <button class="go" type="button">
-    <img alt="" draggable="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg>
     <span class="label"></span>
   </button>
   <button class="more" type="button" aria-haspopup="menu" aria-expanded="false">
-    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"
-      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h8m4 0h4M4 12h3m4 0h9M4 17h10m4 0h2"/><circle cx="14" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>
   </button>
 </div>
 <span class="status" role="status"></span>
@@ -343,7 +364,6 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   <hr>
   <button role="menuitem" data-act="settings"></button>
 </div>`;
-  shadow.querySelector(".go img").src = LOGO;
   const pill = shadow.querySelector(".pill");
   const go = shadow.querySelector(".go");
   const label = shadow.querySelector(".label");
@@ -729,15 +749,21 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
     row.setAttribute("role", "menuitem");
     const name = document.createElement("span");
     const meta = document.createElement("span");
+    const copy = document.createElement("span");
+    const badge = document.createElement("span");
     name.className = "media-name";
     meta.className = "media-meta";
+    copy.className = "media-copy";
+    badge.className = "media-format";
     // The signed URL belongs to the handoff. Show only its file name, without a query string.
     const file = new URL(media.url).pathname.split("/").pop() || media.kind.toUpperCase();
     try { name.textContent = decodeURIComponent(file); } catch { name.textContent = file; }
+    name.title = name.textContent;
     const format = media.kind === "hls" || media.kind === "dash"
       ? media.kind.toUpperCase()
       : ((/\.([\w]{2,5})$/.exec(file) || [])[1] || media.mime?.split("/")[1] || media.kind).toUpperCase();
-    const details = [format, ...media.heights.map((height) => `${height}p`)];
+    badge.textContent = format;
+    const details = media.heights.map((height) => `${height}p`);
     if (media.size > 0) {
       const unit = media.size >= 1024 ** 2 ? "megabyte" : "kilobyte";
       const size = media.size / (unit === "megabyte" ? 1024 ** 2 : 1024);
@@ -749,7 +775,9 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
       details.push(t("popup_media_protected"));
     }
     meta.textContent = details.join(" · ");
-    row.append(name, meta);
+    meta.hidden = details.length === 0;
+    copy.append(name, meta);
+    row.append(badge, copy);
     if (!media.drm) mediaUrls.set(row, { url: media.url, context });
     return row;
   }

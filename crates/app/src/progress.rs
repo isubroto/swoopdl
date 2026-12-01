@@ -13,6 +13,13 @@ use crate::winui::{self, ButtonKind, fill_l as fill, px_l as px, r, text};
 
 use crate::winui::caption::CaptionButton;
 
+mod history;
+mod telemetry;
+
+use history::SpeedHistory;
+
+const COMPACT_SIZE: [f32; 2] = [416.0, 166.0];
+
 /// The drawn title bar's height (#63): Windows only, where the frame is ours
 /// (win32::progress_frame); Linux and macOS keep the system's decorations, which take no buttons
 /// of ours (Wayland even places them itself), so the hide button sits in the tab row there.
@@ -86,6 +93,13 @@ fn seg_rows() -> impl Iterator<Item = (Color32, Color32, Color32)> {
     (0..13).map(|i| (s.missing[i], s.done[i], s.start[i]))
 }
 
+fn themed_connections() -> bool {
+    matches!(
+        crate::theme::current().id.as_ref(),
+        "fluent" | "mac" | "win"
+    )
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tab {
     Status,
@@ -96,8 +110,12 @@ enum Tab {
 impl Progress {
     /// Open on a tab by its English name in lower case: a top tab ("status", "limit", "done") or
     /// a torrent's details tab ("peers"; /show progress:peers, for the docs' screenshots and the
-    /// fit audit); any other name leaves it as it is. A top tab hidden with "Hide tab" comes back.
+    /// fit audit), or the Fluent compact view ("compact"). A top tab hidden with "Hide tab" comes back.
     pub fn show_tab(&mut self, name: &str) {
+        if name == "compact" {
+            self.compact = true;
+            return;
+        }
         let top = match name {
             "status" => Some(Tab::Status),
             "limit" => Some(Tab::Limiter),
@@ -105,6 +123,7 @@ impl Progress {
             _ => None,
         };
         if let Some(t) = top {
+            self.compact = false;
             self.hidden_tabs.retain(|h| *h != t);
             self.tab = t;
             return;
@@ -117,6 +136,7 @@ impl Progress {
             "general" => TTab::General,
             _ => return,
         };
+        self.compact = false;
         self.ttab = tab;
         self.details = true;
     }
@@ -138,6 +158,9 @@ pub const NO_DIAL_UP: &str = crate::i18n::mark("This system has no dial-up conne
 pub struct Progress {
     pub id: u64,
     details: bool,
+    compact: bool,
+    focus_view_toggle: bool,
+    speed_history: SpeedHistory,
     tab: Tab,
     /// Tabs taken off the strip with their "Hide tab" button (#326), for this window.
     hidden_tabs: Vec<Tab>,
@@ -208,6 +231,9 @@ impl Progress {
         Progress {
             id,
             details: true,
+            compact: false,
+            focus_view_toggle: false,
+            speed_history: SpeedHistory::default(),
             tab: Tab::Status,
             hidden_tabs: Vec::new(),
             ttab: TTab::Files,
@@ -238,6 +264,17 @@ impl Progress {
         crate::crash::window("progress");
         let frac = item.fraction();
         let title = window_title(frac, &item.file_name);
+        let fluent = crate::theme::current().id == "fluent";
+        let compact = fluent && self.compact;
+        let now = ctx.input(|i| i.time);
+        if fluent {
+            let running = item.status == Status::Downloading;
+            self.speed_history
+                .observe(now, running.then(|| item.rate()));
+            if !compact && !self.speed_history.samples.is_empty() {
+                ctx.request_repaint_after(std::time::Duration::from_secs(1));
+            }
+        }
         // Fluent separates the tab navigation from the status surface. Reserve actual
         // client height for the shifted controls, rather than painting tabs over data.
         let fluent_drop = if crate::dialogs::fluent_active() {
@@ -246,11 +283,22 @@ impl Progress {
             0.0
         };
         let content = if self.details {
-            [548.0, 412.0 + torrent_drop(item) + fluent_drop]
+            let extra = if item.torrent.is_none() && themed_connections() {
+                20.0
+            } else {
+                0.0
+            };
+            [548.0, 412.0 + torrent_drop(item) + fluent_drop + extra]
         } else {
             [548.0, 241.0 + fluent_drop]
         };
-        let body = crate::dialogs::fluent_shell_size(content);
+        let body = if compact {
+            COMPACT_SIZE
+        } else if fluent {
+            [content[0], content[1] + telemetry::HEADER_HEIGHT]
+        } else {
+            crate::dialogs::fluent_shell_size(content)
+        };
         // Windows: the title bar is ours (#63), drawn in the client above IDM's layout, so the
         // hide button sits in it, left of Minimize, as in IDM. Elsewhere the system draws it.
         let client = [body[0], body[1] + TITLE_H];
@@ -273,7 +321,8 @@ impl Progress {
             .with_resizable(cfg!(windows))
             .with_icon(crate::app_icon())
             .with_maximize_button(false);
-        if let Some(p) = crate::dialogs::place(ctx, key, [548.0, 412.0]) {
+        let placement = if fluent { shown } else { [548.0, 412.0] };
+        if let Some(p) = crate::dialogs::place(ctx, key, placement) {
             builder = builder.with_position(p);
         }
         // Minimize hides it in the notification area when asked (and a tray can bring it back).
@@ -300,6 +349,27 @@ impl Progress {
                     let mut rest = ui.new_child(egui::UiBuilder::new().max_rect(below));
                     let action = crate::dialogs::scroll(&mut rest, key, body, |ui, o| {
                         let _surface = winui::Surface::enter(o.x, o.x + body[0]);
+                        if fluent {
+                            telemetry::paint_header(
+                                ui,
+                                o,
+                                body[0],
+                                item,
+                                (!compact).then_some((&self.speed_history, now)),
+                            );
+                            self.view_toggle(ui, o, body[0], compact);
+                            return if compact {
+                                self.compact_body(ui, o, item, frac)
+                            } else {
+                                self.body(
+                                    ui,
+                                    o + vec2(0.0, telemetry::HEADER_HEIGHT),
+                                    item,
+                                    snap,
+                                    frac,
+                                )
+                            };
+                        }
                         let o = crate::dialogs::fluent_shell_origin(
                             ui,
                             o,
@@ -341,6 +411,21 @@ impl Progress {
         });
         // Elsewhere the window manager is asked for its size at a new interface size (#262).
         crate::dialogs::follow_scale(ctx, vid, key, shown);
+        #[cfg(not(windows))]
+        if fluent {
+            let k = key.with("client-size");
+            let previous = ctx.data_mut(|d| {
+                let previous = d.get_temp::<[f32; 2]>(k);
+                d.insert_temp(k, shown);
+                previous
+            });
+            if previous.is_some_and(|previous| previous != shown) {
+                ctx.send_viewport_cmd_to(
+                    vid,
+                    egui::ViewportCommand::InnerSize(vec2(shown[0], shown[1])),
+                );
+            }
+        }
         // Apply the frame while the window is still hidden, and again whenever the client size
         // (details), the scale (another display, the interface size) or the system menu's item
         // changes.
@@ -406,6 +491,83 @@ impl Progress {
             });
         }
         action
+    }
+
+    fn view_toggle(&mut self, ui: &mut Ui, o: Pos2, width: f32, compact: bool) {
+        let label = if compact {
+            crate::i18n::mark("Full view")
+        } else {
+            crate::i18n::mark("Compact view")
+        };
+        let button_width = if compact { 90.0 } else { 106.0 };
+        let button = winui::button(
+            ui,
+            r(o, width - 35.0 - button_width, 32.0, button_width, 28.0),
+            label,
+            ButtonKind::Normal,
+            false,
+            None,
+        );
+        if std::mem::take(&mut self.focus_view_toggle) {
+            button.request_focus();
+        }
+        if button.clicked() {
+            self.compact = !compact;
+            self.focus_view_toggle = button.has_focus();
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn compact_body(&self, ui: &mut Ui, o: Pos2, item: &Item, frac: Option<f64>) -> Action {
+        let p = ui.painter().clone();
+        text(
+            &p,
+            o.x + 18.0,
+            o.y + 97.0,
+            &downloaded_amount(item, frac),
+            winui::TEXT(),
+        );
+        winui::transfer_meter(
+            &p,
+            r(o, 17.0, 104.0, 382.0, 10.0),
+            frac.unwrap_or(0.0) as f32,
+        );
+
+        let (label, kind, pause_action) = pause_control(item, true);
+        let pause = winui::button(
+            ui,
+            r(o, 189.0, 125.0, 101.0, 28.0),
+            label,
+            kind,
+            false,
+            None,
+        );
+        let cancel = winui::button(
+            ui,
+            r(o, 298.0, 125.0, 101.0, 28.0),
+            "Cancel",
+            ButtonKind::Normal,
+            false,
+            None,
+        );
+        let hide = self.tray
+            && !cfg!(windows)
+            && winui::to_tray_button(
+                ui,
+                r(o, 17.0, 125.0, 25.0, 28.0),
+                "compact-progress-hide",
+                crate::i18n::mark("Hide to the notification area"),
+            )
+            .clicked();
+        if cancel.clicked() {
+            Action::Cancel
+        } else if pause.clicked() {
+            pause_action
+        } else if hide {
+            Action::Hide
+        } else {
+            Action::None
+        }
     }
 
     fn body(
@@ -512,24 +674,7 @@ impl Progress {
         {
             self.details = !self.details;
         }
-        let running = item.status == Status::Downloading;
-        let can_resume = matches!(item.status, Status::Stopped | Status::Error);
-        let (label, pkind) = if running {
-            // i18n: verb: pause the download
-            (
-                crate::i18n::mark("Pause"),
-                if crate::dialogs::fluent_active() {
-                    ButtonKind::Accent
-                } else {
-                    ButtonKind::Normal
-                },
-            )
-        } else if can_resume {
-            // i18n: verb: continue the download
-            (crate::i18n::mark("Resume"), ButtonKind::Normal)
-        } else {
-            (crate::i18n::mark("Pause"), ButtonKind::Disabled)
-        };
+        let (label, pkind, pause_action) = pause_control(item, crate::dialogs::fluent_active());
         if winui::button(
             ui,
             r(
@@ -550,11 +695,7 @@ impl Progress {
         )
         .clicked()
         {
-            action = if running {
-                Action::Pause
-            } else {
-                Action::Resume
-            };
+            action = pause_action;
         }
         if winui::button(
             ui,
@@ -586,8 +727,8 @@ impl Progress {
                 content_o + egui::vec2(0.0, torrent_drop(item)),
                 item,
             );
-        } else if self.details && crate::theme::current().id == "fluent" {
-            fluent_telemetry(ui, &p, content_o, item, snap);
+        } else if self.details && themed_connections() {
+            connection_details(ui, &p, content_o, item, snap);
         } else if self.details {
             winui::text_in_window(
                 ui,
@@ -674,7 +815,9 @@ impl Progress {
             .iter()
             .map(|entry| crate::i18n::t(entry.1))
             .collect();
-        let positions = winui::tab_row(&p, &labels, 20.0, 520.0, 9.0, 14.0);
+        let tab_button = self.tray && !cfg!(windows);
+        let right = if tab_button { 500.0 } else { 520.0 };
+        let positions = winui::tab_row(&p, &labels, 20.0, right, 9.0, 14.0);
         let current = entries
             .iter()
             .position(|entry| entry.0 == self.tab)
@@ -751,8 +894,7 @@ impl Progress {
         }
         self.tab_row_menu(ui, r(o, 18.0, 8.0, 514.0, 40.0));
         // The Windows titlebar owns its tray button; elsewhere it remains on the tab row.
-        self.tray
-            && !cfg!(windows)
+        tab_button
             && winui::to_tray_button(
                 ui,
                 r(o, 506.0, 10.0, 25.0, 30.0),
@@ -1152,10 +1294,52 @@ fn hide_tab(ui: &mut Ui, o: Pos2) -> bool {
 /// Right end for text on the tab page (its frame is x 18..529).
 const PAGE_TEXT_RIGHT: f32 = 520.0;
 
+fn pause_control(item: &Item, accent: bool) -> (&'static str, ButtonKind, Action) {
+    match item.status {
+        Status::Downloading => (
+            // i18n: verb: pause the download
+            crate::i18n::mark("Pause"),
+            if accent {
+                ButtonKind::Accent
+            } else {
+                ButtonKind::Normal
+            },
+            Action::Pause,
+        ),
+        Status::Stopped | Status::Error => (
+            // i18n: verb: continue the download
+            crate::i18n::mark("Resume"),
+            ButtonKind::Normal,
+            Action::Resume,
+        ),
+        _ => (
+            crate::i18n::mark("Pause"),
+            ButtonKind::Disabled,
+            Action::None,
+        ),
+    }
+}
+
+fn downloaded_amount(item: &Item, frac: Option<f64>) -> String {
+    match frac {
+        // No size: only how much has come, no 0 % that never moves.
+        None => size3(item.downloaded),
+        Some(frac) if crate::i18n::code() == "en" => {
+            format!("{} ( {:.2} % )", size3(item.downloaded), frac * 100.0)
+        }
+        Some(frac) => format!(
+            "{} ( {} )",
+            size3(item.downloaded),
+            crate::i18n::percent(frac, 2)
+        ),
+    }
+}
+
 // The rows sit 7 px inside the page's frame at the top and at the bottom (the Server row's
 // descent included), with a slightly wider break after Status, as before.
 fn status_page(ui: &Ui, o: Pos2, item: &Item, snap: Option<&Snapshot>, frac: Option<f64>) {
     let p = &ui.painter().clone();
+    let fluent = crate::theme::current().id == "fluent";
     if crate::dialogs::fluent_active() {
         p.rect_filled(
             r(o, 24.0, 30.0, 500.0, 140.0),
@@ -1213,30 +1397,24 @@ fn status_page(ui: &Ui, o: Pos2, item: &Item, snap: Option<&Snapshot>, frac: Opt
     );
     let rows: [(&str, f32, f32, String); 6] = [
         // i18n: noun: label before the download's state
-        (crate::i18n::mark("Status"), 61.0, 102.0, status),
+        (
+            crate::i18n::mark("Status"),
+            if fluent { 67.0 } else { 61.0 },
+            102.0,
+            status,
+        ),
         (
             crate::i18n::mark("File size"),
-            80.0,
+            if fluent { 89.0 } else { 80.0 },
             135.0,
             item.size.map_or(String::new(), size3),
         ),
         (
             // i18n: label before the amount received so far
             crate::i18n::mark("Downloaded"),
-            96.0,
+            if fluent { 111.0 } else { 96.0 },
             135.0,
-            match frac {
-                // No size: only how much has come, no 0 % that never moves.
-                None => size3(item.downloaded),
-                Some(frac) if crate::i18n::code() == "en" => {
-                    format!("{} ( {:.2} % )", size3(item.downloaded), frac * 100.0) // not translated: English path (IDM's spacing)
-                }
-                Some(frac) => format!(
-                    "{} ( {} )",
-                    size3(item.downloaded),
-                    crate::i18n::percent(frac, 2)
-                ),
-            },
+            downloaded_amount(item, frac),
         ),
         (
             crate::i18n::mark("Transfer rate"),
@@ -1257,7 +1435,7 @@ fn status_page(ui: &Ui, o: Pos2, item: &Item, snap: Option<&Snapshot>, frac: Opt
         (
             // i18n: label: whether the server lets a stopped download continue (Yes / No)
             crate::i18n::mark("Resume capability"),
-            145.0,
+            if fluent { 133.0 } else { 145.0 },
             135.0,
             match item.resumable {
                 Some(true) => crate::i18n::t("Yes"),
@@ -1270,8 +1448,11 @@ fn status_page(ui: &Ui, o: Pos2, item: &Item, snap: Option<&Snapshot>, frac: Opt
     // A value starts 6 px after its label at the least (a long translation); the rows that share
     // the column at 135 (all but Status) keep sharing one.
     let after = |label: &str| 33.0 + winui::text_width(p, crate::i18n::t(label)).ceil() + 6.0;
+    let rows = rows
+        .into_iter()
+        .filter(|row| !fluent || !matches!(row.0, "Transfer rate" | "Time left"));
     let column = rows
-        .iter()
+        .clone()
         .filter(|r| r.2 == 135.0)
         .map(|r| after(r.0))
         .fold(135.0, f32::max);
@@ -1301,7 +1482,8 @@ fn status_page(ui: &Ui, o: Pos2, item: &Item, snap: Option<&Snapshot>, frac: Opt
     if item.torrent.is_none() && item.video.is_none() && item.gallery.is_none() {
         // i18n: label before where a download's server is (its country and round trip)
         let label = crate::i18n::t("Server");
-        text(p, o.x + 33.0, o.y + 161.0, label, winui::TEXT());
+        let base = o.y + if fluent { 155.0 } else { 161.0 };
+        text(p, o.x + 33.0, base, label, winui::TEXT());
         let seen = snap
             .and_then(|s| s.server.as_ref())
             .map(crate::whereis::Seen::from)
@@ -1309,7 +1491,7 @@ fn status_page(ui: &Ui, o: Pos2, item: &Item, snap: Option<&Snapshot>, frac: Opt
         crate::whereis::line(
             ui,
             o.x + column.max(33.0 + winui::text_width(p, label).ceil() + 6.0),
-            o.y + 161.0,
+            base,
             o.x + PAGE_TEXT_RIGHT,
             seen.as_ref(),
             &format!("progress-{}", item.id),
@@ -1901,28 +2083,46 @@ fn segment_bar(p: &egui::Painter, o: Pos2, item: &Item, snap: Option<&Snapshot>)
     }
 }
 
-/// A compact, flat transfer-details surface in Fluent only. The video and gallery
-/// backends report aggregate progress, not per-socket connections. Never infer fake
-/// connections from their transfer rate; HTTP keeps the real engine connection list.
-fn fluent_telemetry(ui: &mut Ui, p: &egui::Painter, o: Pos2, item: &Item, snap: Option<&Snapshot>) {
+/// Transfer details for the Fluent, Mac and Win themes.
+fn connection_details(
+    ui: &mut Ui,
+    p: &egui::Painter,
+    o: Pos2,
+    item: &Item,
+    snap: Option<&Snapshot>,
+) {
     let c = crate::theme::colors();
-    let panel = r(o, 17.0, 247.0, 513.0, 154.0);
-    p.rect_filled(panel, 10.0, c.egui_widget);
+    let radius = match crate::theme::current().id.as_ref() {
+        "fluent" => 10.0,
+        "mac" => 8.0,
+        _ => 4.0,
+    };
+    let panel = r(o, 17.0, 247.0, 513.0, 174.0);
+    p.rect_filled(panel, radius, c.egui_widget);
     p.rect_stroke(
         panel,
-        10.0,
+        radius,
         egui::Stroke::new(1.0, c.list_frame),
         egui::StrokeKind::Inside,
     );
-    winui::text_font(
+    let aggregate = item.video.is_some() || item.gallery.is_some();
+    let label = if aggregate {
+        crate::i18n::t("Download telemetry")
+    } else {
+        crate::i18n::t("Start positions and download progress by connections")
+    };
+    let (rect, cut) = winui::text_fit(
         p,
-        egui::FontId::proportional(14.0),
-        o.x + 33.0,
-        o.y + 264.0,
-        crate::i18n::t("Download telemetry"),
+        o.x + 29.0,
+        o.y + 263.0,
+        label,
         winui::TEXT(),
+        o.x + 518.0,
     );
-    if item.video.is_some() || item.gallery.is_some() {
+    if cut {
+        winui::full_on_hover(ui, rect, "connection-map-title", label);
+    }
+    if aggregate {
         // Video and gallery tooling has no SDL-engine per-connection snapshots.
         let (kind, backend) = if item.video.is_some() {
             ("Video download", "yt-dlp")
@@ -1962,18 +2162,76 @@ fn fluent_telemetry(ui: &mut Ui, p: &egui::Painter, o: Pos2, item: &Item, snap: 
             c.muted,
         );
     } else {
-        // HTTP/HTTPS: preserve the existing sorted, scrollable engine-reported
-        // connection IDs, bytes, statuses, contextual errors and mouse/keyboard events.
-        connections(ui, p, o, snap);
+        draw_connection_map(
+            p,
+            r(o, 29.0, 270.0, 489.0, 14.0),
+            radius.min(5.0),
+            item,
+            snap,
+        );
+        connections(ui, p, o + egui::vec2(0.0, 20.0), snap);
     }
+}
+
+fn draw_connection_map(
+    p: &egui::Painter,
+    track: egui::Rect,
+    radius: f32,
+    item: &Item,
+    snap: Option<&Snapshot>,
+) {
+    let c = crate::theme::colors();
+    p.rect_filled(track, radius, c.meter_track);
+    let inner = track.shrink(2.0);
+    if let Some(total) = item.size.filter(|&size| size > 0) {
+        let x = |byte: u64| {
+            inner.left() + (byte.min(total) as f64 / total as f64) as f32 * inner.width()
+        };
+        let fill_range = |start, end| {
+            if end > start {
+                let rect = egui::Rect::from_min_max(
+                    egui::pos2(x(start), inner.top()),
+                    egui::pos2(x(end), inner.bottom()),
+                );
+                p.rect_filled(rect, radius.min(2.0), c.accent);
+            }
+        };
+        if let Some(snap) = snap.filter(|snap| !snap.segments.is_empty()) {
+            for segment in &snap.segments {
+                fill_range(segment.start, segment.cursor);
+            }
+            for segment in &snap.segments {
+                let start = x(segment.start);
+                p.line_segment(
+                    [
+                        egui::pos2(start, inner.top()),
+                        egui::pos2(start, inner.bottom()),
+                    ],
+                    egui::Stroke::new(1.0, winui::TEXT()),
+                );
+            }
+        } else {
+            fill_range(0, item.downloaded);
+        }
+    }
+    p.rect_stroke(
+        track,
+        radius,
+        egui::Stroke::new(1.0, c.list_frame),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// The connections table (spec "Connections table"): N. · Downloaded · Info.
 fn connections(ui: &mut Ui, p: &egui::Painter, o: Pos2, snap: Option<&Snapshot>) {
     let outer = r(o, 17.0, 273.0, 513.0, 128.0);
-    if crate::theme::current().id == "fluent" {
+    if themed_connections() {
         // The surrounding telemetry card supplies the border. No raised inset frame.
-        p.rect_filled(outer, 8.0, crate::theme::colors().egui_panel);
+        p.rect_filled(
+            outer.shrink2(egui::vec2(1.0, 0.0)),
+            4.0,
+            crate::theme::colors().egui_panel,
+        );
     } else {
         winui::solid(p, outer, winui::FIELD_EDGE());
         fill(
@@ -1994,7 +2252,7 @@ fn connections(ui: &mut Ui, p: &egui::Painter, o: Pos2, snap: Option<&Snapshot>)
         o.y + 298.0,
         winui::LIST_HEADER(),
     );
-    for x in [48.0, 148.0, 498.0] {
+    for x in [61.0, 163.0] {
         fill(
             p,
             o.x + x,
@@ -2014,22 +2272,17 @@ fn connections(ui: &mut Ui, p: &egui::Painter, o: Pos2, snap: Option<&Snapshot>)
     };
     // i18n: column title: connection number (abbreviation of Number)
     let number = crate::i18n::t("N.");
-    let x = if winui::text_width(p, number) > 21.0 {
-        21.0
-    } else {
-        25.0
-    };
-    head(x, 46.0, number);
+    head(26.0, 57.0, number);
     // i18n: column title: bytes this connection received
-    head(55.0, 146.0, crate::i18n::t("Downloaded"));
+    head(69.0, 159.0, crate::i18n::t("Downloaded"));
     // i18n: column title: what the connection is doing
-    head(155.0, 496.0, crate::i18n::t("Info"));
+    head(172.0, 507.0, crate::i18n::t("Info"));
     // Listed by connection number, like IDM (the engine reports them in arrival order).
     let mut conns: Vec<_> = snap
         .map(|s| s.connections.iter().collect())
         .unwrap_or_default();
     conns.sort_by_key(|c| c.id);
-    if conns.is_empty() && crate::theme::current().id == "fluent" {
+    if conns.is_empty() && themed_connections() {
         winui::text_font(
             p,
             egui::FontId::proportional(12.0),
@@ -2047,25 +2300,39 @@ fn connections(ui: &mut Ui, p: &egui::Painter, o: Pos2, snap: Option<&Snapshot>)
         .data(|d| d.get_temp::<usize>(key))
         .unwrap_or(0)
         .min(max_first);
-    let body = r(o, 19.0, 299.0, 492.0, 100.0);
+    let body = r(o, 19.0, 298.0, 492.0, 102.0);
     if ui.rect_contains_pointer(body) {
-        let step = winui::wheel_steps(ui, key, 100.0 / visible as f32, visible as f32);
+        let step = winui::wheel_steps(ui, key, 17.0, visible as f32);
         first = first.saturating_add_signed(step).min(max_first);
         ui.ctx().data_mut(|d| d.insert_temp(key, first));
     }
     let clip = p.with_clip_rect(body);
-    for (k, c) in conns.iter().skip(first).take(visible + 1).enumerate() {
-        let top = o.y + 299.0 + 17.0 * k as f32;
-        winui::text_right(
+    let stripe = (crate::theme::current().id == "mac").then(|| crate::theme::colors().egui_widget);
+    for (k, c) in conns.iter().skip(first).take(visible).enumerate() {
+        let top = body.top() + 17.0 * k as f32;
+        if (first + k) % 2 == 1
+            && let Some(color) = stripe
+        {
+            winui::solid(
+                &clip,
+                egui::Rect::from_min_size(
+                    egui::pos2(body.left(), top),
+                    egui::vec2(body.width(), 17.0),
+                ),
+                color,
+            );
+        }
+        winui::text_right_within(
             &clip,
-            o.x + 33.0,
+            o.x + 51.0,
             top + 12.0,
-            &(c.id + 1).to_string(),
+            &(u64::from(c.id) + 1).to_string(),
             winui::TEXT(),
+            o.x + 22.0,
         );
         text(
             &clip,
-            o.x + 56.0,
+            o.x + 69.0,
             top + 12.0,
             &size3(c.downloaded),
             winui::TEXT(),
@@ -2096,7 +2363,7 @@ fn connections(ui: &mut Ui, p: &egui::Painter, o: Pos2, snap: Option<&Snapshot>)
         // The Info column ends at the scrollbar.
         let (rect, cut) = winui::text_fit(
             &clip,
-            o.x + 155.0,
+            o.x + 172.0,
             top + 12.0,
             &info,
             winui::TEXT(),

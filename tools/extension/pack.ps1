@@ -5,14 +5,17 @@
 #                                 builds it into the app as Safari's extension, macOS)
 #   target/extension/sdl-chromium.zip - the chromium folder, zipped (a release download: unzip it
 #                                       and load the folder unpacked)
-#   target/extension/sdl-firefox.xpi  - the firefox folder, zipped (Firefox needs it signed by AMO
-#                                       to install for good; about:debugging loads it unsigned)
+#   target/extension/sdl-firefox.xpi  - unsigned Firefox package for AMO or temporary installation
 #   target/extension/sdl-chrome-store.zip - what is uploaded to the Chrome Web Store (see below)
 #   target/extension/sdl-safari.zip - web assets for the macOS app extension build
 #   target/extension/sdl-chromium.crx - signed offline package when the project key is available
 # Both manifests get the app's version (Cargo.toml), so an extension and its app always match.
 [CmdletBinding()]
-param([string]$CrxKey = $env:SDL_CRX_KEY, [string]$ChromiumExe = $env:SDL_CRX_BROWSER)
+param(
+  [string]$CrxKey = $env:SDL_CRX_KEY,
+  [string]$ChromiumExe = $env:SDL_CRX_BROWSER,
+  [string]$FirefoxSignedXpi = $env:SDL_FIREFOX_SIGNED_XPI
+)
 $ErrorActionPreference = "Stop"
 if (-not $CrxKey -and $IsWindows -and $env:LOCALAPPDATA) {
   $localKey = Join-Path $env:LOCALAPPDATA 'Swoopdl/ExtensionSigning/offline-crx.pem'
@@ -30,11 +33,38 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $src = Join-Path $root "extension"
 # Joined part by part: .NET (the zips below) takes a backslash literally on Linux and macOS.
 $out = Join-Path (Join-Path $root "target") "extension"
+$bundledFirefox = Join-Path $out 'sdl-firefox.xpi'
+if ($FirefoxSignedXpi) {
+  $bundledFirefox = (Resolve-Path -LiteralPath $FirefoxSignedXpi).Path
+  if ($bundledFirefox.StartsWith($out + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Keep the Mozilla-signed XPI outside target/extension.'
+  }
+}
 $cargo = Get-Content (Join-Path $root "Cargo.toml") -Raw
 $version = [regex]::Match($cargo, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
 if (-not $version) { throw "no version in Cargo.toml" }
 # The stores take one to four dot-separated numbers only (no "-rc.1").
 if ($version -notmatch '^\d+(\.\d+){0,3}$') { throw "version ${version}: browsers take only numbers like 1.2.3" }
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+if ($FirefoxSignedXpi) {
+  $signedArchive = [IO.Compression.ZipFile]::OpenRead($bundledFirefox)
+  try {
+    $entry = $signedArchive.GetEntry('manifest.json')
+    if (-not $entry) { throw 'Mozilla-signed XPI lacks manifest.json.' }
+    $reader = [IO.StreamReader]::new($entry.Open())
+    try { $signedManifest = $reader.ReadToEnd() | ConvertFrom-Json }
+    finally { $reader.Dispose() }
+    $firefoxManifest = Get-Content (Join-Path $src 'manifest.firefox.json') -Raw | ConvertFrom-Json
+    if ($signedManifest.version -cne $version -or
+        $signedManifest.browser_specific_settings.gecko.id -cne $firefoxManifest.browser_specific_settings.gecko.id -or
+        'nativeMessaging' -cnotin $signedManifest.permissions) {
+      throw 'Mozilla-signed XPI must match the current Firefox add-on ID and app version, and include nativeMessaging.'
+    }
+    if (-not ($signedArchive.Entries.FullName -cmatch '^META-INF/[^/]+\.(rsa|sig)$')) {
+      throw 'Firefox XPI has no signature files. Use the XPI returned by Mozilla.'
+    }
+  } finally { $signedArchive.Dispose() }
+}
 foreach ($kind in "chromium", "firefox", "safari") {
   $dir = Join-Path $out $kind
   if (Test-Path $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
@@ -66,7 +96,6 @@ $manifest = Get-Content (Join-Path $store "manifest.json") -Raw | ConvertFrom-Js
 $manifest.PSObject.Properties.Remove("key")
 $json = $manifest | ConvertTo-Json -Depth 10
 [IO.File]::WriteAllText((Join-Path $store "manifest.json"), $json, (New-Object Text.UTF8Encoding $false))
-Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 # One offline bundle is shared by every platform's installer and extracted archive.
 $bundle = Join-Path $out "bundle"
 if (Test-Path -LiteralPath $bundle) { Remove-Item -LiteralPath $bundle -Recurse -Force }
@@ -94,7 +123,7 @@ foreach ($pair in @(@("chromium", "sdl-chromium.zip"), @("firefox", "sdl-firefox
   } finally { $archive.Dispose() }
 }
 "built $out (sdl-chromium.zip, sdl-firefox.xpi, sdl-safari.zip, sdl-chrome-store.zip; version $version)"
-Copy-Item -LiteralPath (Join-Path $out "sdl-firefox.xpi") -Destination $bundle
+Copy-Item -LiteralPath $bundledFirefox -Destination (Join-Path $bundle "sdl-firefox.xpi")
 Copy-Item -LiteralPath (Join-Path $out "sdl-chromium.zip") -Destination $bundle
 Copy-Item -LiteralPath (Join-Path $out "sdl-safari.zip") -Destination $bundle
 if ($CrxKey) {

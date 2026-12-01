@@ -95,7 +95,7 @@ Source: "{#Bin}\swoopdl-cli.exe"; DestDir: "{app}"; Flags: ignoreversion {#SignF
 Source: "{#Bin}\swoopdl-mcp.exe"; DestDir: "{app}"; Flags: ignoreversion {#SignFlag}
 Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\ATTRIBUTION.md"; DestDir: "{app}"; DestName: "ATTRIBUTION.txt"; Flags: ignoreversion
-Source: "{#Root}\target\extension\bundle\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
+Source: "{#Bin}\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -127,6 +127,7 @@ Root: HKA; Subkey: "Software\Classes\magnet\DefaultIcon"; ValueType: string; Val
 Root: HKA; Subkey: "Software\Classes\magnet\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: torrents
 
 [Run]
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -ExecutionPolicy Bypass -File ""{app}\extension\install-local.ps1"" -InstallRepairLauncher -NoPause"; Flags: runhidden runasoriginaluser
 Filename: "{app}\{#HostExe}"; Parameters: "--register --all-users"; Flags: runhidden; Tasks: browser; Check: IsAdminInstallMode
 Filename: "{app}\{#HostExe}"; Parameters: "--register"; Flags: runhidden; Tasks: browser; Check: not IsAdminInstallMode
 Filename: "{app}\{#AppExe}"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent

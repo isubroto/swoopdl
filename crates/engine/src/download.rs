@@ -26,7 +26,7 @@ use url::Url;
 use crate::disk;
 use crate::dns;
 use crate::html;
-use crate::limiter::Limiter;
+use crate::limiter::{Limiter, Reservation};
 use crate::naming;
 use crate::net;
 use crate::planner::{Claim, Planner, WorkerId};
@@ -110,6 +110,8 @@ pub struct Options {
     /// A limit shared by every download using the same limiter (a global speed cap), on top
     /// of the download's own.
     pub global: Option<Arc<Limiter>>,
+    /// The download's initial queue cap, shared with the other downloads in its queue.
+    pub queue_limit: Option<Arc<Limiter>>,
     /// The finished file must have this hash (else the server's announced one, if any).
     pub checksum: Option<crate::verify::Hash>,
     /// Reconnect a connection far slower than the others (see `SHED_*`). Beyond IDM's rule.
@@ -226,6 +228,7 @@ impl Default for Options {
             unlocker: None,
             proxy: Proxy::None,
             global: None,
+            queue_limit: None,
             checksum: None,
             shed_slow: true,
             host_limits: None,
@@ -975,8 +978,9 @@ impl Download {
 
     /// `start`, connection 1 reading `kept` (a look's open answer, `probe_kept`) instead of
     /// asking again, when it is the same address's and recent (`KEEP_ANSWER_FOR`).
-    pub fn start_with(req: Request, opts: Options, kept: Option<KeptAnswer>) -> Download {
-        Download::spawn(req.url.clone(), move |shared, cancel| {
+    pub fn start_with(req: Request, mut opts: Options, kept: Option<KeptAnswer>) -> Download {
+        let queue_limit = opts.queue_limit.take();
+        Download::spawn(req.url.clone(), queue_limit, move |shared, cancel| {
             shared
                 .capture
                 .store(opts.capture_guard.is_some(), Ordering::SeqCst);
@@ -998,7 +1002,7 @@ impl Download {
     pub fn resume(
         state_file: PathBuf,
         headers: HeaderMap,
-        opts: Options,
+        mut opts: Options,
     ) -> Result<Download, Error> {
         // A removed drive or offline share: say so (the data is still there for later).
         if let Some(dir) = state_file.parent().filter(|d| !d.as_os_str().is_empty())
@@ -1007,18 +1011,23 @@ impl Download {
             return Err(Error::DestinationUnavailable(dir.to_owned()));
         }
         let saved = ResumeState::load(&state_file).map_err(Error::BadState)?;
-        Ok(Download::spawn(saved.url.clone(), move |shared, cancel| {
-            shared
-                .capture
-                .store(opts.capture_guard.is_some(), Ordering::SeqCst);
-            run(
-                run_resume(saved, state_file, headers, opts, shared.clone(), cancel),
-                shared,
-            )
-        }))
+        let queue_limit = opts.queue_limit.take();
+        Ok(Download::spawn(
+            saved.url.clone(),
+            queue_limit,
+            move |shared, cancel| {
+                shared
+                    .capture
+                    .store(opts.capture_guard.is_some(), Ordering::SeqCst);
+                run(
+                    run_resume(saved, state_file, headers, opts, shared.clone(), cancel),
+                    shared,
+                )
+            },
+        ))
     }
 
-    fn spawn<F, Fut>(url: Url, f: F) -> Download
+    fn spawn<F, Fut>(url: Url, queue_limit: Option<Arc<Limiter>>, f: F) -> Download
     where
         F: FnOnce(Arc<Shared>, CancellationToken) -> Fut,
         Fut: Future<Output = Result<Outcome, Error>> + Send + 'static,
@@ -1042,7 +1051,8 @@ impl Download {
             }),
             seen: Default::default(),
             planner: Mutex::new(None),
-            limiter: Limiter::new(None),
+            limiter: Arc::new(Limiter::new(None)),
+            queue_limit: tokio::sync::watch::Sender::new(queue_limit),
             best_speed: Default::default(),
             flushing: Default::default(),
             held: Default::default(),
@@ -1070,6 +1080,21 @@ impl Download {
 
     pub fn speed_limit(&self) -> Option<u64> {
         self.shared.limiter.get()
+    }
+
+    /// Update a running download after a queue move or cap edit. None releases the queue cap.
+    pub fn set_queue_limiter(&self, limiter: Option<Arc<Limiter>>) {
+        self.shared.queue_limit.send_if_modified(|current| {
+            let same = match (&*current, &limiter) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            };
+            if !same {
+                *current = limiter;
+            }
+            !same
+        });
     }
 
     pub async fn wait(self) -> Result<Outcome, Error> {
@@ -1126,7 +1151,8 @@ struct Shared {
     /// from the look's answer.
     seen: std::sync::OnceLock<Arc<crate::server::ServerSeen>>,
     planner: Mutex<Option<Planner>>,
-    limiter: Limiter,
+    limiter: Arc<Limiter>,
+    queue_limit: tokio::sync::watch::Sender<Option<Arc<Limiter>>>,
     /// The best speed one connection of this download sustained (≥ 1 s), bytes/s: what a good
     /// connection to this server does, the yardstick for shedding.
     best_speed: std::sync::atomic::AtomicU64,
@@ -1139,6 +1165,32 @@ struct Shared {
 }
 
 impl Shared {
+    async fn reserve_bytes(
+        &self,
+        bytes: u64,
+        global: Option<&Arc<Limiter>>,
+    ) -> [Option<Reservation>; 3] {
+        let file = self.limiter.clone().reserve(bytes).await;
+        let global = match global {
+            Some(limiter) => Some(limiter.clone().reserve(bytes).await),
+            None => None,
+        };
+        [Some(file), global, self.reserve_queue(bytes).await]
+    }
+
+    async fn reserve_queue(&self, bytes: u64) -> Option<Reservation> {
+        let mut queue = self.queue_limit.subscribe();
+        loop {
+            let limiter = queue.borrow_and_update().clone()?;
+            tokio::select! {
+                biased;
+                // Dropping the old reservation returns its budget before retrying.
+                _ = queue.changed() => continue,
+                permit = limiter.reserve(bytes) => return Some(permit),
+            }
+        }
+    }
+
     fn snapshot(&self) -> Snapshot {
         let mut s = self.view.lock().unwrap().clone();
         s.server = self.seen.get().and_then(|seen| seen.get());
@@ -1806,13 +1858,13 @@ async fn run_fresh(
                 )
                 .await?;
                 let body = Body::Http(resp);
-                single_stream(body, &file, shared, opts.global.as_deref(), cancel).await?
+                single_stream(body, &file, shared, opts.global.as_ref(), cancel).await?
             }
             Err(e) => return Err(e),
         }
     } else {
         let body = Body::Http(resp);
-        single_stream(body, &file, shared, opts.global.as_deref(), cancel).await?
+        single_stream(body, &file, shared, opts.global.as_ref(), cancel).await?
     };
     verify_part(shared, &dest, checksum.as_ref()).await?;
     finish(shared, file, &dest, size, stamp)
@@ -1996,12 +2048,12 @@ async fn run_fresh_ftp(
                 *shared.planner.lock().unwrap() = None;
                 shared.view.lock().unwrap().resumable = Some(false);
                 let t = cancellable(cancel, site.open_at(0, Some(size))).await?;
-                single_stream(Body::Ftp(t), &file, shared, opts.global.as_deref(), cancel).await?
+                single_stream(Body::Ftp(t), &file, shared, opts.global.as_ref(), cancel).await?
             }
             Err(e) => return Err(e),
         }
     } else {
-        single_stream(first, &file, shared, opts.global.as_deref(), cancel).await?
+        single_stream(first, &file, shared, opts.global.as_ref(), cancel).await?
     };
     verify_part(shared, &dest, opts.checksum.as_ref()).await?;
     finish(shared, file, &dest, size, stamp)
@@ -3265,20 +3317,14 @@ async fn receive(
                 // Pay first: the wait is when other connections may split this segment, and
                 // the claim below then grants only what still belongs to it. Stop ends the
                 // wait (under a low limit it is seconds long; Stop used to wait it out).
-                let paid = async {
-                    ctx.shared.limiter.acquire(want).await;
-                    if let Some(g) = &ctx.opts.global {
-                        g.acquire(want).await;
-                    }
-                };
-                tokio::select! {
+                let permits = tokio::select! {
                     _ = ctx.cancel.cancelled() => {
                         // Not claimed yet: this chunk isn't ours to keep; what is, is written.
                         flush(ctx, id, &mut pos, &mut buf).await?;
                         return Err(Error::Cancelled);
                     }
-                    _ = paid => {}
-                }
+                    permits = ctx.shared.reserve_bytes(want, ctx.opts.global.as_ref()) => permits,
+                };
                 let at = pos + buf.len() as u64;
                 // An answer that runs to the end of the file (`whole`: the probe's plain GET),
                 // while ranges aren't known to work: at its segment's end it takes over the
@@ -3301,18 +3347,11 @@ async fn receive(
                     Some((n, full))
                 });
                 // Claimed bytes can't be taken over, so a lost segment has an empty buffer.
-                let refund = |n: u64| {
-                    ctx.shared.limiter.refund(n);
-                    if let Some(g) = &ctx.opts.global {
-                        g.refund(n);
-                    }
-                };
                 let Some((n, full)) = claimed else {
-                    refund(want);
                     return Ok(None);
                 };
-                if n < want {
-                    refund(want - n);
+                for permit in permits.into_iter().flatten() {
+                    permit.keep(n);
                 }
                 if received == 0
                     && n > 0
@@ -3396,7 +3435,8 @@ fn note_best(ctx: &Ctx, received: u64, on_net: Duration) {
 /// Never while a speed limit makes connections slow on purpose.
 fn should_shed(ctx: &Ctx, id: WorkerId, speed: u64, elapsed: Duration, at: u64) -> bool {
     let limited = ctx.shared.limiter.get().is_some()
-        || ctx.opts.global.as_ref().is_some_and(|g| g.get().is_some());
+        || ctx.opts.global.as_ref().is_some_and(|g| g.get().is_some())
+        || ctx.shared.queue_limit.borrow().is_some();
     if !ctx.opts.shed_slow || limited || elapsed < SHED_GRACE {
         return false;
     }
@@ -3439,7 +3479,7 @@ async fn single_stream(
     mut body: Body,
     file: &Arc<File>,
     shared: &Arc<Shared>,
-    global: Option<&Limiter>,
+    global: Option<&Arc<Limiter>>,
     cancel: &CancellationToken,
 ) -> Result<u64, Error> {
     shared.conn(0, |c| c.status = ConnStatus::Receiving);
@@ -3452,20 +3492,17 @@ async fn single_stream(
         };
         let Some(chunk) = next? else { break };
         // Stop ends a limiter's wait too (under a low limit it is seconds long).
-        let paid = async {
-            shared.limiter.acquire(chunk.len() as u64).await;
-            if let Some(g) = global {
-                g.acquire(chunk.len() as u64).await;
-            }
-        };
-        tokio::select! {
+        let permits = tokio::select! {
             _ = cancel.cancelled() => return Err(Error::Cancelled),
-            _ = paid => {}
-        }
+            permits = shared.reserve_bytes(chunk.len() as u64, global) => permits,
+        };
         let (f, at, n) = (file.clone(), pos, chunk.len() as u64);
         tokio::task::spawn_blocking(move || write_all_at(&f, at, &chunk))
             .await
             .expect("writer panicked")?;
+        for permit in permits.into_iter().flatten() {
+            permit.keep(n);
+        }
         pos += n;
         let mut v = shared.view.lock().unwrap();
         v.downloaded = pos;

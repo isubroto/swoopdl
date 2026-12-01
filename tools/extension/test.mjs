@@ -1173,12 +1173,14 @@ const MPD = (protect) => `<?xml version="1.0"?>
   ok("#171: the button and the menu read the frame's possible manifests when no stream is known");
 }
 
-// The button's logo is the extension's own icon, kept in video.js as data.
+// The overlay's controls render their own decorative icons under a strict CSP.
 {
   const video = readFileSync(new URL("../../extension/video.js", import.meta.url), "utf8");
-  const icon = readFileSync(new URL("../../extension/icons/icon-48.png", import.meta.url)).toString("base64");
-  assert.ok(video.includes(`"data:image/png;base64,${icon}"`), "video.js's LOGO is extension/icons/icon-48.png");
-  ok("video button logo");
+  for (const control of ["go", "more"]) {
+    const markup = new RegExp(`<button class="${control}"[^>]*>\\s*<svg[^>]*aria-hidden="true"`);
+    assert.match(video, markup, `${control} has an inline decorative icon`);
+  }
+  ok("video overlay: both controls have self-contained icons");
 }
 
 // The address the button hands the app (video.js's videoPage): the video's own page, not the page
@@ -1926,6 +1928,38 @@ const ask = (listeners) => (m, sender) => new Promise((r) => listeners.message(m
   assert.ok(en.popup_proxy && en.popup_proxy_title && en.popup_proxy_title_chromium, "the switch's texts");
   ok("manifests: proxy optional in Firefox, required in Chrome; the popup's switch in each");
 }
+// Locate is only a recovery action on supported platforms.
+{
+  const code = readFileSync(new URL("../../extension/popup.js", import.meta.url), "utf8");
+  for (const [os, state, hidden] of [
+    ["win", { connected: true }, true],
+    ["win", { connected: true, why: "update-app" }, true],
+    ["win", { connected: false, why: "not-running" }, false],
+    ["linux", { connected: false, why: "host-failed" }, false],
+    ["mac", { connected: false }, true],
+  ]) {
+    const elements = new Map();
+    const get = (id) => {
+      if (!elements.has(id)) elements.set(id, { addEventListener() {}, classList: { add() {}, remove() {} } });
+      return elements.get(id);
+    };
+    await vm.runInNewContext(code, {
+      browser: {
+        runtime: { getURL: (s) => s, getManifest: () => ({}), getPlatformInfo: async () => ({ os }), sendMessage: async () => state },
+        i18n: { getUILanguage: () => "en", getMessage: (key) => key },
+        storage: { local: { get: async () => ({}) } },
+        tabs: { query: async () => [] },
+      },
+      document: { documentElement: {}, querySelectorAll: () => [], getElementById: get },
+      window: { addEventListener() {} },
+      location: { search: "" },
+      URL, URLSearchParams,
+    });
+    assert.equal(get("locate").hidden, hidden, `${os}: ${JSON.stringify(state)}`);
+  }
+  ok("popup: Locate Swoopdl appears only after a failed supported connection");
+}
+
 // Another SDL (#157): the file types caught for it are the app's defaults, and every message
 // the pairing can end with is there.
 {

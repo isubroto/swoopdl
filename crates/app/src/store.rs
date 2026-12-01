@@ -594,6 +594,7 @@ mod tests {
                 i.video = Some(crate::model::VideoSpec {
                     selector: "bv*[height<=1080]+ba/b[height<=1080]".into(),
                     subs: Default::default(),
+                    chapters: Default::default(),
                 });
                 i
             })
@@ -720,13 +721,18 @@ mod tests {
         let old = r#"{"next_id":3,"items":[],"queues":[{"name":"Main download queue",
             "files_at_once":1,"items":[],"sync":false}]}"#;
         std::fs::write(&p, old).unwrap();
-        assert_eq!(load_from(&p, empty()).queues[0].files_at_once, 4);
+        let loaded = load_from(&p, empty());
+        assert_eq!(loaded.queues[0].files_at_once, 4);
+        assert_eq!(loaded.queues[0].speed_limit_kib, None);
         // Written as version 2, a 1 chosen in the Scheduler stays.
         let mut q = Queue::new("Main download queue", false);
         q.files_at_once = 1;
+        q.speed_limit_kib = Some(300);
         let layout = crate::list::ListState::default().layout();
         save_to(&p, 3, &[], &layout, &Settings::default(), &[q]).unwrap();
-        assert_eq!(load_from(&p, empty()).queues[0].files_at_once, 1);
+        let loaded = load_from(&p, empty());
+        assert_eq!(loaded.queues[0].files_at_once, 1);
+        assert_eq!(loaded.queues[0].speed_limit_kib, Some(300));
     }
 
     #[test]

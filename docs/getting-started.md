@@ -3,7 +3,7 @@
 [← Back to docs index](README.md)
 
 SDL runs on 64-bit Windows 10 and Windows 11, and on 64-bit Linux: see [On Linux](#on-linux).
-Builds for macOS are new and still experimental: see [On a Mac](#on-a-mac).
+The Apple Silicon macOS build is experimental. See [On a Mac](#on-a-mac).
 
 ## Choose a download
 
@@ -70,16 +70,14 @@ find ~/.mozilla ~/.librewolf ~/.config -name com.swoopdl.host.json -delete 2>/de
 
 ### On a Mac
 
-The macOS builds are fresh and still experimental: we haven't tried them on a Mac ourselves yet,
-so you'd be among the first. Please
-tell us how it went through this Swoopdl repository's Issues page, good or bad.
+The Apple Silicon build is experimental. It still needs testing on an Apple Silicon Mac for
+launch, downloads, pause and resume, and bundled browser setup.
 
 | File | What it is |
 |---|---|
 | `...-macos-arm64-experimental.dmg` | For a Mac with Apple Silicon (M1 or later: **Apple menu → About This Mac** shows a *Chip*). Open it and drag Swoopdl to Applications. macOS asks before its first start, because the app isn't notarized by Apple: right-click it and choose **Open** (on macOS 15 and later: **System Settings → Privacy & Security → Open Anyway**). |
-| `...-macos-x86_64-experimental.dmg` | The same, for a Mac with an Intel processor (About This Mac shows a *Processor*). |
 
-For browser integration, copy Swoopdl.app to Applications, then run **Set up browser extension.command** from the disk image. Approve the bundled Chromium or Firefox extension as described in [Browser integration](browser-integration.md#macos). Safari integration is not included in this setup.
+For Chromium or Firefox integration, copy Swoopdl.app to Applications, then run **Set up browser extension.command** from the disk image and approve the extension in your browser. Safari uses the extension inside Swoopdl.app. See [Browser integration](browser-integration.md#macos).
 
 ## Install with the setup
 

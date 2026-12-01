@@ -156,7 +156,7 @@ The host accepts only Swoopdl extension IDs declared in `crates/ipc/src/extensio
 
 `tools/extension/pack.ps1` builds a shared offline bundle containing Chromium files, the Firefox XPI, platform setup helpers, and instructions. Windows, Linux, and macOS package builders copy that bundle into their package layouts. Local setup registers the native messaging host for the user and opens a browser setup page; it does not fetch extensions or alter enterprise policies. Browser-store publication is absent from the release workflow.
 
-Chromium requires user-approved unpacked loading. The bundled unsigned Firefox package supports temporary development loading; permanent standard Firefox installation requires Mozilla signing. Safari is not packaged by this distribution path.
+Chromium requires user-approved unpacked loading. The packer accepts a Mozilla-signed Firefox XPI for permanent installation, and otherwise bundles the unsigned development XPI for temporary loading. The macOS app build embeds the Safari extension and its native relay.
 
 ## Remote control
 

@@ -106,6 +106,8 @@ sudo pmset repeat wakeorpoweron MTWRFSU 22:59:00
 ## Files in the queue
 
 - **Download [N] files at the same time** — how many of the queue's downloads run together. The rest wait their turn.
+- **Combined speed limit** — the queue's active HTTP, HTTPS and FTP file downloads share this rate in KiB/s. Use `0` for unlimited queue bandwidth, the default. Click **Apply** to change the cap while downloads run. Moving a download to another queue updates its cap immediately. Per-file and global speed limits still apply.
+- Torrent, yt-dlp video, gallery-dl and debrid torrent downloads use separate backends and run outside the combined speed limit.
 - The list shows the queue's downloads in the order they will run. The arrow buttons under it move the selected download down or up; the cross takes it out of the queue.
 
 ## Download limits

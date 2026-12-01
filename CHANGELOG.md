@@ -6,14 +6,22 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Added
 
+- Embed video chapters and optionally mark sponsor segments with SponsorBlock. If SponsorBlock is unavailable, save the video with its original chapters.
+- Cap combined file-transfer bandwidth per queue in Scheduler.
+- Show transfer speed, ETA, and a 60-second speed chart in Fluent progress windows. Switch to a compact view for the same download.
+- Accept a Mozilla-signed Firefox extension when building release bundles.
+
 - Bundle unpacked extensions for Chromium, Firefox, and Safari with the desktop installation. Build a signed offline Chromium CRX when the project key is available and embed the Safari extension in the macOS app.
 - Let Locate Swoopdl open a native folder picker on Windows and Linux and register the selected installation with the browser.
 - Hugging Face model and dataset search, repository browsing, GGUF quantization and shard selection, gated-access tokens, HTTPS mirrors, SHA-256 verification, and LM Studio folder support.
 - Show **Download with Swoopdl** on pointer hover or keyboard focus. Hide it when the pointer leaves or rests, while keeping the menu available during interaction.
-- Redesign the in-player **Download with Swoopdl** button and menu to follow the website's light or dark mode.
+- Match the in-player download control, options menu, and media cards to Swoopdl's Fluent palette. The website's theme selects the light or dark variant.
 
 ### Fixed
 
+- Keep the Windows browser repair launcher available when the selected installation folder moves. Show Locate Swoopdl in the Windows and Linux popup when the local connection fails.
+- Stage packed and unpacked browser extensions beside the completed Windows, Linux, and macOS binaries. Package the staged files in the installer and archive releases.
+- Restore the connection map in Fluent and give connection numbers room for multiple digits. Style the map for Fluent, Mac, and Win.
 - Offer browser downloads after refreshing recently changed capture settings, and flag stale Chromium native messaging registration in the desktop integration test.
 - Keep downloads that advertise `Accept-Ranges: none` on the original request, avoiding redundant range attempts.
 - Keep video stream handoff scoped to the active frame and document so a previous player cannot supply its manifest.
@@ -21,6 +29,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 - Find the installed native messaging host from the offline extension bundle on Windows, macOS, and Linux. On Windows, keep per-user manifests writable when the app is in Program Files.
 
 ### Changed
+
+- Build the experimental macOS disk image for Apple Silicon.
 
 - List detected files and streams in the player menu with available resolutions and sizes. Select a file to download it or a stream to open the quality picker.
 - Assign a new ID to the unpacked Chromium extension and update native messaging registration.

@@ -1,7 +1,7 @@
 # Builds the downloads: Windows (tools/installer/build.ps1: installer, portable zip, plain zip),
 # the browser extensions (tools/extension/pack.ps1: Chromium zip, Firefox .xpi),
 # Linux (build-linux.sh: AppImage, tar.gz, .deb, .rpm) and, experimental and not yet tested by
-# us, macOS (build-macos.sh: a .dmg for Apple Silicon, one for Intel; named "-experimental").
+# us, macOS (build-macos.sh: a single Apple Silicon .dmg named "-experimental").
 # - A pushed tag vX.Y.Z (matching Cargo.toml's version) publishes a GitHub release with them and
 #   SHA256SUMS.txt, its notes from CHANGELOG.md (Help -> Check for updates sees it at once). The
 #   release waits for Windows and the extensions: a failed Linux or macOS build leaves those out.
@@ -26,12 +26,12 @@ jobs:
     # Lite, CC BY 4.0) for every build. A failed download keeps the committed one, with a warning.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: IP-to-country table
         run: python3 tools/geo/build.py --release
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: geo-data
           path: crates/geo/data/*
@@ -41,13 +41,13 @@ jobs:
     needs: geo
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: geo-data
           path: crates/geo/data
@@ -55,7 +55,7 @@ jobs:
       - name: Toolchain
         run: rustup show active-toolchain || rustup toolchain install
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -114,7 +114,7 @@ jobs:
           python tools/installer/symbols.py windows-x64 $v target/dist @exes
           if ($LASTEXITCODE) { throw "symbols failed" }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: target/dist/*
@@ -123,9 +123,9 @@ jobs:
     # One offline bundle contains Chromium files, Firefox's XPI, and local setup helpers.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
 
@@ -144,7 +144,7 @@ jobs:
           New-Item -ItemType Directory -Force target/dist | Out-Null
           Copy-Item target/extension/sdl-local.zip "target/dist/Swoopdl-$v-extension-local.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-extension
           path: target/dist/*
@@ -154,13 +154,13 @@ jobs:
     needs: geo
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: geo-data
           path: crates/geo/data
@@ -168,7 +168,7 @@ jobs:
       - name: Toolchain
         run: rustup show active-toolchain || rustup toolchain install
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -188,22 +188,23 @@ jobs:
           GH_TOKEN: ${{ github.token }} # downloads the build's helpers signed in (fetch_release.py)
         run: bash tools/installer/build-linux.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: target/dist/*
 
   macos:
     needs: geo
+    # GitHub's standard macos-latest runner is Apple Silicon.
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: geo-data
           path: crates/geo/data
@@ -211,24 +212,29 @@ jobs:
       - name: Toolchain
         run: rustup show active-toolchain || rustup toolchain install
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: release-${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
-          restore-keys: release-${{ runner.os }}-cargo-
+            !target/dist
+          key: release-${{ runner.os }}-arm64-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-${{ runner.os }}-arm64-cargo-
 
-      - name: Apple Silicon and Intel .dmg
+      - name: Experimental Apple Silicon .dmg
         env:
           GH_TOKEN: ${{ github.token }} # downloads the build's helpers signed in (fetch_release.py)
         run: bash tools/installer/build-macos.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos
-          path: target/dist/*
+          if-no-files-found: error
+          path: |
+            target/dist/Swoopdl-*-macos-arm64-experimental.dmg
+            target/dist/Swoopdl-*-symbols-macos-arm64.zip
+            target/dist/SHA256SUMS-macos.txt
 
   publish:
     permissions:
@@ -242,10 +248,10 @@ jobs:
     needs: [windows, extension, linux, macos]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download release packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: release-*
           path: dist
@@ -290,16 +296,15 @@ jobs:
           if ($LASTEXITCODE) { throw "the signature of SHA256SUMS.txt doesn't verify" }
           # Notes: the version's section of CHANGELOG.md ("## [X.Y.Z]" up to the next "## "),
           # else GitHub's list of changes since the last tag; first, the invitation to try the
-          # macOS builds when they are there (Linux's files are no longer "-experimental").
+          # Apple Silicon build if present.
           $v = "${{ github.ref_name }}".TrimStart("v")
           $log = Get-Content CHANGELOG.md -Raw -ErrorAction SilentlyContinue
           $m = [regex]::Match("$log", "(?ms)^## \[$([regex]::Escape($v))\][^\n]*\n(.*?)(?=^## |\z)")
           $title = "Swoopdl ${{ github.ref_name }}"
           $invite = ""
-          if ($files.Name -like "*-experimental*") {
-            $invite = "**On a Mac?** The ``-experimental`` files are fresh builds for Mac " +
-              "(Apple Silicon and Intel) that we haven't tried ourselves yet. Want to be among " +
-              "the first? Give them a go and tell us how it went in an " +
+          if ($files.Name -like "*-macos-arm64-experimental.dmg") {
+            $invite = "**On an Apple Silicon Mac?** The ``-experimental.dmg`` is available for testing. " +
+              "Tell us how it went in an " +
               "[issue](https://github.com/${{ github.repository }}/issues).`n`n"
           }
           # Last, "Thanks to": everyone who opened a pull request or an issue, or commented, on

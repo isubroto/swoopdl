@@ -3,8 +3,11 @@
 //! a retry limit); finished files leave download queues; a queue with nothing left to start or
 //! running stops.
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use sdl_engine::limiter::Limiter;
 use serde::{Deserialize, Serialize};
 
 /// IDM: "If the file that IDM cannot download is left alone in the queue, IDM will retry …
@@ -110,6 +113,9 @@ pub struct Queue {
     pub name: String,
     /// "Download N files at the same time".
     pub files_at_once: u32,
+    /// Combined speed of the queue's file transfers, KiB/s. None means unlimited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_limit_kib: Option<u32>,
     /// Download ids in queue order.
     pub items: Vec<u64>,
     /// Synchronization queues keep finished files (they are re-checked, not removed).
@@ -126,11 +132,41 @@ impl Queue {
             name: name.into(),
             // "Download 4 files at the same time", as the user's IDM shows (D-012).
             files_at_once: 4,
+            speed_limit_kib: None,
             items: Vec::new(),
             sync,
             schedule: Schedule::default(),
             running: false,
         }
+    }
+}
+
+/// Keep unchanged queue budgets when the Scheduler applies unrelated edits.
+#[derive(Default)]
+pub struct QueueLimiters(HashMap<String, Arc<Limiter>>);
+
+impl QueueLimiters {
+    pub fn refresh(&mut self, queues: &[Queue]) {
+        let mut previous = std::mem::take(&mut self.0);
+        for q in queues {
+            let Some(rate) = q.speed_limit_kib.filter(|&rate| rate != 0) else {
+                continue;
+            };
+            let bytes_per_second = Some(u64::from(rate) * 1024);
+            // Replacing the bucket tells pending transfers to re-evaluate immediately.
+            let limiter = previous
+                .remove(&q.name)
+                .filter(|limiter| limiter.get() == bytes_per_second)
+                .unwrap_or_else(|| Arc::new(Limiter::new(bytes_per_second)));
+            self.0.insert(q.name.clone(), limiter);
+        }
+    }
+
+    pub fn for_download(&self, queues: &[Queue], id: u64) -> Option<Arc<Limiter>> {
+        queues.iter().find_map(|q| {
+            let limiter = self.0.get(&q.name)?;
+            q.items.contains(&id).then(|| limiter.clone())
+        })
     }
 }
 
@@ -218,6 +254,38 @@ mod tests {
             items: items.to_vec(),
             ..Queue::new("Main download queue", false)
         }
+    }
+
+    #[test]
+    fn queue_limiters_follow_live_membership_and_cap_changes() {
+        let mut queues = [q(2, &[1, 2]), Queue::new("Other queue", false)];
+        queues[0].speed_limit_kib = Some(400);
+        queues[1].speed_limit_kib = Some(800);
+        let mut limits = QueueLimiters::default();
+        limits.refresh(&queues);
+        let original = limits.for_download(&queues, 1).unwrap();
+        assert!(Arc::ptr_eq(
+            &original,
+            &limits.for_download(&queues, 2).unwrap()
+        ));
+
+        queues[0].items.remove(0);
+        queues[1].items.push(1);
+        limits.refresh(&queues);
+        let moved = limits.for_download(&queues, 1).unwrap();
+        assert_eq!(moved.get(), Some(800 * 1024));
+        assert!(Arc::ptr_eq(
+            &original,
+            &limits.for_download(&queues, 2).unwrap()
+        ));
+
+        queues[1].speed_limit_kib = Some(200);
+        limits.refresh(&queues);
+        let changed = limits.for_download(&queues, 1).unwrap();
+        assert_eq!(changed.get(), Some(200 * 1024));
+        assert!(!Arc::ptr_eq(&changed, &moved));
+        queues[1].items.clear();
+        assert!(limits.for_download(&queues, 1).is_none());
     }
 
     #[test]

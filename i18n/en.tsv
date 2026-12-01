@@ -138,6 +138,8 @@
 #. text in the Options window
 #. a 24-hour clock, with an example
 	24-hour (21:41)	24-hour (21:41)
+#. text in progress/telemetry.rs
+	60 seconds ago	60 seconds ago
 #. window title in extracting archives (a download's log, the Archive password window)
 #. window title: 7-Zip (a program's name) must be installed
 	7-Zip needed	7-Zip needed
@@ -405,6 +407,8 @@
 #. text in the Options window
 #. Options → Network adapter: the first choice: no adapter is chosen, the system picks one for each connection
 	Any (the system chooses)	Any (the system chooses)
+#. text in the Scheduler window
+	Applies to HTTP, HTTPS and FTP file downloads.	Applies to HTTP, HTTPS and FTP file downloads.
 #. text in the Scheduler window
 	April	April
 #. window title in extracting archives (a download's log, the Archive password window); text in extracting archives (a download's log, the Archive password window); text in the Link grabber window
@@ -730,6 +734,8 @@
 #. text in the Checksum window; text in the Link grabber window
 #. the trailing ... means it is still going on: keep it
 	Checking...	Checking...
+#. text in the Download video window
+	Checks SponsorBlock for sponsor timestamps and adds chapter markers.	Checks SponsorBlock for sponsor timestamps and adds chapter markers.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Chile	Chile
@@ -802,9 +808,14 @@
 	Colombia	Colombia
 #. button in the main window
 	Columns	Columns
+#. text in the Scheduler window
+#. {speed} is the editable speed in kibibytes per second
+	Combined speed limit {speed} KiB/s (0 = unlimited)	Combined speed limit {speed} KiB/s (0 = unlimited)
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Comoros	Comoros
+#. text in a download's progress window
+	Compact view	Compact view
 #. item in the Categories tree in the download list; value in a column's filter list in the download list; text in the download list (sizes, speeds, status); text in a download's progress window; text in remote.rs
 #. a download's status (state it is in, not a command)
 #. a download's status (state it is in, not a command): finished
@@ -1195,6 +1206,8 @@
 	El Salvador	El Salvador
 #. button in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	Email	Email
+#. checkbox in the Download video window
+	Embed chapters	Embed chapters
 #. text in gallerydlg.rs
 #. in Download a gallery, after the "Files at most" box
 	Empty: all of them. On most sites the newest come first.	Empty: all of them. On most sites the newest come first.
@@ -1536,6 +1549,8 @@
 	From:	From:
 #. checkbox in the Options window
 	ftp	ftp
+#. text in a download's progress window
+	Full view	Full view
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Gabon	Gabon
@@ -2088,6 +2103,8 @@
 	Map the port on the router (UPnP)	Map the port on the router (UPnP)
 #. text in the Scheduler window
 	March	March
+#. checkbox in the Download video window
+	Mark sponsors with SponsorBlock	Mark sponsors with SponsorBlock
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Marshall Islands	Marshall Islands
@@ -2385,6 +2402,8 @@
 	No proxy/socks	No proxy/socks
 #. text in huggingface/mod.rs
 	No SHA-256 published	No SHA-256 published
+#. text in progress/telemetry.rs
+	No speed readings yet	No speed readings yet
 #. text in the Options window
 #. Options → Accounts: no system keyring/keychain answered (none runs, e.g. a desktop without one), so the sign-ins stay in SDL's settings folder, which only the user's account may read
 	No system keyring answered, so sign-ins and passwords are kept in SDL's settings, which only you can read.	No system keyring answered, so sign-ins and passwords are kept in SDL's settings, which only you can read.
@@ -2466,6 +2485,8 @@
 	Nothing to download in {item}: drop links, a .torrent file, or a list of addresses (.txt, .ef2).	Nothing to download in {item}: drop links, a .torrent file, or a list of addresses (.txt, .ef2).
 #. text in the Scheduler window
 	November	November
+#. text in progress/telemetry.rs
+	Now	Now
 #. text in the Options window
 	Number	Number
 #. text in site_grabber/view.rs
@@ -2687,6 +2708,7 @@
 #. Link grabber: where links came from: the clipboard (pasted with Ctrl+V)
 	Pasted	Pasted
 #. text in a download's progress window; text in remote.rs; text in site_grabber/view.rs
+#. verb: pause the download
 #. remote control page (on a phone): button: pause a download
 	Pause	Pause
 #. text in site_grabber.rs
@@ -2701,6 +2723,8 @@
 	Pausing	Pausing
 #. text in site_grabber/view.rs
 	Pausing: waiting for durable checkpoint	Pausing: waiting for durable checkpoint
+#. text in progress/telemetry.rs
+	Peak {speed}	Peak {speed}
 #. text in a download's progress window
 #. tab title: the other computers sharing the torrent
 	Peers	Peers
@@ -3368,11 +3392,15 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Spain	Spain
+#. text in progress/telemetry.rs
+	Speed history	Speed history
 #. text in a download's progress window; text in the tray icon's menu
 #. tab title: the tool that limits the download speed
 	Speed Limiter	Speed Limiter
 #. window title in a dialog box; text in a dialog box
 	Speed Limiter settings	Speed Limiter settings
+#. text in progress/telemetry.rs
+	Speed over the last 60 seconds	Speed over the last 60 seconds
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Sri Lanka	Sri Lanka
@@ -3437,7 +3465,6 @@
 #. text in site_grabber/results.rs
 	Static HTTP(S) discovery only. Dynamic pages need browser link import. HLS/DASH uses media tools. DRM, FTP traversal, proxy-side DNS and app-closed schedules are unsupported.	Static HTTP(S) discovery only. Dynamic pages need browser link import. HLS/DASH uses media tools. DRM, FTP traversal, proxy-side DNS and app-closed schedules are unsupported.
 #. text in the Link grabber window; text in the Options window; group box title in the Options window; text in a download's progress window; text in the Scheduler window; text in site_grabber/results.rs
-#. noun: label before the download's state
 #. column title: the download's state
 	Status	Status
 #. text in a download's Properties window
@@ -3792,6 +3819,8 @@
 	the password is wrong	the password is wrong
 #. text in errors.rs
 	the path is too long for Windows: {path}	the path is too long for Windows: {path}
+#. text in the Scheduler window
+	The queue cap applies to HTTP, HTTPS and FTP file downloads. Torrents, yt-dlp videos, gallery-dl downloads and debrid torrent jobs use separate backends.	The queue cap applies to HTTP, HTTPS and FTP file downloads. Torrents, yt-dlp videos, gallery-dl downloads and debrid torrent jobs use separate backends.
 #. text in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. why updates could not be checked: the newest release on the site has no number
 	the release has no version	the release has no version
@@ -4014,7 +4043,7 @@
 #. text in the Scheduler window
 #. tooltip on the Scheduler's "Wake the computer to run this queue" while "Start download at" is off
 	Tick "Start download at" first: the computer is woken for the start time	Tick "Start download at" first: the computer is woken for the start time
-#. text in a download's progress window; text in the Scheduler window
+#. text in progress/telemetry.rs; text in a download's progress window; text in the Scheduler window
 	Time left	Time left
 #. text in countries.rs
 #. a country's name (where a download's server is)
@@ -4080,7 +4109,7 @@
 	Trackers to add to {name}, one address a line:	Trackers to add to {name}, one address a line:
 #. text in site_grabber/results.rs
 	Transfer bytes	Transfer bytes
-#. text in a download's progress window
+#. text in progress/telemetry.rs; text in a download's progress window
 	Transfer rate	Transfer rate
 #. text in countries.rs
 #. a country's name (where a download's server is)
@@ -4780,6 +4809,9 @@ extension	Button settings...	Button settings...
 #. shown briefly on the download button when nothing on the page says which video the player is playing, so nothing was sent
 extension	Can't tell which video this is: open its own page and try there	Can't tell which video this is: open its own page and try there
 #. text in the browser extension
+#. opens the desktop quality picker for the video under the download button
+extension	Choose quality in Swoopdl…	Choose quality in Swoopdl…
+#. text in the browser extension
 #. the toolbar button's status when the browser reaches the app; keep the name Swoopdl as it is
 extension	Connected to Swoopdl	Connected to Swoopdl
 #. text in the browser extension
@@ -4817,6 +4849,9 @@ extension	Enter its https:// address.	Enter its https:// address.
 #. text in the browser extension
 #. Context menu: import links already rendered in the current browser page into a new Site Grabber project.
 extension	Explore page links with Site Grabber	Explore page links with Site Grabber
+#. text in the browser extension
+#. status while the video button's menu looks for detected files and streams
+extension	Finding media…	Finding media…
 #. text in the browser extension
 #. the extension's description in the browser's list of extensions; keep the name Swoopdl as it is
 extension	Hands downloads from the browser to Swoopdl.	Hands downloads from the browser to Swoopdl.
@@ -4860,6 +4895,9 @@ extension	Live	Live
 #. text in the browser extension
 #. Toolbar action that opens a native installation folder picker when the host cannot connect
 extension	Locate Swoopdl…	Locate Swoopdl…
+#. text in the browser extension
+#. status when a detected video file or stream is no longer available
+extension	Media changed. Open the menu again.	Media changed. Open the menu again.
 #. text in the browser extension
 #. heading in the toolbar button's popup over the list of the videos, sounds and streams the current web page has loaded
 extension	Media on this page	Media on this page

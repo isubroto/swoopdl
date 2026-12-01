@@ -6,7 +6,7 @@
 
 **Development version:** see `workspace.package.version` in [Cargo.toml](Cargo.toml). Features include HTTP/HTTPS
 transfers, pause/resume, download queues, and torrent support. Capabilities are being validated
-on Windows and Linux; the macOS build is experimental.
+on Windows and Linux. The Apple Silicon macOS build is experimental.
 
 ## Browser extensions
 
@@ -18,10 +18,10 @@ On Windows, select browser integration in setup and run the final-page browser s
 On Linux, use **Swoopdl Browser Setup** or the bundled shell helper. On macOS, copy the app to
 Applications, then run **Set up browser extension.command** from the disk image.
 
-Chromium browsers require **Developer mode → Load unpacked** and user approval. The bundled
-Firefox XPI is unsigned and supports temporary development installation; permanent installation
-in standard Firefox requires a Mozilla-signed XPI. Safari integration is not included in this setup.
-See [local setup instructions](tools/extension/LOCAL-SETUP.txt).
+Chromium browsers require **Developer mode → Load unpacked** and user approval.
+Standard Firefox uses a Mozilla-signed XPI for permanent installation. The unsigned development
+build is temporary. On macOS, Safari uses the extension inside Swoopdl.app.
+See [browser integration](docs/browser-integration.md) and [local setup instructions](tools/extension/LOCAL-SETUP.txt).
 
 Browser capture is **off by default**. After local setup, enable **Options → General → Use
 advanced browser integration** and select the browsers you want Swoopdl to capture from.

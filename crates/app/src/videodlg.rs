@@ -33,6 +33,7 @@ pub struct VideoAdd {
     pub context: sdl_ipc::Command,
     /// The subtitles to save with it (#68; none for a sound-only choice).
     pub subs: Subs,
+    pub chapters: sdl_tools::video::ChapterOptions,
     /// The Subtitles choice to remember for the next video (settings.video_subs); none when
     /// the page had no subtitles to choose from (the last real choice stays).
     pub remember: Option<Subs>,
@@ -85,6 +86,7 @@ pub struct VideoDialog {
     sub_pick: usize,
     /// Put the subtitles into the video rather than beside it.
     embed: bool,
+    chapters: sdl_tools::video::ChapterOptions,
     /// The last video's choice (settings.video_subs), applied to each video looked up.
     pref: Subs,
 }
@@ -155,6 +157,7 @@ impl VideoDialog {
             subs: Vec::new(),
             sub_pick: 0,
             embed: false,
+            chapters: Default::default(),
             pref: Subs::default(),
         }
     }
@@ -385,14 +388,14 @@ impl VideoDialog {
             ctx,
             "video-page",
             "Download video from a page",
-            crate::dialogs::fluent_shell_size([500.0, 391.0]),
+            crate::dialogs::fluent_shell_size([500.0, 423.0]),
             false,
             winui::BG(),
             |ui, o| {
                 let o = crate::dialogs::fluent_shell_origin(
                     ui,
                     o,
-                    [500.0, 391.0],
+                    [500.0, 423.0],
                     "Download video from a page",
                     "Find a video, choose its quality and save location",
                 );
@@ -450,6 +453,11 @@ impl VideoDialog {
                             embed: chosen.embed && sdl_tools::resolve::holds_subtitles(c),
                             ..chosen.clone()
                         }
+                    },
+                    chapters: if sdl_tools::resolve::holds_chapters(c) {
+                        self.chapters
+                    } else {
+                        Default::default()
                     },
                     remember: (!self.subs.is_empty()).then_some(chosen),
                 }))
@@ -882,6 +890,37 @@ impl VideoDialog {
                 winui::TEXT_DISABLED()
             };
             label(ui, 328.0, labels[2], shade);
+            let chapters_available = ffmpeg.is_some()
+                && self.video.as_ref().is_some_and(|(_, choices)| {
+                    choices
+                        .get(self.chosen)
+                        .is_some_and(sdl_tools::resolve::holds_chapters)
+                });
+            let mut embed = self.chapters.embed && chapters_available;
+            let mut sponsors = self.chapters.sponsorblock && chapters_available;
+            winui::checkbox_until(
+                ui,
+                pos2(o.x + 11.0, o.y + 350.0),
+                &mut embed,
+                "Embed chapters",
+                chapters_available,
+                Some(o.x + 238.0),
+            );
+            let sponsor = winui::checkbox_until(
+                ui,
+                pos2(o.x + 250.0, o.y + 350.0),
+                &mut sponsors,
+                "Mark sponsors with SponsorBlock",
+                chapters_available,
+                Some(o.x + 489.0),
+            );
+            sponsor.on_hover_text(crate::i18n::t(
+                "Checks SponsorBlock for sponsor timestamps and adds chapter markers.",
+            ));
+            if chapters_available {
+                self.chapters.embed = embed;
+                self.chapters.sponsorblock = sponsors;
+            }
         }
 
         // The choices belong to the address looked up: an edited address is looked up first
@@ -923,7 +962,7 @@ impl VideoDialog {
         // Where yt-dlp and ffmpeg come from: SDL's own copies or the person's (#51).
         if winui::button(
             ui,
-            r(o, helpers_at.0, 358.0, helpers_at.1, 21.0),
+            r(o, helpers_at.0, 390.0, helpers_at.1, 21.0),
             // i18n: button in Download video: where SDL takes yt-dlp and ffmpeg from
             "Helpers...",
             ButtonKind::Normal,
@@ -936,7 +975,7 @@ impl VideoDialog {
         }
         let now = winui::button(
             ui,
-            r(o, now_at.0, 358.0, now_at.1, 21.0),
+            r(o, now_at.0, 390.0, now_at.1, 21.0),
             "Download Now",
             kind(true),
             false,
@@ -949,7 +988,7 @@ impl VideoDialog {
             || (ready && winui::enter_pressed(ui));
         let later = winui::button(
             ui,
-            r(o, later_at.0, 358.0, later_at.1, 21.0),
+            r(o, later_at.0, 390.0, later_at.1, 21.0),
             // i18n: button: add it now, start downloading later
             "Later",
             kind(false),
@@ -959,7 +998,7 @@ impl VideoDialog {
         .clicked();
         let cancel = winui::button(
             ui,
-            r(o, cancel_at.0, 358.0, cancel_at.1, 21.0),
+            r(o, cancel_at.0, 390.0, cancel_at.1, 21.0),
             "Cancel",
             ButtonKind::Normal,
             false,

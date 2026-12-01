@@ -599,6 +599,8 @@ pub struct VideoSpec {
     /// The subtitles saved with it (#68; none in a list saved before them).
     #[serde(default)]
     pub subs: sdl_tools::video::Subs,
+    #[serde(default)]
+    pub chapters: sdl_tools::video::ChapterOptions,
 }
 
 /// A running download and its speed measurement.
@@ -1161,6 +1163,16 @@ mod size_tests {
 mod tests {
     use super::*;
 
+    #[test]
+    fn video_chapter_options_survive_a_save_and_default_off_for_old_jobs() {
+        let mut spec: VideoSpec = serde_json::from_str(r#"{"selector":"18"}"#).unwrap();
+        assert_eq!(spec.chapters, Default::default());
+        spec.chapters.embed = true;
+        spec.chapters.sponsorblock = true;
+        let json = serde_json::to_string(&spec).unwrap();
+        assert_eq!(serde_json::from_str::<VideoSpec>(&json).unwrap(), spec);
+    }
+
     fn video_item(size: Option<u64>, downloaded: u64, status: Status) -> Item {
         let url = Url::parse("https://example.org/a.mp4").unwrap();
         let mut it = Item::new(1, url, PathBuf::from("a.mp4"), Category::Video);
@@ -1170,6 +1182,7 @@ mod tests {
         it.video = Some(VideoSpec {
             selector: "18".into(),
             subs: Default::default(),
+            chapters: Default::default(),
         });
         it
     }

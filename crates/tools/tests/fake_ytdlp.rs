@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
-use sdl_tools::video::{State, SubReason, Subs, VideoJob};
+use sdl_tools::video::{ChapterOptions, State, SubReason, Subs, VideoJob};
 
 fn main() -> ExitCode {
     let me = std::env::current_exe().expect("own path");
@@ -24,6 +24,7 @@ fn main() -> ExitCode {
     if std::env::var_os("SDL_SUBS_RETRY_SECS").is_some() {
         checks(&me);
         job_checks(&me);
+        unavailable_sponsorblock_keeps_the_video(&me);
         list_checks(&me);
         println!("fake_ytdlp: ok");
         return ExitCode::SUCCESS;
@@ -118,6 +119,14 @@ fn fake_ytdlp() -> ExitCode {
         .unwrap_or(0);
     std::fs::write(&tries, (tried + 1).to_string()).unwrap();
     let format = after("-f").unwrap_or_default();
+    if mode == "sponsorblock-offline" {
+        assert!(has("--embed-chapters"));
+        if has("--sponsorblock-mark") {
+            eprintln!("ERROR: Unable to communicate with SponsorBlock API: HTTP Error 503");
+            return ExitCode::FAILURE;
+        }
+        assert!(tried > 0, "must try SponsorBlock first");
+    }
     // #94: the chosen height isn't offered (the reroute left it out); a fallback is.
     if mode == "unavailable" && format.contains("[height=") {
         eprintln!(
@@ -301,6 +310,49 @@ fn download_as(
 
 fn log_of(p: &sdl_tools::video::Progress) -> Vec<String> {
     p.events.iter().map(|(_, t)| t.clone()).collect()
+}
+
+fn unavailable_sponsorblock_keeps_the_video(me: &Path) {
+    let tools = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    std::fs::write(out.path().join("mode.txt"), "sponsorblock-offline").unwrap();
+    let exe = fake_in(me, tools.path());
+    let job = VideoJob::start_with_chapters(
+        &exe,
+        "https://video.example/talk",
+        "b",
+        out.path(),
+        "Talk",
+        None,
+        Some(&tools.path().join("ffmpeg")),
+        None,
+        &Default::default(),
+        &Subs::default(),
+        ChapterOptions {
+            embed: true,
+            sponsorblock: true,
+        },
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let progress = job.progress();
+        match progress.state {
+            State::Done(ref file) => {
+                assert!(file.is_file());
+                assert!(
+                    log_of(&progress)
+                        .iter()
+                        .any(|entry| entry.contains("SponsorBlock"))
+                );
+                break;
+            }
+            State::Running if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(25))
+            }
+            _ => panic!("unexpected video state: {progress:?}"),
+        }
+    }
 }
 
 /// #79 and #94: the job never gives up while yt-dlp works, never leaves it running when it does

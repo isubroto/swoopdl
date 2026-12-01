@@ -5,7 +5,9 @@
 // copy has no key; Firefox's has its add-on ID; Safari's (a folder, tools/safari builds it into the
 // app) asks for nothing Safari lacks.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
 const root = new URL("../../", import.meta.url);
@@ -80,4 +82,15 @@ const bundledChromium = JSON.parse(readFileSync(new URL("chromium/manifest.json"
 assert.equal(bundledChromium.version, version);
 assert.equal(idOf(bundledChromium.key), unpackedId, "offline bundle uses the unpacked Chromium identity");
 assert.ok(existsSync(new URL("sdl-local.zip", out)), "offline bundle archive");
+for (const dir of process.argv.slice(2)) {
+  const release = join(dir, "extension");
+  const bundlePath = fileURLToPath(bundle);
+  for (const file of readdirSync(bundlePath, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())) {
+    const src = join(file.parentPath, file.name);
+    const name = relative(bundlePath, src);
+    assert.deepEqual(readFileSync(join(release, name)), readFileSync(src), `release: ${name}`);
+  }
+  assert.deepEqual(readFileSync(join(release, "sdl-local.zip")), readFileSync(new URL("sdl-local.zip", out)));
+  assert.equal(existsSync(join(release, "sdl-chromium.crx")), existsSync(crx), "release has the current CRX");
+}
 console.log(`packages and offline bundle ok (version ${version}, unpacked ID ${unpackedId})`);

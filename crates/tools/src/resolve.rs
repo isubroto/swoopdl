@@ -379,6 +379,11 @@ pub fn holds_subtitles(c: &Choice) -> bool {
     )
 }
 
+/// A video container supported by FFmpeg's chapter metadata writer.
+pub fn holds_chapters(c: &Choice) -> bool {
+    !is_audio(c) && (holds_subtitles(c) || c.ext.eq_ignore_ascii_case("webm"))
+}
+
 /// Would merging (ffmpeg) bring a better video than the ones already carrying their sound (#351)?
 /// YouTube's only such format is 360p, and without a JavaScript runtime yt-dlp often has none:
 /// the list then holds the sound alone, so the window must say why.

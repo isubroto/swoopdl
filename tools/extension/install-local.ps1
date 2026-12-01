@@ -28,20 +28,28 @@ function Select-AppDir {
     try {
         $dialog.Description = 'Select the Swoopdl installation folder containing swoopdl.exe.'
         $dialog.ShowNewFolderButton = $false
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Google\Chrome\NativeMessagingHosts\com.swoopdl.host')
+        if ($key) {
+            try {
+                $manifest = [string]$key.GetValue('')
+                if (Test-Path -LiteralPath $manifest -PathType Leaf) {
+                    $saved = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+                    if ($saved.path -and (Test-Path -LiteralPath $saved.path -PathType Leaf)) {
+                        $dialog.SelectedPath = Split-Path -Parent $saved.path
+                    }
+                }
+            } catch {
+                # A stale or unreadable registration must never prevent choosing a new folder.
+            } finally { $key.Dispose() }
+        }
         if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { return $dialog.SelectedPath }
         throw [OperationCanceledException]::new('No Swoopdl installation folder selected.')
     } finally { $dialog.Dispose() }
 }
 function Install-LocalRepairLauncher {
-    # Keep an existing installer-managed launcher while its app is present.
+    # Keep the picker independent of the selected installation. It must still open after a move.
     $scheme = 'Software\Classes\swoopdl-repair'
     $openCommand = 'shell\open\command'
-    $existing = [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey("swoopdl-repair\$openCommand")
-    if ($existing) {
-        try { $command = [string]$existing.GetValue('') } finally { $existing.Dispose() }
-        if ($command -match '^"([^"]+)" --locate-installation$' -and
-            (Test-Path -LiteralPath $Matches[1] -PathType Leaf)) { return }
-    }
     $dir = Join-Path $env:LOCALAPPDATA 'Swoopdl\BrowserRepair'
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $script = Join-Path $dir 'install-local.ps1'

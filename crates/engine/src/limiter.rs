@@ -2,8 +2,8 @@
 //! A token bucket shared by all of a download's connections; the limit can change while the
 //! download runs. Throttling the socket reads makes TCP slow the server down.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Bytes per second; 0 = unlimited. One per download, and optionally one shared by all of them
@@ -15,6 +15,26 @@ pub struct Limiter {
     /// Every byte that went through it (less what was given back), limited or not: what the
     /// downloads under it took, for the global cap's split with torrents.
     taken: AtomicU64,
+}
+
+/// Refunds a reservation if its transfer is cancelled or switches queues while waiting.
+pub(crate) struct Reservation {
+    limiter: Arc<Limiter>,
+    bytes: u64,
+}
+
+impl Reservation {
+    pub(crate) fn keep(mut self, bytes: u64) {
+        self.bytes -= bytes;
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if self.bytes != 0 {
+            self.limiter.refund(self.bytes);
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -96,6 +116,18 @@ impl Limiter {
         if !wait.is_zero() {
             tokio::time::sleep(wait).await;
         }
+    }
+
+    pub(crate) async fn reserve(self: Arc<Self>, bytes: u64) -> Reservation {
+        let wait = self.take(bytes);
+        let reservation = Reservation {
+            limiter: self,
+            bytes,
+        };
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+        reservation
     }
 }
 

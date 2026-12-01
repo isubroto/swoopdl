@@ -8,6 +8,8 @@ Each running download has its own progress window. It opens when the download st
 
 ![The progress window](images/progress.webp)
 
+In Fluent, the progress window shows the transfer rate, time left, and the last 60 seconds of speed readings collected while that window was open. **Compact view** keeps the speed, time left, progress, and controls for that download in a smaller window. Select **Full view** to see the details again.
+
 The **Download status** tab shows:
 
 - **Status** — **Connecting...**, **Receiving data...**, **Paused**, **Complete** or the error.

@@ -25,11 +25,6 @@ $cargo = Get-Content (Join-Path $root "Cargo.toml") -Raw
 $version = [regex]::Match($cargo, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
 if (-not $version) { throw "no version in Cargo.toml" }
 
-# Build the extension from this checkout before Inno Setup reads its bundled files.
-& (Join-Path $root "tools\extension\pack.ps1")
-& node (Join-Path $root "tools\extension\check-pack.mjs")
-if ($LASTEXITCODE) { throw "extension package validation failed" }
-
 if (-not $NoBuild) {
   # The build machine's paths out of the programs (#25): panic locations and debug info say
   # "cargo\..." for cargo's folder and "sdl\..." for this checkout (shorter, and no user name).
@@ -43,6 +38,12 @@ if (-not $NoBuild) {
     Remove-Item Env:CARGO_ENCODED_RUSTFLAGS
   }
 }
+
+# Stage the offline extension files beside the completed binaries before packaging.
+& (Join-Path $root "tools\extension\pack.ps1")
+& (Join-Path $root "tools\extension\stage-release.ps1")
+& node (Join-Path $root "tools\extension\check-pack.mjs") $bin
+if ($LASTEXITCODE) { throw "extension package validation failed" }
 
 # The installer's languages (tools/installer/languages.py writes them; committed, so no key needed).
 if (-not (Test-Path (Join-Path $PSScriptRoot "languages.iss"))) { throw "run python tools/installer/languages.py first" }
@@ -70,7 +71,7 @@ function New-Zip([string]$name, [bool]$portable) {
   }
   Copy-Item (Join-Path $root "LICENSE") (Join-Path $stage "LICENSE.txt")
   Copy-Item (Join-Path $root "ATTRIBUTION.md") (Join-Path $stage "ATTRIBUTION.txt")
-  Copy-Item -LiteralPath (Join-Path $root "target\extension\bundle") -Destination (Join-Path $stage "extension") -Recurse
+  Copy-Item -LiteralPath (Join-Path $bin "extension") -Destination (Join-Path $stage "extension") -Recurse
   if ($portable) {
     New-Item -ItemType Directory -Force (Join-Path $stage "data") | Out-Null
     Set-Content -Encoding utf8 (Join-Path $stage "data\README.txt") @"

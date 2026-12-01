@@ -55,8 +55,7 @@ async function show() {
   fix.href = `${HELP}#${s.why || "not-installed"}`;
   const locate = $("locate");
   const os = (await platform)?.os;
-  locate.hidden = (os !== "win" && os !== "linux") || Boolean(s.connected) ||
-    ![undefined, null, "not-installed", "not-running", "host-failed"].includes(s.why);
+  locate.hidden = Boolean(s.connected || s.remote) || (os !== "win" && os !== "linux");
   $("take").checked = !s.paused && s.connected;
   showDeclined(s.connected && s.declined);
   $("take").disabled = !s.connected;

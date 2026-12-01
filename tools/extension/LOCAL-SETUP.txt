@@ -21,7 +21,7 @@ Keep that extracted folder in place after setup.
 Setup checks the installed and extracted layouts and common system and user
 binary folders. Use --app-dir /path/to/bin for a custom location.
 
-macOS
+macOS (experimental Apple Silicon build)
 Copy Swoopdl.app to Applications, then double-click "Set up browser
 extension.command" in the disk image. The same launcher is also bundled at:
   Swoopdl.app/Contents/Resources/extension/
@@ -38,18 +38,20 @@ A CRX, when supplied, uses the offline Chromium identity and is for compatible
 packed-extension install routes. Use Load unpacked on standard Windows and macOS Chrome.
 
 Firefox
-The build produces an unsigned development XPI. Open about:debugging,
-choose "This Firefox", then "Load Temporary Add-on", and select sdl-firefox.xpi.
-This temporary installation lasts only until Firefox restarts.
-Permanent installation in standard Firefox requires a Mozilla-signed XPI.
-A signed XPI can be distributed inside this installer without a store listing.
+For a permanent installation, open about:addons in Firefox, choose "Install
+Add-on From File" from its gear menu, and select the Mozilla-signed XPI from
+this folder or the release. Approve the prompt.
+For an unsigned development package, open about:debugging, choose "This
+Firefox" and "Load Temporary Add-on", then select sdl-firefox.xpi from this
+folder. This installation lasts until Firefox restarts.
 
 The setup helpers register the native messaging host from your Swoopdl installation.
 They do not change browser profiles or enterprise policies.
 For manual host registration, run the installed swoopdl-nmhost with --register.
 Portable Windows archives do not register anything automatically.
-If the popup cannot reach Swoopdl, choose Locate Swoopdl on Windows or Linux.
-The installed app opens a folder picker and registers the selected installation.
+Choose Locate Swoopdl on Windows or Linux to repair or change the installation folder.
+On Windows, the setup launcher stays available if the app moves.
+The folder picker registers the native messaging host from the selected installation.
 If the launcher is unavailable, use -ChooseAppDir or --choose-app-dir in setup.
 On Windows, .\install-local.ps1 -InstallRepairLauncher registers the picker
 for an existing or unpacked installation without reinstalling the app.

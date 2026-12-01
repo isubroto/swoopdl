@@ -80,6 +80,7 @@ struct Form {
     force: bool,
     wake: bool,
     files_at_once: String,
+    speed_limit_kib: String,
 }
 
 impl Form {
@@ -112,6 +113,7 @@ impl Form {
             force: s.force_close,
             wake: s.wake,
             files_at_once: q.files_at_once.to_string(),
+            speed_limit_kib: q.speed_limit_kib.unwrap_or(0).to_string(),
         }
     }
 
@@ -135,6 +137,9 @@ impl Form {
         s.force_close = self.turn_off_on && self.force;
         s.wake = self.wake;
         q.files_at_once = self.files_at_once.parse().unwrap_or(4).clamp(1, 99);
+        if let Ok(rate) = self.speed_limit_kib.parse() {
+            q.speed_limit_kib = (rate != 0).then_some(rate);
+        }
     }
 }
 
@@ -1024,16 +1029,55 @@ impl Scheduler {
             true,
             "files-at-once",
         );
+        let boxes = winui::sentence(
+            ui,
+            &p,
+            // i18n: {speed} is the editable speed in kibibytes per second
+            crate::i18n::t("Combined speed limit {speed} KiB/s (0 = unlimited)"),
+            &[winui::SentenceLine {
+                lead: winui::Lead::Left(o.x + 242.0),
+                lead_baseline: o.y + 95.0,
+                boxes: o + vec2(363.0, 81.0),
+                gap: 5.0,
+                baseline: o.y + 95.0,
+            }],
+            &[("speed", vec2(76.0, 22.0))],
+            |p, x, baseline, s| {
+                text(p, x, baseline, s, LIGHT_TEXT());
+            },
+        );
+        winui::number_field(
+            ui,
+            boxes[0],
+            &mut f.speed_limit_kib,
+            0,
+            u64::from(u32::MAX),
+            true,
+            LIGHT_BG(),
+        )
+        .on_hover_text(crate::i18n::t(
+            "The queue cap applies to HTTP, HTTPS and FTP file downloads. Torrents, yt-dlp videos, gallery-dl downloads and debrid torrent jobs use separate backends.",
+        ));
+        winui::fit(
+            ui,
+            &p,
+            o.x + 242.0,
+            o.y + 118.0,
+            crate::i18n::t("Applies to HTTP, HTTPS and FTP file downloads."),
+            LIGHT_TEXT(),
+            o.x + 623.0,
+            "queue-limit-backends",
+        );
 
         // The queue's files: File Name, Size, Status, Time left.
-        let list = r(o, 229.0, 82.0, 396.0, 294.0 + DY);
+        let list = r(o, 229.0, 128.0, 396.0, 248.0 + DY);
         crate::options::list_frame(&p, list);
         fill(
             &p,
             o.x + 230.0,
-            o.y + 83.0,
+            o.y + 129.0,
             o.x + 624.0,
-            o.y + 106.0,
+            o.y + 152.0,
             winui::LIST_HEADER(),
         );
         let cols = [
@@ -1047,18 +1091,18 @@ impl Scheduler {
         let grid = winui::GRID();
         for (title, x0, x1) in cols {
             let title = crate::i18n::t(title);
-            text(&p, o.x + x0 + 6.0, o.y + 99.0, title, LIGHT_TEXT());
+            text(&p, o.x + x0 + 6.0, o.y + 145.0, title, LIGHT_TEXT());
             fill(
                 &p,
                 o.x + x1,
-                o.y + 83.0,
+                o.y + 129.0,
                 o.x + x1,
-                o.y + 106.0,
+                o.y + 152.0,
                 winui::HEADER_LINE(),
             );
         }
         // The rows: the shared row list under the header (its frame on the list's).
-        let body = Rect::from_min_max(o + vec2(230.0, 108.0), o + vec2(624.0, 375.0 + DY));
+        let body = Rect::from_min_max(o + vec2(230.0, 154.0), o + vec2(624.0, 375.0 + DY));
         let ids = self.queues[self.selected].items.clone();
         // Looked up once a frame (a long queue in a long list was slow to draw).
         let by_id: std::collections::HashMap<u64, &Item> =
@@ -2234,6 +2278,7 @@ mod tests {
         q.schedule.turn_off = Some(TurnOff::Hibernate);
         q.schedule.retries = Some(3);
         q.files_at_once = 2;
+        q.speed_limit_kib = Some(300);
         let mut back = Queue::new("Q", false);
         Form::of(&q).apply_to(&mut back);
         assert_eq!(back, q);

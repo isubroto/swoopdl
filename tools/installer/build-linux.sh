@@ -21,10 +21,6 @@ version="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' "$root/Cargo.toml" | head 
 name="Swoopdl-$version-linux-x86_64"
 programs=(swoopdl swoopdl-nmhost swoopdl-cli swoopdl-mcp)
 
-# The extension is compiled from the same checkout and shipped without an install-time download.
-pwsh -NoLogo -NoProfile -File "$root/tools/extension/pack.ps1"
-node "$root/tools/extension/check-pack.mjs"
-
 if [ "${1:-}" != "--no-build" ]; then
   # The build machine's paths out of the programs (#25): panic locations and debug info say
   # "cargo/..." for cargo's folder and "sdl/..." for this checkout. Encoded flags (unit separators),
@@ -32,6 +28,11 @@ if [ "${1:-}" != "--no-build" ]; then
   CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"$'\x1f'"--remap-path-prefix=$root=sdl" \
     cargo build --release -p sdl-app -p sdl-nmhost -p sdl-cli -p sdl-mcp
 fi
+
+# The extension is compiled from the same checkout and shipped without an install-time download.
+pwsh -NoLogo -NoProfile -File "$root/tools/extension/pack.ps1"
+pwsh -NoLogo -NoProfile -File "$root/tools/extension/stage-release.ps1"
+node "$root/tools/extension/check-pack.mjs" "$bin"
 
 mkdir -p "$dist"
 stage="$dist/stage-linux"
@@ -57,7 +58,7 @@ glibc=$(for p in "${programs[@]}"; do objdump -T "$tree/usr/bin/$p"; done \
 [ -n "$glibc" ] || { echo "no glibc version found in the programs" >&2; exit 1; }
 echo "the programs need glibc $glibc or newer"
 cp "$root/LICENSE" "$root/ATTRIBUTION.md" "$tree/usr/share/doc/swoopdl/"
-cp -R "$root/target/extension/bundle" "$tree/usr/share/swoopdl/extension"
+cp -R "$bin/extension" "$tree/usr/share/swoopdl/extension"
 chmod +x "$tree/usr/share/swoopdl/extension/install-local.sh"
 cat > "$tree/usr/share/applications/swoopdl-browser.desktop" <<EOF
 [Desktop Entry]

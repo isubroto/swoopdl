@@ -54,6 +54,11 @@ Already have yt-dlp or ffmpeg for another program? Use those instead of a second
 
 The video then downloads like any other file, with its own row in the list and its progress window. yt-dlp brings it in over one stream of its own, so the window's connections table stays empty.
 
+## Chapters
+
+For a single video, **Embed chapters** saves chapter markers when the site provides them.
+**Mark sponsors with SponsorBlock** optionally looks up sponsor timestamps and adds them as chapter markers. It preserves the full video and its timing. Both options need FFmpeg and a video format that supports chapters.
+
 ## Subtitles
 
 When the video has subtitles, the **Subtitles** list offers them: the uploader's own languages first (and **All the uploader's** when there are several), then the site's automatic captions, marked *automatic*. Of those, only the ones in the language spoken and their translations into English and your interface language are listed; sites like YouTube offer a machine translation into every language they know.

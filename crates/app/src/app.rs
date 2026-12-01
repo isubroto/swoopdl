@@ -680,6 +680,7 @@ pub struct App {
     last_layout: Option<list::Layout>,
     /// Main download queue (0), synchronization queue (1).
     queues: Vec<Queue>,
+    queue_limiters: queue::QueueLimiters,
     /// Failure time and count per download, for queue retries.
     failures: HashMap<u64, (Instant, u32)>,
     /// Stopped by hand while they could have run: a running queue leaves them alone until
@@ -1045,6 +1046,8 @@ impl App {
         for q in &mut queues {
             q.running = q.schedule.start_on_startup;
         }
+        let mut queue_limiters = queue::QueueLimiters::default();
+        queue_limiters.refresh(&queues);
         let (next_id, mut items) = (loaded.next_id, loaded.items);
         settings.publish_categories();
         // D-021: torrents are a category of their own (lists from before had them by file
@@ -1248,6 +1251,7 @@ impl App {
             popup_serial: 0,
             last_layout: None,
             queues,
+            queue_limiters,
             failures: HashMap::new(),
             stopped_by_hand: Default::default(),
             clock: seconds_now(),
@@ -1846,6 +1850,7 @@ impl App {
             self.queue_pick = Some((ids, dialogs::QueuePick::new(names)));
         } else {
             self.queues[0].items.extend(ids);
+            self.sync_active_queue_limits();
         }
         self.dirty = true;
     }
@@ -2865,6 +2870,7 @@ impl App {
         let kept = self.kept_answers.remove(&id);
         // The file's own remembered limit, else the Speed Limiter's.
         opts.speed_limit = own_limit.or(self.settings.speed_limit());
+        opts.queue_limit = self.queue_limiters.for_download(&self.queues, id);
         opts.checksum = checksum;
         let hub_job = self
             .items
@@ -2970,6 +2976,18 @@ impl App {
         for i in &self.items {
             if let Some(l) = &i.live {
                 l.dl.set_speed_limit(i.own_limit.or(limit));
+            }
+        }
+    }
+
+    fn sync_active_queue_limits(&self) {
+        for i in &self.items {
+            if let Some(Live {
+                dl: model::Job::File(dl),
+                ..
+            }) = &i.live
+            {
+                dl.set_queue_limiter(self.queue_limiters.for_download(&self.queues, i.id));
             }
         }
     }
@@ -3718,6 +3736,7 @@ impl App {
             item.video = Some(model::VideoSpec {
                 selector: add.selector,
                 subs: add.subs,
+                chapters: add.chapters,
             });
         }
         // The Subtitles choice is offered again for the next video (#68).
@@ -3768,6 +3787,7 @@ impl App {
                 item.video = Some(model::VideoSpec {
                     selector: add.selector.clone(),
                     subs: Default::default(),
+                    chapters: Default::default(),
                 });
             }
             ids.push(id);
@@ -3817,7 +3837,7 @@ impl App {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "video".into());
         let _ = std::fs::create_dir_all(&folder);
-        let started = sdl_tools::video::VideoJob::start(
+        let started = sdl_tools::video::VideoJob::start_with_chapters(
             &tool.exe,
             item.url.as_str(),
             &spec.selector,
@@ -3828,6 +3848,7 @@ impl App {
             item.size,
             &crate::videodlg::from_browser(&item.context),
             &spec.subs,
+            spec.chapters,
         );
         match started {
             Ok(job) => {
@@ -5116,6 +5137,8 @@ impl App {
                 for q in &mut self.queues {
                     q.running = running.contains(&q.name);
                 }
+                self.queue_limiters.refresh(&self.queues);
+                self.sync_active_queue_limits();
                 self.settings.limits_on = limits.on;
                 self.settings.limits_mb = limits.mb;
                 self.settings.limits_hours = limits.hours;
@@ -5403,6 +5426,7 @@ impl App {
                         self.queues[q].items.push(id);
                     }
                 }
+                self.sync_active_queue_limits();
                 self.dirty = true;
             }
             Cmd::RemoveFromQueue => {
@@ -5411,6 +5435,7 @@ impl App {
                         q.items.retain(|x| *x != id);
                     }
                 }
+                self.sync_active_queue_limits();
                 self.dirty = true;
             }
             Cmd::ToggleCategories => self.show_categories = !self.show_categories,
@@ -8209,6 +8234,7 @@ impl App {
                             self.queues[0].items.push(id);
                         }
                     }
+                    self.sync_active_queue_limits();
                     self.dirty = true;
                     if *start && !ids.is_empty() {
                         self.start_queue(0);
@@ -8427,6 +8453,8 @@ impl App {
             self.stop_queue(q);
         }
         self.queues.remove(q);
+        self.queue_limiters.refresh(&self.queues);
+        self.sync_active_queue_limits();
         // The tree's selection follows the queues after it, and leaves the deleted one.
         self.view = match self.view {
             View::Queue(v) if v == q => View::All,
@@ -8626,6 +8654,7 @@ impl App {
                                 self.queues[q].items.push(id);
                             }
                         }
+                        self.sync_active_queue_limits();
                         if start {
                             self.start_queue(q);
                         }
@@ -9724,6 +9753,7 @@ mod same_name_tests {
         video.video = Some(crate::model::VideoSpec {
             selector: "b".into(),
             subs: Default::default(),
+            chapters: Default::default(),
         });
         let items = [row(1, &d.join("Master.webm"), Status::Stopped, 9), video];
         assert_eq!(

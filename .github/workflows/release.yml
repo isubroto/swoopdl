@@ -2,7 +2,7 @@
 # the browser extensions (tools/extension/pack.ps1: Chromium zip, Firefox .xpi),
 # Linux (build-linux.sh: AppImage, tar.gz, .deb, .rpm) and, experimental and not yet tested by
 # us, macOS (build-macos.sh: a single Apple Silicon .dmg named "-experimental").
-# - A pushed tag vX.Y.Z (matching Cargo.toml's version) publishes a GitHub release with them and
+# - A manual run uses Cargo.toml's version and publishes a GitHub release with them and
 #   SHA256SUMS.txt, its notes from CHANGELOG.md (Help -> Check for updates sees it at once). The
 #   release waits for Windows and the extensions: a failed Linux or macOS build leaves those out.
 # - Extension files are packed from this checkout and bundled in each platform package.
@@ -14,6 +14,10 @@ name: Release
 on:
   workflow_dispatch:
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -21,7 +25,25 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.release.outputs.build }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check whether the version already has a release
+        id: release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/installer/release-preflight.ps1
+
   geo:
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
     # Where a download's server is (#140): this month's IP-to-country table (DB-IP's IP to Country
     # Lite, CC BY 4.0) for every build. A failed download keeps the committed one, with a warning.
     runs-on: ubuntu-latest
@@ -64,15 +86,8 @@ jobs:
           key: release-${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: release-${{ runner.os }}-cargo-
 
-      - name: Tag matches Cargo.toml
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: |
-          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
-          if ("v$v" -ne "${{ github.ref_name }}") { throw "tag ${{ github.ref_name }} but Cargo.toml says $v" }
-
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --workspace --locked -- --test-threads=1
 
       - name: Inno Setup
         shell: pwsh
@@ -87,13 +102,7 @@ jobs:
         env:
           PFX: ${{ secrets.CODESIGN_PFX_BASE64 }}
           PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
-        run: |
-          if (-not $env:PFX) { "No certificate: building unsigned."; exit 0 }
-          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX))
-          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
-            Sort-Object FullName -Descending | Select-Object -First 1
-          "command=`"$($signtool.FullName)`" sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /f `"$pfx`" /p `"$env:PASSWORD`" `$f" >> $env:GITHUB_OUTPUT
+        run: ./tools/installer/release-certificate.ps1
 
       - name: Installer and portable zip
         shell: pwsh
@@ -120,6 +129,8 @@ jobs:
           path: target/dist/*
 
   extension:
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
     # One offline bundle contains Chromium files, Firefox's XPI, and local setup helpers.
     runs-on: ubuntu-latest
     steps:
@@ -243,9 +254,9 @@ jobs:
       issues: read # the release notes' Thanks to (tools/contributors.py)
       pull-requests: read
     if: >-
-      always() && vars.SDL_RELEASE_READY == 'true' && startsWith(github.ref, 'refs/tags/') && needs.windows.result == 'success' &&
+      always() && needs.preflight.outputs.build == 'true' && vars.SDL_RELEASE_READY == 'true' && needs.windows.result == 'success' &&
       needs.extension.result == 'success'
-    needs: [windows, extension, linux, macos]
+    needs: [preflight, windows, extension, linux, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -261,6 +272,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SDL_RELEASE_KEY: ${{ secrets.SDL_RELEASE_KEY }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
         shell: pwsh
         run: |
           # One SHA256SUMS.txt for every file (each build wrote its own).
@@ -297,10 +309,10 @@ jobs:
           # Notes: the version's section of CHANGELOG.md ("## [X.Y.Z]" up to the next "## "),
           # else GitHub's list of changes since the last tag; first, the invitation to try the
           # Apple Silicon build if present.
-          $v = "${{ github.ref_name }}".TrimStart("v")
+          $v = $env:RELEASE_TAG.TrimStart('v')
           $log = Get-Content CHANGELOG.md -Raw -ErrorAction SilentlyContinue
           $m = [regex]::Match("$log", "(?ms)^## \[$([regex]::Escape($v))\][^\n]*\n(.*?)(?=^## |\z)")
-          $title = "Swoopdl ${{ github.ref_name }}"
+          $title = "Swoopdl $env:RELEASE_TAG"
           $invite = ""
           if ($files.Name -like "*-macos-arm64-experimental.dmg") {
             $invite = "**On an Apple Silicon Mac?** The ``-experimental.dmg`` is available for testing. " +
@@ -313,7 +325,7 @@ jobs:
           # counted). Nobody, or GitHub not answering, leaves it out; it never stops the release.
           $thanks = ""
           try {
-            $thanks = (python3 tools/contributors.py thanks "${{ github.ref_name }}" | Out-String).Trim()
+            $thanks = (python3 tools/contributors.py thanks $env:RELEASE_TAG | Out-String).Trim()
           } catch {
             Write-Warning "The contributors couldn't be listed: $_"
           }
@@ -322,13 +334,14 @@ jobs:
           if ($m.Success -and $m.Groups[1].Value.Trim()) {
             # Links into the repository (docs/x.md) would resolve against the release's page:
             # point them at the tagged files.
-            $notes = $m.Groups[1].Value.Trim() -replace '\]\((?![a-z]+:|#)([^)\s]+)\)', '](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/$1)'
+            $notes = $m.Groups[1].Value.Trim() -replace '\]\((?![a-z]+:|#)([^)\s]+)\)', "]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/$env:RELEASE_TAG/`$1)"
             Set-Content -Encoding utf8 notes.md ($invite + $notes + $thanks)
-            gh release create "${{ github.ref_name }}" --latest --title $title --notes-file notes.md $all
+            gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --latest --title $title --notes-file notes.md $all
           } else {
             Set-Content -Encoding utf8 notes.md ($invite + $thanks.Trim())
-            gh release create "${{ github.ref_name }}" --latest --title $title --notes-file notes.md --generate-notes $all
+            gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --latest --title $title --notes-file notes.md --generate-notes $all
           }
+          if ($LASTEXITCODE) { throw "Could not publish $env:RELEASE_TAG." }
           # The website links to the latest published release: rebuild it now that the files are
           # there (a release made with this token starts no workflow by itself).
           gh workflow run pages.yml --ref main

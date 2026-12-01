@@ -1772,52 +1772,56 @@ async fn a_one_time_link_is_read_from_the_kept_answer() {
 /// as slow (reconnections, on top of the stalls).
 #[tokio::test]
 async fn a_slow_flush_does_not_stop_the_transfer() {
-    let s = server("rate=20M").await; // 8 connections, about 160 MB/s together
+    let s = server("rate=2M").await;
     let dir = tempfile::tempdir().unwrap();
-    // The same download with a disk that never stalls, on this machine at this moment: the
-    // yardstick the slow flush is measured against (#518: a fixed limit failed on busy runners).
-    let started = std::time::Instant::now();
-    Download::start(
-        Request {
-            url: s.url("/gen/160M/a.bin?seed=518").parse().unwrap(),
-            headers: Default::default(),
-            dest: Destination::Dir(dir.path().to_owned()),
-        },
-        Options {
-            save_interval: std::time::Duration::from_millis(100),
-            ..fast_opts()
-        },
-    )
-    .wait()
-    .await
-    .expect("the yardstick download succeeds");
-    let yardstick = started.elapsed();
-    tokio::time::timeout(SETTLE, s.settled())
-        .await
-        .expect("every request ends");
-    let before = s.log().len();
+    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let opts = Options {
         save_interval: std::time::Duration::from_millis(100),
         slow_flush: Some(sdl_engine::download::SlowFlush {
             takes: std::time::Duration::from_millis(1500),
-            gate: Default::default(),
+            gate: gate.clone(),
         }),
         ..fast_opts()
     };
-    let started = std::time::Instant::now();
-    let out = Download::start(
+    let download = Download::start(
         Request {
-            url: s.url("/gen/160M/a.bin?seed=361").parse().unwrap(),
+            url: s.url("/gen/64M/a.bin?seed=361").parse().unwrap(),
             headers: Default::default(),
             dest: Destination::Dir(dir.path().to_owned()),
         },
         opts,
-    )
-    .wait()
+    );
+    let tick = std::time::Duration::from_millis(10);
+    let deadline = std::time::Duration::from_secs(90);
+    let progress_during_flush = tokio::time::timeout(deadline, async {
+        while gate.try_read().is_ok() {
+            assert!(!matches!(
+                download.snapshot().state,
+                sdl_engine::download::State::Done | sdl_engine::download::State::Failed
+            ));
+            tokio::time::sleep(tick).await;
+        }
+        let before = download.snapshot().downloaded;
+        while gate.try_read().is_err() {
+            let downloaded = download.snapshot().downloaded;
+            if gate.try_read().is_err() && downloaded >= before + (1 << 20) {
+                return true;
+            }
+            tokio::time::sleep(tick).await;
+        }
+        false
+    })
     .await
-    .expect("download succeeds");
-    let took = started.elapsed();
-    assert_eq!(out.size, 160 << 20);
+    .expect("download starts an in-flight flush");
+    assert!(
+        progress_during_flush,
+        "workers must receive data while the disk blocks writes"
+    );
+    let out = tokio::time::timeout(deadline, download.wait())
+        .await
+        .expect("download ends")
+        .expect("download succeeds");
+    assert_eq!(out.size, 64 << 20);
     let data = std::fs::read(&out.path).unwrap();
     let mut want = vec![0; data.len()];
     content::fill(361, 0, &mut want);
@@ -1825,14 +1829,7 @@ async fn a_slow_flush_does_not_stop_the_transfer() {
     tokio::time::timeout(SETTLE, s.settled())
         .await
         .expect("every request ends");
-    let log = s.log().split_off(before);
-    // At most one 1.5 s flush more than the yardstick, with room for a busy machine. Before the
-    // fix every tick's flush stalled all writes for 1.5 s: 7.6 s measured against about 1 s, and
-    // more ticks the slower the machine, so the gap only grows.
-    assert!(
-        took < yardstick + std::time::Duration::from_millis(4500),
-        "took {took:?}, the same download without the slow flush {yardstick:?}"
-    );
+    let log = s.log();
     // No connection reconnected because of the disk's stall: the probe, seven more, and the
     // planner's closing splits only.
     assert!(log.len() < 48, "{} requests: {log:?}", log.len());

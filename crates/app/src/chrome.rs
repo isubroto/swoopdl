@@ -2394,19 +2394,10 @@ pub fn categories(
             tp.rect_filled(
                 winui::rect(Rect::from_min_size(
                     pos2(
-                        area.left() + if branded { 5.0 } else { 3.0 },
+                        area.left() + if borderless_selection { 2.0 } else { 3.0 },
                         top + (row_h - marker_height) / 2.0,
                     ),
-                    vec2(
-                        if focused {
-                            5.0
-                        } else if branded {
-                            4.0
-                        } else {
-                            3.0
-                        },
-                        marker_height,
-                    ),
+                    vec2(if focused { 4.0 } else { 3.0 }, marker_height),
                 )),
                 2.0,
                 crate::theme::colors().accent,

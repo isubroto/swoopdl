@@ -935,22 +935,15 @@ pub fn show(
                 );
             }
             let sel = picked && st.focused;
-            // The focused row's dotted outline only once the keyboard is in use, as every
-            // control's focus (winui::keyboard_in_use).
+            // Show the focused row only while the keyboard is in use, like other controls.
             let has_focus = focus == Some(idx) && st.focused && keys_in_use;
             if sel || has_focus {
-                // The row above its grid line; the focused row has a dotted outline (every other
-                // pixel), in the fill's inverse on a selected row. Both modes alike.
+                // Draw the selection and focus above the row's grid line.
                 let (right, bottom) = (last_right - 1.0, top + row_h() - 2.0);
                 if sel {
                     fill(&bp, cl, top, right, bottom, SELECTED());
                 }
                 if has_focus {
-                    let dot = if sel {
-                        crate::theme::colors().selection_focus
-                    } else {
-                        TEXT()
-                    };
                     if sel && borderless_selection {
                         fill(
                             &bp,
@@ -961,12 +954,16 @@ pub fn show(
                             winui::SELECTION_TEXT(),
                         );
                     } else {
+                        let dot = if sel {
+                            crate::theme::colors().selection_focus
+                        } else {
+                            TEXT()
+                        };
                         dotted(&bp, cl, top, right, bottom, dot);
                     }
                 }
             } else if picked {
-                // Unfocused (Find, Properties, a menu has the keys): still shown, in the inactive
-                // selection grey, as Explorer shows it, so what a command acts on stays visible.
+                // Keep the inactive selection visible when Find, Properties, or a menu has focus.
                 let bottom = top + row_h() - 2.0;
                 fill(
                     &bp,

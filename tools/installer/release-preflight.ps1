@@ -16,8 +16,9 @@ switch ([int]$release.StatusCode) {
   }
   404 {
     $existing = git rev-parse --verify --quiet "refs/tags/$tag^{commit}"
-    if ($LASTEXITCODE -notin 0, 1) { throw "Could not inspect the Git tag $tag." }
-    if ($LASTEXITCODE -eq 0 -and $existing -ne $env:GITHUB_SHA) {
+    $tagStatus = $LASTEXITCODE
+    if ($tagStatus -notin 0, 1) { throw "Could not inspect the Git tag $tag (exit $tagStatus)." }
+    if ($tagStatus -eq 0 -and $existing -ne $env:GITHUB_SHA) {
       throw "Tag $tag already points to $existing. Run the workflow on that tag or bump Cargo.toml."
     }
     "tag=$tag" >> $env:GITHUB_OUTPUT
@@ -25,3 +26,6 @@ switch ([int]$release.StatusCode) {
   }
   default { throw "Could not check release $tag (HTTP $($release.StatusCode))." }
 }
+
+# The Actions pwsh wrapper propagates LASTEXITCODE. A missing Git tag is expected for a new release.
+exit 0

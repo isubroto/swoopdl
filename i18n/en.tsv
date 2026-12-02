@@ -1057,7 +1057,7 @@
 	Download complete	Download complete
 #. text in the Options window
 	Download failed	Download failed
-#. window title in a dialog box; text in a dialog box
+#. window title in a dialog box
 	Download File Info	Download File Info
 #. text in the Add torrent window
 #. Add torrent, a checkbox: download the files from their start, to watch a video while it downloads
@@ -1078,8 +1078,6 @@
 #. window title in the Options window
 #. window title: the download button the extension shows over videos
 	Download panels	Download panels
-#. text in a download's progress window
-	Download progress	Download progress
 #. text in site_grabber/view.rs
 	Download repository ZIP	Download repository ZIP
 #. text in rssdlg.rs

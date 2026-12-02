@@ -1446,7 +1446,7 @@ impl FileInfo {
         let cx = (wide / 2.0).floor();
         let fluent = fluent_active();
         let base = if fluent {
-            [650.0 + wide, 410.0 + dy]
+            [560.0, 282.0 + dy]
         } else {
             [570.0 + wide, 234.0 + dy]
         };
@@ -1454,29 +1454,22 @@ impl FileInfo {
             ctx,
             "file-info",
             "Download File Info",
-            fluent_shell_size(base),
+            base,
             true,
             winui::BG(),
             |ui, o| {
-                let o = fluent_shell_origin(
-                    ui,
-                    o,
-                    base,
-                    "Download File Info",
-                    "Choose where and how to save this file",
-                );
                 let p = ui.painter().clone();
                 // Preserve the old hitboxes on Classic; Fluent uses a larger two-column
                 // form whose labels, inputs and buttons follow the same layout offsets.
                 winui::text_right(
                     &p,
-                    o.x + (if fluent { 118.0 } else { 88.0 }),
-                    o.y + (if fluent { 31.0 } else { 18.0 }),
+                    o.x + (if fluent { 104.0 } else { 88.0 }),
+                    o.y + (if fluent { 35.0 } else { 18.0 }),
                     crate::i18n::t("URL"),
                     winui::TEXT(),
                 );
                 let url_rc = if fluent {
-                    r(o, 132.0, 8.0, 488.0, 38.0)
+                    r(o, 116.0, 16.0, 428.0, 29.0)
                 } else {
                     r(o, 96.0, 5.0, 366.0, 23.0)
                 };
@@ -1492,13 +1485,13 @@ impl FileInfo {
                 // i18n: noun: label before the list of categories
                 winui::text_right(
                     &p,
-                    o.x + (if fluent { 118.0 } else { 88.0 }),
-                    o.y + (if fluent { 81.0 } else { 46.0 }),
+                    o.x + (if fluent { 104.0 } else { 88.0 }),
+                    o.y + (if fluent { 72.0 } else { 46.0 }),
                     crate::i18n::t("Category"),
                     winui::TEXT(),
                 );
                 let cat_rect = if fluent {
-                    r(o, 132.0, 59.0, 274.0, 36.0)
+                    r(o, 116.0, 52.0, 230.0, 29.0)
                 } else {
                     r(o, 96.0, 36.0, 174.0, 21.0)
                 };
@@ -1510,7 +1503,7 @@ impl FileInfo {
                 let category_was_open = self.category_open;
                 // "+": a new category (the app's category window).
                 let category_new = if fluent {
-                    r(o, 417.0, 60.0, 34.0, 34.0)
+                    r(o, 354.0, 52.0, 29.0, 29.0)
                 } else {
                     r(o, 276.0, 35.0, 22.0, 21.0)
                 };
@@ -1520,13 +1513,13 @@ impl FileInfo {
 
                 winui::text_right(
                     &p,
-                    o.x + (if fluent { 118.0 } else { 88.0 }),
-                    o.y + (if fluent { 132.0 } else { 77.0 }),
+                    o.x + (if fluent { 104.0 } else { 88.0 }),
+                    o.y + (if fluent { 108.0 } else { 77.0 }),
                     crate::i18n::t("Save As"),
                     winui::TEXT(),
                 );
                 let save_rc = if fluent {
-                    r(o, 132.0, 108.0, 444.0, 36.0)
+                    r(o, 116.0, 88.0, 392.0, 29.0)
                 } else {
                     r(o, 96.0, 63.0, 335.0, 21.0)
                 };
@@ -1580,7 +1573,7 @@ impl FileInfo {
                 }
                 // "...": choose the folder.
                 let browse_rect = if fluent {
-                    r(o, 588.0, 109.0, 32.0, 34.0)
+                    r(o, 515.0, 88.0, 29.0, 29.0)
                 } else {
                     r(o, 439.0, 64.0, 22.0, 21.0)
                 };
@@ -1609,22 +1602,22 @@ impl FileInfo {
                     &[("category", &self.category.shown())],
                 );
                 let gap_end = o.x
-                    + (if fluent { 157.0 } else { 122.0 })
+                    + (if fluent { 142.0 } else { 122.0 })
                     + winui::text_width(&p, &caption)
                     + 5.0;
                 winui::group_box(
                     &p,
                     if fluent {
-                        r(o, 132.0, 164.0, 488.0, 62.0)
+                        r(o, 116.0, 131.0, 428.0, 47.0)
                     } else {
                         r(o, 96.0, 97.0, 366.0, 45.0)
                     },
-                    Some((o.x + (if fluent { 140.0 } else { 104.0 }), gap_end)),
+                    Some((o.x + (if fluent { 122.0 } else { 104.0 }), gap_end)),
                 );
                 winui::checkbox(
                     ui,
                     o + (if fluent {
-                        vec2(142.0, 157.0)
+                        vec2(124.0, 124.0)
                     } else {
                         vec2(104.0, 90.0)
                     }),
@@ -1642,7 +1635,7 @@ impl FileInfo {
                     .trim_end_matches('\\')
                 );
                 let folder_rc = if fluent {
-                    r(o, 146.0, 188.0, 462.0, 29.0)
+                    r(o, 124.0, 145.0, 410.0, 26.0)
                 } else {
                     r(o, 104.0, 112.0, 348.0, 23.0)
                 };
@@ -1653,15 +1646,15 @@ impl FileInfo {
                 // i18n: noun: label before a free-text box describing the file
                 winui::text_right(
                     &p,
-                    o.x + (if fluent { 118.0 } else { 87.0 }),
-                    o.y + (if fluent { 265.0 } else { 161.0 }),
+                    o.x + (if fluent { 104.0 } else { 87.0 }),
+                    o.y + (if fluent { 204.0 } else { 161.0 }),
                     crate::i18n::t("Description"),
                     winui::TEXT(),
                 );
                 winui::edit(
                     ui,
                     if fluent {
-                        r(o, 132.0, 241.0, 488.0, 36.0)
+                        r(o, 116.0, 184.0, 428.0, 29.0)
                     } else {
                         r(o, 96.0, 148.0, 366.0, 23.0)
                     },
@@ -1682,14 +1675,14 @@ impl FileInfo {
                     winui::checkbox_until(
                         ui,
                         o + (if fluent {
-                            vec2(132.0, 292.0)
+                            vec2(116.0, 220.0)
                         } else {
                             vec2(96.0, 186.0)
                         }),
                         &mut on,
                         &caption,
                         true,
-                        Some(o.x + (if fluent { 620.0 } else { 462.0 })),
+                        Some(o.x + (if fluent { 544.0 } else { 462.0 })),
                     );
                     if on == self.direct {
                         self.direct = !on;
@@ -1702,17 +1695,17 @@ impl FileInfo {
                 // i18n: label before where a download's server is (its country and round trip)
                 winui::text_right(
                     &p,
-                    o.x + (if fluent { 118.0 } else { 88.0 }),
-                    o.y + (if fluent { 316.0 + dy } else { 193.0 + dy }),
+                    o.x + (if fluent { 104.0 } else { 88.0 }),
+                    o.y + (if fluent { 231.0 + dy } else { 193.0 + dy }),
                     crate::i18n::t("Server"),
                     winui::TEXT(),
                 );
                 match &self.info {
                     None => crate::whereis::line(
                         ui,
-                        o.x + (if fluent { 132.0 } else { 96.0 }),
-                        o.y + (if fluent { 316.0 + dy } else { 193.0 + dy }),
-                        o.x + (if fluent { 620.0 } else { 462.0 }),
+                        o.x + (if fluent { 116.0 } else { 96.0 }),
+                        o.y + (if fluent { 231.0 + dy } else { 193.0 + dy }),
+                        o.x + (if fluent { 544.0 } else { 462.0 }),
                         None,
                         "file-info",
                     ),
@@ -1721,9 +1714,9 @@ impl FileInfo {
                             let seen = crate::whereis::Seen::from(server);
                             crate::whereis::line(
                                 ui,
-                                o.x + (if fluent { 132.0 } else { 96.0 }),
-                                o.y + (if fluent { 316.0 + dy } else { 193.0 + dy }),
-                                o.x + (if fluent { 620.0 } else { 462.0 }),
+                                o.x + (if fluent { 116.0 } else { 96.0 }),
+                                o.y + (if fluent { 231.0 + dy } else { 193.0 + dy }),
+                                o.x + (if fluent { 544.0 } else { 462.0 }),
                                 Some(&seen),
                                 "file-info",
                             );
@@ -1783,10 +1776,23 @@ impl FileInfo {
                 )[..] else {
                     unreachable!("three buttons")
                 };
+                let modern_buttons = fluent.then(|| {
+                    winui::buttons_to_right(
+                        &p,
+                        544.0,
+                        7.0,
+                        &[
+                            ("Cancel", 78.0),
+                            ("Download Later", 116.0),
+                            ("Start Download", 119.0),
+                        ],
+                        171.0,
+                    )
+                });
                 let later = winui::button(
                     ui,
-                    if fluent {
-                        r(o, 380.0, 359.0 + dy, 114.0, 38.0)
+                    if let Some(buttons) = &modern_buttons {
+                        r(o, buttons[1].0, 244.0 + dy, buttons[1].1, 29.0)
                     } else {
                         r(o, later_at.0, 206.0 + dy, later_at.1, 21.0)
                     },
@@ -1798,8 +1804,8 @@ impl FileInfo {
                 let later = winui::why_disabled(later, blocked.is_some(), blocked.unwrap_or(""));
                 let start = winui::button(
                     ui,
-                    if fluent {
-                        r(o, 504.0, 359.0 + dy, 120.0, 38.0)
+                    if let Some(buttons) = &modern_buttons {
+                        r(o, buttons[2].0, 244.0 + dy, buttons[2].1, 29.0)
                     } else {
                         r(o, start_at.0, 206.0 + dy, start_at.1, 21.0)
                     },
@@ -1815,8 +1821,8 @@ impl FileInfo {
                 let start = winui::why_disabled(start, blocked.is_some(), blocked.unwrap_or(""));
                 let cancel = winui::button(
                     ui,
-                    if fluent {
-                        r(o, 272.0, 359.0 + dy, 98.0, 38.0)
+                    if let Some(buttons) = &modern_buttons {
+                        r(o, buttons[0].0, 244.0 + dy, buttons[0].1, 29.0)
                     } else {
                         r(o, cancel_at.0, 206.0 + dy, cancel_at.1, 21.0)
                     },
@@ -1857,11 +1863,11 @@ impl FileInfo {
                     let size_line = format!("{}: {}", crate::i18n::t("File size"), size);
                     let (rect, cut) = winui::text_fit(
                         &p,
-                        o.x + 464.0,
-                        o.y + 81.0,
+                        o.x + 391.0,
+                        o.y + 72.0,
                         &size_line,
                         winui::TEXT(),
-                        o.x + 620.0,
+                        o.x + 544.0,
                     );
                     if let Some(reason) = reason {
                         winui::copyable(ui, rect, "file-info-error", &reason, true);
@@ -1975,50 +1981,29 @@ impl Complete {
     /// Fluent completion page with a strong success state and clearly grouped file details.
     /// File opening, Open With, folder navigation, drag-out and the saved preference are reused.
     fn fluent_show(&mut self, ctx: &egui::Context, id: &str) -> Outcome<()> {
+        let extra = if self.notices.is_empty() { 0.0 } else { 26.0 };
         notice(
             ctx,
             id,
             "Download complete",
-            [672.0, 392.0],
+            [532.0, 226.0 + extra],
             true,
             winui::BG(),
             !self.seen,
             |ui, o| {
                 let p = ui.painter().clone();
                 let c = crate::theme::colors();
-                p.rect_filled(r(o, 20.0, 18.0, 632.0, 82.0), 12.0, c.egui_widget);
-                if crate::theme::current().id == "fluent" {
-                    p.rect_filled(
-                        r(o, 20.0, 18.0, 4.0, 82.0),
-                        2.0,
-                        fluent_flow_accent("Download complete"),
-                    );
-                }
-                let success = egui::Color32::from_rgb(28, 151, 112);
-                let icon_center = o + vec2(61.0, 59.0);
-                p.circle_filled(icon_center, 24.0, success);
-                p.line_segment(
-                    [
-                        icon_center + vec2(-11.0, 0.0),
-                        icon_center + vec2(-3.0, 8.0),
+                let success = fluent_flow_accent("Download complete");
+                let icon_center = o + vec2(27.0, 26.0);
+                p.circle_filled(icon_center, 10.0, success);
+                p.add(egui::Shape::line(
+                    vec![
+                        icon_center + vec2(-4.0, 0.0),
+                        icon_center + vec2(-1.0, 3.0),
+                        icon_center + vec2(5.0, -4.0),
                     ],
-                    egui::Stroke::new(3.0, egui::Color32::WHITE),
-                );
-                p.line_segment(
-                    [
-                        icon_center + vec2(-3.0, 8.0),
-                        icon_center + vec2(13.0, -10.0),
-                    ],
-                    egui::Stroke::new(3.0, egui::Color32::WHITE),
-                );
-                winui::text_font(
-                    &p,
-                    egui::FontId::proportional(21.0),
-                    o.x + 100.0,
-                    o.y + 57.0,
-                    crate::i18n::t("Download complete"),
-                    winui::TEXT(),
-                );
+                    egui::Stroke::new(1.6, winui::BG()),
+                ));
                 let line = crate::i18n::fmt(
                     crate::i18n::t("Downloaded {size} ({bytes} Bytes)"),
                     &[
@@ -2028,23 +2013,22 @@ impl Complete {
                 );
                 winui::text_font(
                     &p,
-                    egui::FontId::proportional(13.0),
-                    o.x + 100.0,
-                    o.y + 81.0,
+                    egui::FontId::proportional(14.0),
+                    o.x + 46.0,
+                    o.y + 31.0,
                     &line,
                     c.muted,
                 );
-                p.rect_filled(r(o, 20.0, 113.0, 632.0, 159.0), 10.0, c.egui_widget);
                 winui::text(
                     &p,
-                    o.x + 36.0,
-                    o.y + 139.0,
+                    o.x + 16.0,
+                    o.y + 57.0,
                     crate::i18n::t("Address"),
                     winui::TEXT(),
                 );
                 winui::readonly_field(
                     ui,
-                    r(o, 36.0, 145.0, 600.0, 38.0),
+                    r(o, 16.0, 62.0, 500.0, 28.0),
                     &self.url,
                     winui::BG(),
                     true,
@@ -2052,14 +2036,14 @@ impl Complete {
                 );
                 winui::text(
                     &p,
-                    o.x + 36.0,
-                    o.y + 208.0,
+                    o.x + 16.0,
+                    o.y + 110.0,
                     crate::i18n::t("The file saved as"),
                     winui::TEXT(),
                 );
                 winui::readonly_field(
                     ui,
-                    r(o, 36.0, 214.0, 600.0, 38.0),
+                    r(o, 16.0, 115.0, 500.0, 28.0),
                     &display_path(&self.path),
                     winui::BG(),
                     true,
@@ -2069,17 +2053,29 @@ impl Complete {
                     winui::fit(
                         ui,
                         &p,
-                        o.x + 36.0,
-                        o.y + 289.0,
+                        o.x + 16.0,
+                        o.y + 165.0,
                         &self.notices.join(" "),
                         winui::ERROR(),
-                        o.x + 635.0,
+                        o.x + 516.0,
                         ("complete-notice", self.id),
                     );
                 }
+                let buttons = winui::buttons_to_right(
+                    &p,
+                    516.0,
+                    7.0,
+                    &[
+                        ("Open", 74.0),
+                        ("Open with...", 104.0),
+                        ("Open folder", 106.0),
+                        ("Close", 77.0),
+                    ],
+                    119.0,
+                );
                 let open = winui::button(
                     ui,
-                    r(o, 36.0, 302.0, 110.0, 38.0),
+                    r(o, buttons[0].0, 155.0 + extra, buttons[0].1, 29.0),
                     "Open",
                     ButtonKind::Accent,
                     false,
@@ -2087,7 +2083,7 @@ impl Complete {
                 );
                 let with = winui::button(
                     ui,
-                    r(o, 157.0, 302.0, 120.0, 38.0),
+                    r(o, buttons[1].0, 155.0 + extra, buttons[1].1, 29.0),
                     "Open with...",
                     ButtonKind::Normal,
                     false,
@@ -2095,7 +2091,7 @@ impl Complete {
                 );
                 let folder = winui::button(
                     ui,
-                    r(o, 288.0, 302.0, 130.0, 38.0),
+                    r(o, buttons[2].0, 155.0 + extra, buttons[2].1, 29.0),
                     "Open folder",
                     ButtonKind::Normal,
                     false,
@@ -2103,7 +2099,7 @@ impl Complete {
                 );
                 let close = winui::button(
                     ui,
-                    r(o, 528.0, 302.0, 108.0, 38.0),
+                    r(o, buttons[3].0, 155.0 + extra, buttons[3].1, 29.0),
                     "Close",
                     ButtonKind::Normal,
                     false,
@@ -2111,14 +2107,14 @@ impl Complete {
                 );
                 winui::checkbox(
                     ui,
-                    o + vec2(36.0, 362.0),
+                    o + vec2(16.0, 204.0 + extra),
                     &mut self.dont_show,
                     "Don't show this dialog again",
                     true,
                 );
                 #[cfg(windows)]
                 {
-                    let handle = r(o, 605.0, 354.0, 27.0, 23.0);
+                    let handle = r(o, 489.0, 198.0 + extra, 27.0, 22.0);
                     let grip = ui
                         .interact(
                             handle,

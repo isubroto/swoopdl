@@ -56,7 +56,11 @@ if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) not found" }
 
 New-Item -ItemType Directory -Force $dist | Out-Null
 $isccArgs = @("/Qp", "/DAppVersion=$version")
-if ($SignCommand) { $isccArgs += @("/DSign", "/Ssdlsign=$SignCommand") }
+if ($SignCommand) {
+  # Inno expands $q after parsing its arguments. Literal quotes split the /S argument.
+  $innoSignCommand = $SignCommand.Replace('"', '$q')
+  $isccArgs += @("/DSign", "/Ssdlsign=$innoSignCommand")
+}
 & $iscc @isccArgs (Join-Path $PSScriptRoot "sdl.iss")
 if ($LASTEXITCODE) { throw "ISCC failed" }
 

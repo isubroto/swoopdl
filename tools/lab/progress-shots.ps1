@@ -106,7 +106,7 @@ function Scenario([string]$name, [hashtable]$item, [int]$wait, [scriptblock]$pre
     & $cli api on | Out-Null
     & $cli start 1 | Out-Null
     Start-Sleep $wait
-    & $exe /show progress
+    & $exe /show progress:status
     $title = $null
     for ($i = 0; $i -lt 50 -and -not $title; $i++) {
       Start-Sleep -Milliseconds 200

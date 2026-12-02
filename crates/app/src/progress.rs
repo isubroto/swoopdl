@@ -18,7 +18,8 @@ mod telemetry;
 
 use history::SpeedHistory;
 
-const COMPACT_SIZE: [f32; 2] = [416.0, 166.0];
+const COMPACT_SIZE: [f32; 2] = [416.0, 143.0];
+const WIN_HEADER_HEIGHT: f32 = 44.0;
 
 /// The drawn title bar's height (#63): Windows only, where the frame is ours
 /// (win32::progress_frame); Linux and macOS keep the system's decorations, which take no buttons
@@ -231,7 +232,7 @@ impl Progress {
         Progress {
             id,
             details: true,
-            compact: false,
+            compact: true,
             focus_view_toggle: false,
             speed_history: SpeedHistory::default(),
             tab: Tab::Status,
@@ -265,7 +266,8 @@ impl Progress {
         let frac = item.fraction();
         let title = window_title(frac, &item.file_name);
         let fluent = crate::theme::current().id == "fluent";
-        let compact = fluent && self.compact;
+        let modern = crate::dialogs::fluent_active();
+        let compact = modern && self.compact;
         let now = ctx.input(|i| i.time);
         if fluent {
             let running = item.status == Status::Downloading;
@@ -277,8 +279,11 @@ impl Progress {
         }
         // Fluent separates the tab navigation from the status surface. Reserve actual
         // client height for the shifted controls, rather than painting tabs over data.
-        let fluent_drop = if crate::dialogs::fluent_active() {
-            48.0
+        let fluent_drop = if modern { 48.0 } else { 0.0 };
+        let header_height = if fluent {
+            telemetry::HEADER_HEIGHT
+        } else if modern {
+            WIN_HEADER_HEIGHT
         } else {
             0.0
         };
@@ -294,10 +299,8 @@ impl Progress {
         };
         let body = if compact {
             COMPACT_SIZE
-        } else if fluent {
-            [content[0], content[1] + telemetry::HEADER_HEIGHT]
         } else {
-            crate::dialogs::fluent_shell_size(content)
+            [content[0], content[1] + header_height]
         };
         // Windows: the title bar is ours (#63), drawn in the client above IDM's layout, so the
         // hide button sits in it, left of Minimize, as in IDM. Elsewhere the system draws it.
@@ -321,7 +324,7 @@ impl Progress {
             .with_resizable(cfg!(windows))
             .with_icon(crate::app_icon())
             .with_maximize_button(false);
-        let placement = if fluent { shown } else { [548.0, 412.0] };
+        let placement = if modern { shown } else { [548.0, 412.0] };
         if let Some(p) = crate::dialogs::place(ctx, key, placement) {
             builder = builder.with_position(p);
         }
@@ -349,35 +352,24 @@ impl Progress {
                     let mut rest = ui.new_child(egui::UiBuilder::new().max_rect(below));
                     let action = crate::dialogs::scroll(&mut rest, key, body, |ui, o| {
                         let _surface = winui::Surface::enter(o.x, o.x + body[0]);
+                        if compact {
+                            telemetry::paint_header(ui, o, body[0], item, None);
+                            self.view_toggle(ui, o, body[0] - 17.0, 16.0, compact);
+                            return self.compact_body(ui, o, item, frac);
+                        }
                         if fluent {
                             telemetry::paint_header(
                                 ui,
                                 o,
                                 body[0],
                                 item,
-                                (!compact).then_some((&self.speed_history, now)),
+                                Some((&self.speed_history, now)),
                             );
-                            self.view_toggle(ui, o, body[0], compact);
-                            return if compact {
-                                self.compact_body(ui, o, item, frac)
-                            } else {
-                                self.body(
-                                    ui,
-                                    o + vec2(0.0, telemetry::HEADER_HEIGHT),
-                                    item,
-                                    snap,
-                                    frac,
-                                )
-                            };
+                            self.view_toggle(ui, o, body[0] - 35.0, 32.0, compact);
+                        } else if modern {
+                            self.view_toggle(ui, o, body[0] - 17.0, 12.0, compact);
                         }
-                        let o = crate::dialogs::fluent_shell_origin(
-                            ui,
-                            o,
-                            content,
-                            "Download progress",
-                            "Live transfer information and download controls",
-                        );
-                        self.body(ui, o, item, snap, frac)
+                        self.body(ui, o + vec2(0.0, header_height), item, snap, frac)
                     });
                     // The system menu's "Hide to the notification area" (Alt+Space).
                     #[cfg(windows)]
@@ -412,7 +404,7 @@ impl Progress {
         // Elsewhere the window manager is asked for its size at a new interface size (#262).
         crate::dialogs::follow_scale(ctx, vid, key, shown);
         #[cfg(not(windows))]
-        if fluent {
+        if modern {
             let k = key.with("client-size");
             let previous = ctx.data_mut(|d| {
                 let previous = d.get_temp::<[f32; 2]>(k);
@@ -493,16 +485,16 @@ impl Progress {
         action
     }
 
-    fn view_toggle(&mut self, ui: &mut Ui, o: Pos2, width: f32, compact: bool) {
+    fn view_toggle(&mut self, ui: &mut Ui, o: Pos2, right: f32, top: f32, compact: bool) {
         let label = if compact {
             crate::i18n::mark("Full view")
         } else {
             crate::i18n::mark("Compact view")
         };
-        let button_width = if compact { 90.0 } else { 106.0 };
+        let button_width = winui::button_fit_width(ui.painter(), label, 90.0, 116.0);
         let button = winui::button(
             ui,
-            r(o, width - 35.0 - button_width, 32.0, button_width, 28.0),
+            r(o, right - button_width, top, button_width, 28.0),
             label,
             ButtonKind::Normal,
             false,
@@ -523,20 +515,30 @@ impl Progress {
         text(
             &p,
             o.x + 18.0,
-            o.y + 97.0,
+            o.y + 72.0,
             &downloaded_amount(item, frac),
             winui::TEXT(),
         );
         winui::transfer_meter(
             &p,
-            r(o, 17.0, 104.0, 382.0, 10.0),
+            r(o, 17.0, 80.0, 382.0, 10.0),
             frac.unwrap_or(0.0) as f32,
         );
 
         let (label, kind, pause_action) = pause_control(item, true);
+        let buttons = winui::buttons_to_right(
+            &p,
+            399.0,
+            8.0,
+            &[
+                (winui::widest_label(&p, &["Pause", "Resume"]), 84.0),
+                ("Cancel", 77.0),
+            ],
+            145.0,
+        );
         let pause = winui::button(
             ui,
-            r(o, 189.0, 125.0, 101.0, 28.0),
+            r(o, buttons[0].0, 102.0, buttons[0].1, 28.0),
             label,
             kind,
             false,
@@ -544,7 +546,7 @@ impl Progress {
         );
         let cancel = winui::button(
             ui,
-            r(o, 298.0, 125.0, 101.0, 28.0),
+            r(o, buttons[1].0, 102.0, buttons[1].1, 28.0),
             "Cancel",
             ButtonKind::Normal,
             false,
@@ -554,7 +556,7 @@ impl Progress {
             && !cfg!(windows)
             && winui::to_tray_button(
                 ui,
-                r(o, 17.0, 125.0, 25.0, 28.0),
+                r(o, 17.0, 102.0, 25.0, 28.0),
                 "compact-progress-hide",
                 crate::i18n::mark("Hide to the notification area"),
             )
@@ -2401,6 +2403,24 @@ mod tests {
     fn the_title_has_a_percentage_only_with_a_size() {
         assert!(!window_title(None, "clip.mp4").contains('%'));
         assert!(window_title(Some(0.445), "clip.mp4").starts_with("44% "));
+    }
+
+    #[test]
+    fn progress_starts_compact_and_explicit_tabs_open_full_view() {
+        let mut p = Progress::new(1, true);
+        assert!(p.compact);
+
+        p.show_tab("limit");
+        assert!(!p.compact);
+        assert_eq!(p.tab, Tab::Limiter);
+
+        p.show_tab("compact");
+        assert!(p.compact);
+
+        p.show_tab("peers");
+        assert!(!p.compact);
+        assert!(p.details);
+        assert!(p.ttab == TTab::Peers);
     }
 
     #[test]

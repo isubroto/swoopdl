@@ -17,20 +17,16 @@ pub(super) fn paint_header(
     let p = ui.painter();
     let c = crate::theme::colors();
     let has_chart = timeline.is_some();
-    let panel = r(
-        o,
-        17.0,
-        12.0,
-        width - 34.0,
-        if has_chart { 150.0 } else { 67.0 },
-    );
-    p.rect_filled(panel, 10.0, c.egui_widget);
-    p.rect_stroke(
-        panel,
-        10.0,
-        Stroke::new(1.0, c.list_frame),
-        egui::StrokeKind::Inside,
-    );
+    if has_chart {
+        let panel = r(o, 17.0, 12.0, width - 34.0, 150.0);
+        p.rect_filled(panel, 10.0, c.egui_widget);
+        p.rect_stroke(
+            panel,
+            10.0,
+            Stroke::new(1.0, c.list_frame),
+            egui::StrokeKind::Inside,
+        );
+    }
 
     let speed = if item.status == Status::Downloading {
         model::rate(item.rate())
@@ -38,19 +34,18 @@ pub(super) fn paint_header(
         String::new()
     };
     let eta = item.time_left();
-    let (eta_x, eta_right) = if has_chart {
-        (242.0, 397.0)
+    let (speed_x, eta_x, eta_right, label_y, value_y, value_size) = if has_chart {
+        (32.0, 242.0, 397.0, 34.0, 63.0, 25.0)
     } else {
-        (166.0, 285.0)
+        (17.0, 159.0, 271.0, 23.0, 45.0, 17.0)
     };
-    let value_size = if has_chart { 25.0 } else { 18.0 };
     for (x, right, label, value) in [
-        (32.0, eta_x - 10.0, mark("Transfer rate"), speed),
+        (speed_x, eta_x - 10.0, mark("Transfer rate"), speed),
         (eta_x, eta_right, mark("Time left"), eta),
     ] {
-        display(ui, o, x..right, 34.0, 12.0, t(label), c.muted);
+        display(ui, o, x..right, label_y, 12.0, t(label), c.muted);
         let value = if value.is_empty() { "—" } else { &value };
-        display(ui, o, x..right, 63.0, value_size, value, winui::TEXT());
+        display(ui, o, x..right, value_y, value_size, value, winui::TEXT());
     }
 
     if let Some((history, now)) = timeline {

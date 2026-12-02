@@ -499,7 +499,7 @@ caption = "Check the folder, then Start Download."
 id = "first-progress"
 page = "guide-first-download.md"
 under = "Steps"
-take = "progress"
+take = "progress:status"
 alt = "The progress window: speed, time left and each connection's share of the file"
 caption = "The progress window shows it coming in."
 

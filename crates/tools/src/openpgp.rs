@@ -1,7 +1,6 @@
 //! Just enough OpenPGP (RFC 9580, and RFC 4880 before it) to check a detached signature by one
-//! of the keys SDL pins: yt-dlp's (RSA) and SDL's own release key (Ed25519, in its legacy
-//! EdDSA form, algorithm 22). Both sign their checksum lists as binary documents with v4
-//! signatures; that, with SHA-256 or SHA-512, is all this understands, and anything else fails.
+//! of the keys SDL pins. It supports RSA and legacy Ed25519 (EdDSA algorithm 22)
+//! binary document signatures with OpenPGP v4 packets and SHA-256 or SHA-512.
 //! The keys are built into the program, so their self-signatures aren't checked: every key and
 //! subkey in a pinned key is trusted to sign. The cryptography is aws-lc-rs's, the library
 //! rustls already brings.
@@ -461,7 +460,7 @@ fn left_pad(bytes: &[u8], len: usize) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    const SDL_KEY: &[u8] = include_bytes!("../keys/sdl-release.asc");
+    const SDL_KEY: &[u8] = crate::SDL_TEST_KEY.as_bytes();
     const YTDLP_KEY: &[u8] = include_bytes!("../keys/yt-dlp.asc");
     const SDL_SUMS: &[u8] = include_bytes!("../tests/fixtures/sdl-SHA256SUMS.txt");
     const SDL_SIG: &[u8] = include_bytes!("../tests/fixtures/sdl-SHA256SUMS.txt.sig");
@@ -504,6 +503,10 @@ mod tests {
             assert_eq!(keys.len(), 1);
             hex::encode_upper(keys[0].fingerprint)
         };
+        assert_eq!(
+            fingerprint(crate::SDL_KEY.as_bytes()),
+            "22621D6DCFE81931188B38F850DB33A07F3E8E9C"
+        );
         assert_eq!(
             fingerprint(SDL_KEY),
             "8E471B4EAE8C069B3FEA7A3B0F2F029844367A7C"

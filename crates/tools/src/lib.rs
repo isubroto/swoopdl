@@ -28,10 +28,12 @@ use sha2::{Digest, Sha256};
 
 /// yt-dlp's release signing key, from its repository (`public.key`).
 const YTDLP_KEY: &str = include_str!("../keys/yt-dlp.asc");
-/// Swoopdl's release signing key (Ed25519, fingerprint
-/// 8E471B4EAE8C069B3FEA7A3B0F2F029844367A7C): release.yml signs each release's SHA256SUMS.txt
+/// Swoopdl's release signing key (RSA, fingerprint
+/// 22621D6DCFE81931188B38F850DB33A07F3E8E9C): release.yml signs each release's SHA256SUMS.txt
 /// with it (the SDL_RELEASE_KEY secret), and SDL updates itself only from a list it signed.
 const SDL_KEY: &str = include_str!("../keys/sdl-release.asc");
+#[cfg(test)]
+const SDL_TEST_KEY: &str = include_str!("../tests/fixtures/sdl-development.asc");
 /// Where releases come from.
 const RELEASES: &str = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
 
@@ -435,13 +437,14 @@ mod tests {
     }
 
     #[test]
-    fn sdl_releases_are_checked_against_sdls_own_key() {
+    fn sdl_releases_reject_the_development_key() {
         let sums = include_bytes!("../tests/fixtures/sdl-SHA256SUMS.txt");
         let sig = include_bytes!("../tests/fixtures/sdl-SHA256SUMS.txt.sig");
-        assert!(signed_by_sdl(sums, sig));
+        assert!(signed_by(SDL_TEST_KEY, sums, sig));
+        assert!(!signed_by_sdl(sums, sig));
         let mut forged = sums.to_vec();
         forged[0] = if forged[0] == b'0' { b'1' } else { b'0' };
-        assert!(!signed_by_sdl(&forged, sig));
+        assert!(!signed_by(SDL_TEST_KEY, &forged, sig));
         // Each key signs for itself only.
         assert!(!signed_by_ytdlp(sums, sig));
         assert!(!signed_by_sdl(SUMS, SIG));

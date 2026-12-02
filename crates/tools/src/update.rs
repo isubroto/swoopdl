@@ -190,6 +190,17 @@ pub async fn fetch(
     net: &sdl_engine::Options,
     progress: &Progress,
 ) -> Result<PathBuf, Error> {
+    fetch_signed(assets, name, dir, net, progress, signed_by_sdl).await
+}
+
+async fn fetch_signed(
+    assets: &[(String, String)],
+    name: &str,
+    dir: &Path,
+    net: &sdl_engine::Options,
+    progress: &Progress,
+    verify: fn(&[u8], &[u8]) -> bool,
+) -> Result<PathBuf, Error> {
     let url = |file: &str| {
         assets
             .iter()
@@ -204,7 +215,7 @@ pub async fn fetch(
         &client,
         &url("SHA256SUMS.txt")?,
         &url("SHA256SUMS.txt.sig")?,
-        signed_by_sdl,
+        verify,
     )
     .await?;
     let expected =
@@ -370,7 +381,8 @@ Connection: close
         // Through SDL's own engine, as the app fetches it.
         let net = crate::net(sdl_engine::Proxy::None);
         let progress = Progress::default();
-        let file = fetch(&assets(&base), zip, dir.path(), &net, &progress)
+        let verify = |sums: &[u8], sig: &[u8]| crate::signed_by(crate::SDL_TEST_KEY, sums, sig);
+        let file = fetch_signed(&assets(&base), zip, dir.path(), &net, &progress, verify)
             .await
             .unwrap();
         let len = std::fs::metadata(&file).unwrap().len();
@@ -383,12 +395,13 @@ Connection: close
             b"new program"
         );
         // A file that isn't the one the signed list names is refused, and not kept.
-        let err = fetch(
+        let err = fetch_signed(
             &assets(&base),
             setup,
             dir.path(),
             &net,
             &Progress::default(),
+            verify,
         )
         .await;
         assert!(matches!(err, Err(Error::BadChecksum)), "{err:?}");
@@ -407,7 +420,15 @@ Connection: close
             ("SHA256SUMS.txt.sig", "SHA2-256SUMS.sig"),
             (zip, zip),
         ]);
-        let err = fetch(&assets(&base), zip, dir.path(), &net, &Progress::default()).await;
+        let err = fetch_signed(
+            &assets(&base),
+            zip,
+            dir.path(),
+            &net,
+            &Progress::default(),
+            verify,
+        )
+        .await;
         assert!(matches!(err, Err(Error::BadSignature)), "{err:?}");
     }
 

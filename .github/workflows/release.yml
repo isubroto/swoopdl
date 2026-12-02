@@ -2,7 +2,7 @@
 # the browser extensions (tools/extension/pack.ps1: Chromium zip, Firefox .xpi),
 # Linux (build-linux.sh: AppImage, tar.gz, .deb, .rpm) and, experimental and not yet tested by
 # us, macOS (build-macos.sh: a single Apple Silicon .dmg named "-experimental").
-# - A manual run uses Cargo.toml's version and publishes a GitHub release with them and
+# - A manual run uses Cargo.toml's version and can publish a GitHub release with them and
 #   SHA256SUMS.txt, its notes from CHANGELOG.md (Help -> Check for updates sees it at once). The
 #   release waits for Windows and the extensions: a failed Linux or macOS build leaves those out.
 # - Extension files are packed from this checkout and bundled in each platform package.
@@ -13,6 +13,11 @@ name: Release
 # and release signing have been verified.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a signed GitHub release
+        type: boolean
+        default: false
 
 concurrency:
   group: release
@@ -30,6 +35,7 @@ jobs:
     outputs:
       build: ${{ steps.release.outputs.build }}
       tag: ${{ steps.release.outputs.tag }}
+      signing_fingerprint: ${{ steps.signing.outputs.fingerprint }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,6 +46,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./tools/installer/release-preflight.ps1
+      - name: Check release signing
+        id: signing
+        if: inputs.publish && steps.release.outputs.build == 'true'
+        shell: pwsh
+        env:
+          SDL_RELEASE_KEY_CONFIGURED: ${{ secrets.SDL_RELEASE_KEY != '' }}
+        run: |
+          # Automatic updates trust the public key pinned in crates/tools/keys/sdl-release.asc.
+          $pinInfo = @(gpg --batch --with-colons --show-keys crates/tools/keys/sdl-release.asc)
+          if ($LASTEXITCODE -ne 0) { throw "Cannot inspect the pinned Swoopdl public key." }
+          $pinRecord = $pinInfo | Where-Object { $_ -like "fpr:*" } | Select-Object -First 1
+          if (-not $pinRecord) { throw "The pinned Swoopdl public key has no fingerprint." }
+          $pinFingerprint = $pinRecord.Split(":")[9].ToUpperInvariant()
+          # Fail closed: Stage 5 deliberately used an unprotected development key.
+          if ($pinFingerprint -eq "8E471B4EAE8C069B3FEA7A3B0F2F029844367A7C") {
+            throw "The pinned key is the Stage 5 development key. Pin the production release public key before publishing."
+          }
+          if ($env:SDL_RELEASE_KEY_CONFIGURED -ne 'true') {
+            throw "Set the SDL_RELEASE_KEY Actions secret to the matching production private key."
+          }
+          "fingerprint=$pinFingerprint" >> $env:GITHUB_OUTPUT
 
   geo:
     needs: preflight
@@ -254,7 +281,8 @@ jobs:
       issues: read # the release notes' Thanks to (tools/contributors.py)
       pull-requests: read
     if: >-
-      always() && needs.preflight.outputs.build == 'true' && vars.SDL_RELEASE_READY == 'true' && needs.windows.result == 'success' &&
+      !cancelled() && inputs.publish && needs.preflight.result == 'success' &&
+      needs.preflight.outputs.build == 'true' && needs.windows.result == 'success' &&
       needs.extension.result == 'success'
     needs: [preflight, windows, extension, linux, macos]
     runs-on: ubuntu-latest
@@ -272,6 +300,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SDL_RELEASE_KEY: ${{ secrets.SDL_RELEASE_KEY }}
+          SDL_RELEASE_FINGERPRINT: ${{ needs.preflight.outputs.signing_fingerprint }}
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
         shell: pwsh
         run: |
@@ -280,28 +309,15 @@ jobs:
           $files = Get-ChildItem dist -File | Sort-Object Name
           $sums = $files | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
           Set-Content -Encoding ascii dist/SHA256SUMS.txt $sums
-          # The release must use the public key pinned in crates/tools/keys/sdl-release.asc.
-          # Swoopdl updates itself only from a list signed by its release key
-          # (crates/tools/src/update.rs; the public key is crates/tools/keys/sdl-release.asc).
-          # Fail closed: Stage 5 deliberately used an unprotected DEVELOPMENT key.
-          # Do not publish until a NEW protected release key is pinned in Rust and CI.
-          $pinInfo = @(gpg --batch --with-colons --show-keys crates/tools/keys/sdl-release.asc)
-          if ($LASTEXITCODE -ne 0) { throw "Cannot inspect Swoopdl pinned public key" }
-          $pinRecord = $pinInfo | Where-Object { $_ -like "fpr:*" } | Select-Object -First 1
-          if (-not $pinRecord) { throw "Swoopdl pinned key has no fingerprint" }
-          $pinFingerprint = $pinRecord.Split(":")[9].ToUpperInvariant()
-          if ($pinFingerprint -eq "8E471B4EAE8C069B3FEA7A3B0F2F029844367A7C") {
-            throw "Refusing to publish with Stage 5 unprotected development signing key"
-          }
-          if (-not $env:SDL_RELEASE_KEY) {
-            throw "SDL_RELEASE_KEY is required; refusing unsigned release."
+          if (-not $env:SDL_RELEASE_KEY -or -not $env:SDL_RELEASE_FINGERPRINT) {
+            throw "Release signing configuration is missing; refusing unsigned release."
           }
           $key = Join-Path $env:RUNNER_TEMP "sdl-release.asc"
           Set-Content -Encoding ascii $key $env:SDL_RELEASE_KEY
           gpg --batch --quiet --import $key
           if ($LASTEXITCODE) { throw "importing signing key failed" }
           Remove-Item $key
-          gpg --batch --yes --detach-sign --local-user $pinFingerprint `
+          gpg --batch --yes --detach-sign --local-user $env:SDL_RELEASE_FINGERPRINT `
             --output dist/SHA256SUMS.txt.sig dist/SHA256SUMS.txt
           if ($LASTEXITCODE) { throw "signing SHA256SUMS.txt failed" }
           gpg --batch --verify dist/SHA256SUMS.txt.sig dist/SHA256SUMS.txt

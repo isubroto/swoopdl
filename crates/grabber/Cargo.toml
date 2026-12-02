@@ -24,9 +24,9 @@ url.workspace = true
 thiserror.workspace = true
 lol_html = "=3.0.3"
 cssparser = "=0.38.0"
+tempfile.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 sdl-labserver = { path = "../labserver" }
 
 [lints]

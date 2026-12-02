@@ -8,7 +8,7 @@
 #   - Edge-to-edge sidebar, darker when active      -> `tree` is its own tint, framed by a hairline only.
 #   - Uniform, concentric corner radii              -> popup 14 > menu-item 8 (14 - 6 inset); capsule buttons.
 #   - Neutral Apple grays, accent only for state    -> blue appears only on selection, primary action, progress, focus.
-#   - Selected row = solid accent + white text; window/list unfocused = neutral gray.
+#   - Focused list selection uses accent and white text. The light sidebar uses a soft blue fill.
 # Approximate system values (Apple says they drift between releases): systemBlue #007AFF / #0A84FF,
 # grays #E5E5EA #D1D1D6 #8E8E93 (light) and #48484A #3A3A3C #2C2C2E #1C1C1E (dark).
 name = "Mac"
@@ -77,9 +77,9 @@ header = "#F7F7F7"
 "header.sep" = "#DDDDE0"
 "header.sorted" = "#EDEDEF"
 
-# Selected rows: solid accent, white text. Unfocused: neutral gray.
+# Selected rows: solid accent, white text. Inactive selection uses blue tint with dark text.
 selection = "#0063E1"
-"selection.inactive" = "#7A7A7F"
+"selection.inactive" = "#DCEBFC"
 "selection.text" = "#FFFFFF"
 "selection.muted" = "#E8F0FC"
 "text.muted" = "#6C6C70"

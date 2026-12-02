@@ -46,6 +46,11 @@ pub fn modern_layout() -> bool {
     matches!(current().id.as_ref(), "fluent" | "aqua" | "win" | "mac")
 }
 
+/// These themes use an accent marker for keyboard focus on a selected row.
+pub fn borderless_selection() -> bool {
+    matches!(current().id.as_ref(), "fluent" | "win" | "mac")
+}
+
 /// The active theme.
 pub fn current() -> &'static Theme {
     let generation = GENERATION.load(Ordering::Acquire);

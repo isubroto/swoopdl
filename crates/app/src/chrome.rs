@@ -2087,6 +2087,7 @@ pub fn categories(
 ) -> Option<TreeEvent> {
     let p = ui.painter().clone();
     let fluent = crate::theme::modern_layout();
+    let borderless_selection = crate::theme::borderless_selection();
     let branded = matches!(crate::theme::current().id.as_ref(), "fluent" | "mac");
     let row_h = if fluent { 39.0 } else { 16.0 };
     let inset = (row_h - 16.0) / 2.0;
@@ -2370,15 +2371,6 @@ pub fn categories(
                     shade,
                 );
             }
-            // Fluent selection receives a second subtle outline; Win stays unchanged.
-            if branded && r.selected {
-                tp.rect_stroke(
-                    winui::rect(pill),
-                    8.0,
-                    Stroke::new(1.0, crate::theme::colors().accent.gamma_multiply(0.34)),
-                    egui::StrokeKind::Inside,
-                );
-            }
         } else if r.selected {
             // Classic and other themes keep the original text-only selected background.
             winui::fill_l(
@@ -2391,15 +2383,29 @@ pub fn categories(
             );
         }
         if fluent && r.selected {
+            let focused = borderless_selection && keys;
+            let marker_height = if focused {
+                row_h - 8.0
+            } else if branded {
+                22.0
+            } else {
+                18.0
+            };
             tp.rect_filled(
                 winui::rect(Rect::from_min_size(
                     pos2(
                         area.left() + if branded { 5.0 } else { 3.0 },
-                        top + if branded { 8.0 } else { 10.0 },
+                        top + (row_h - marker_height) / 2.0,
                     ),
                     vec2(
-                        if branded { 4.0 } else { 3.0 },
-                        if branded { 22.0 } else { 18.0 },
+                        if focused {
+                            5.0
+                        } else if branded {
+                            4.0
+                        } else {
+                            3.0
+                        },
+                        marker_height,
                     ),
                 )),
                 2.0,
@@ -2447,7 +2453,7 @@ pub fn categories(
             crate::i18n::t(&r.label),
             TEXT(),
         );
-        if keys && r.selected {
+        if keys && r.selected && !borderless_selection {
             winui::focus_ring(
                 &tp,
                 winui::rect(Rect::from_min_max(

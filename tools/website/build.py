@@ -24,9 +24,9 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / 'website'
 OUT = ROOT / 'target/site'
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from content import FEATURES, FAQ, HELP, LEGAL
+from content import FEATURES, FAQ, LEGAL
 import localization
-from pages import extra_pages
+from pages import HELP_GROUPS, THEMES, extra_pages, help_pages
 
 SOURCE_VERSION = tomllib.loads((ROOT / 'Cargo.toml').read_text('utf-8'))['workspace']['package']['version']
 
@@ -103,8 +103,9 @@ def faq_html(items=FAQ):
 
 def feature_cards(items=FEATURES):
     return '<div class="feature-grid">' + ''.join(
-        f'<a class="feature-card" href="/features/{slug}.html"><span class="feature-icon">{icon(mark)}</span>'
-        f'<h3>{esc(title)}</h3><p>{esc(summary)}</p><span class="text-link">Explore feature {icon("arrow")}</span></a>'
+        f'<a class="feature-card" href="/features/{slug}.html"><div class="feature-card-content">'
+        f'<span class="feature-icon">{icon(mark)}</span><h3>{esc(title)}</h3><p>{esc(summary)}</p>'
+        f'<span class="text-link">Explore feature {icon("arrow")}</span></div></a>'
         for slug, title, summary, mark, detail in items
     ) + '</div>'
 
@@ -126,16 +127,33 @@ def downloads(config):
     return notice + '<div class="platform-grid">' + ''.join(rows) + '</div>'
 
 
-def article(title, intro, blocks, label='Help', extra=''):
+def article(title, intro, blocks, label='Help', extra='', help_slug=None):
     body = ''.join(f'<section id="section-{index}"><h2>{esc(heading)}</h2><p>{esc(copy)}</p></section>' for index, (heading, copy) in enumerate(blocks))
     parent = {'Help': '/help/', 'Features': '/features/'}.get(label, '/')
     marker = next((row[3] for row in FEATURES if row[1] == title), 'shield' if label == 'Swoopdl' else 'folder')
     toc = ''.join(f'<a href="#section-{index}">{esc(heading)}</a>' for index, (heading, copy) in enumerate(blocks))
+    if help_slug is not None:
+        return (f'<div class="container help-layout section-bottom">{help_navigation(help_slug)}'
+                f'<article class="help-content"><h1>{esc(title)}</h1><p class="lead">{esc(intro)}</p>'
+                f'<nav class="help-toc" aria-label="On this page">{toc}</nav>'
+                f'<div class="article-body">{body}{extra}</div></article></div>')
     return (f'<section class="page-hero container article-hero"><div><a class="back-link" href="{parent}">{icon("arrow")} {esc(label)}</a>'
             f'<h1>{esc(title)}</h1><p class="lead">{esc(intro)}</p></div>'
             f'<div class="topic-art" aria-hidden="true"><span class="topic-orbit orbit-one"></span><span class="topic-orbit orbit-two"></span><span class="topic-symbol">{icon(marker)}</span><i></i><i></i></div></section>'
             f'<div class="container article-layout"><aside class="article-sidebar"><span class="section-kicker">On this page</span><nav aria-label="On this page">{toc}</nav><a class="sidebar-help" href="/help/">{icon("browser")} Help center {icon("arrow")}</a></aside>'
             f'<div class="article-body">{body}{extra}<aside class="article-next"><h2>Keep exploring.</h2><p>Find your next step in the Swoopdl help center.</p><a class="text-link" href="/help/">Browse help {icon("arrow")}</a></aside></div></div>')
+
+
+def help_navigation(current=None):
+    def link(slug, label):
+        href = '/help/' if slug is None else f'/help/{slug}.html'
+        active = ' aria-current="page"' if slug == current else ''
+        return f'<li><a href="{href}"{active}>{esc(label)}</a></li>'
+
+    groups = ''.join(f'<h2>{esc(group)}</h2><ul>' + ''.join(link(*item) for item in items) + '</ul>'
+                     for group, items in HELP_GROUPS)
+    return ('<nav class="help-navigation" aria-label="Help topics"><ul>'
+            + link(None, 'Help center') + '</ul>' + groups + '</nav>')
 
 
 def metadata(title, description, path, config):
@@ -185,6 +203,12 @@ def build(output=OUT, config=None, *, base_path=None):
     (output / 'vendor').mkdir()
     for name in ('swoopdl.png', 'icons.svg', 'social.png', 'flow-art.svg', 'download-graffiti.svg'):
         shutil.copy2(WEB / 'assets' / name, output / 'assets' / name)
+    theme_assets = output / 'assets/themes'
+    theme_assets.mkdir()
+    for slug, _ in THEMES:
+        for mode in ('light', 'dark'):
+            name = f'{slug}-{mode}.webp'
+            shutil.copy2(WEB / 'assets/themes' / name, theme_assets / name)
     shutil.copytree(WEB / 'vendor/plus-jakarta-sans', output / 'vendor/plus-jakarta-sans')
     for name in ('styles.css', 'main.js', 'localize.js'):
         text = (WEB / name).read_text('utf-8')
@@ -240,15 +264,24 @@ def build(output=OUT, config=None, *, base_path=None):
     write('/download.html', 'Get Swoopdl', 'Check Swoopdl package availability and learn how to set up the application and browser integration.', template='download.html')
     write('/404.html', 'Page not found', 'Find your way back to Swoopdl.', template='404.html')
     write('/features/', 'A place for every download', 'Explore Swoopdl download, organization, connection, and desktop features.',
-          '<section class="page-hero container"><span class="section-kicker">Made to keep things moving</span><h1>A place for<br>every download.</h1><p class="lead">The tools you need, together in one desktop app.</p><p class="development-note">' + esc(feature_note) + '</p></section><section class="container section-bottom">' + feature_cards() + '</section>')
+          '<section class="page-hero container"><h1>Features</h1><p class="lead">Download files, videos, and torrents from one desktop app.</p><p class="development-note">' + esc(feature_note) + '</p></section><section class="container section-bottom">' + feature_cards() + '</section>')
     for slug, title, summary, mark, detail in FEATURES:
         write(f'/features/{slug}.html', title, summary,
               article(title, summary, [('How it works', detail), ('Get started', 'Visit the download page for package availability and setup information.')], label='Features',
                       extra='<a class="button" href="/download.html">Get Swoopdl ' + icon('download') + '</a>'))
-    help_cards = '<div class="help-grid">' + ''.join(f'<a class="help-card" href="/help/{slug}.html"><h2>{esc(title)}</h2><p>{esc(intro)}</p>{icon("arrow")}</a>' for slug, (title, intro, blocks) in HELP.items()) + '</div>'
-    write('/help/', 'A hand when you need it', 'Get started with Swoopdl, set up browser integration, and find download help.', '<section class="page-hero container"><span class="section-kicker">Swoopdl help</span><h1>A hand when<br>you need it.</h1><p class="lead">Start here. Get set up. Keep your downloads moving.</p></section><section class="container section-bottom">' + help_cards + '</section>')
-    for slug, (title, intro, blocks) in HELP.items():
-        write(f'/help/{slug}.html', title, intro, article(title, intro, blocks))
+    help_topics = help_pages(ROOT)
+    help_labels = {slug: label for _, items in HELP_GROUPS for slug, label in items}
+    help_sections = ''.join(f'<section class="help-index-group"><h2>{esc(group)}</h2><ul>'
+                            + ''.join(f'<li><a href="/help/{slug}.html">{esc(label)}</a></li>' for slug, label in items)
+                            + '</ul></section>' for group, items in HELP_GROUPS)
+    write('/help/', 'Help center', 'Get started with Swoopdl, set up browser integration, and find download help.',
+          '<div class="container help-layout section-bottom">' + help_navigation()
+          + '<div class="help-content"><h1>Help center</h1><p class="lead">Find setup instructions, download guides, and troubleshooting.</p>'
+          + help_sections + '</div></div>')
+    for slug, (title, intro, blocks) in help_topics.items():
+        title = help_labels.get(slug, title)
+        extra = ('<p><a class="text-link" href="/themes.html">See desktop theme screenshots</a></p>' if slug == 'themes' else '')
+        write(f'/help/{slug}.html', title, intro, article(title, intro, blocks, extra=extra, help_slug=slug))
     write('/faq/', 'Good questions. Straight answers.', 'Answers about Swoopdl pricing, platform support, browser integration, and downloads.', '<section class="page-hero container narrow"><h1>Good questions.<br>Straight answers.</h1><p class="lead">A few things you might want to know.</p></section><section class="container narrow section-bottom">' + faq_html() + '</section>')
     for slug, (title, label, blocks) in LEGAL.items():
         write(f'/{slug}.html', label, title, article(title, label, blocks, label='Swoopdl'))
@@ -257,7 +290,7 @@ def build(output=OUT, config=None, *, base_path=None):
         ('Swoopdl', 'The application is licensed under the GNU General Public License, version 3 or later. Existing copyright notices and third-party obligations apply. The complete license is provided below.'),
         ('Copyright and credits', 'Copyright © 2026 Ahmed Nefzaoui and contributors. Modified distributions retain existing authorship and license notices. The approved Swoopdl visual identity is provided in the source checkout.'),
         ('This website', 'The website uses Plus Jakarta Sans by Tokotype under the SIL Open Font License 1.1. Fonts are self-hosted. The interface illustration is an original website concept, not a screenshot of the shipping application.')], label='Swoopdl', extra=license_extra))
-    extra_pages(write, article, icon, esc, ROOT, SOURCE_VERSION)
+    extra_pages(write, article, icon, esc, SOURCE_VERSION)
 
     # Keep useful old routes working without publishing old copy or screenshots.
     aliases = {'/benchmark.html': '/features/acceleration.html', '/idm-alternative.html': '/features/',

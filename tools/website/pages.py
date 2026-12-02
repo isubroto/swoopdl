@@ -3,6 +3,39 @@ from content import FEATURES, HELP
 from localization import languages
 
 
+THEMES = [
+    ('fluent', 'Swoopdl Fluent'), ('win', 'Win'), ('mac', 'Mac'), ('aqua', 'Aqua'),
+    ('classic', 'IDM Classic'), ('metro', 'Metro'), ('high-contrast', 'High contrast'),
+]
+THEME_IMAGE_SIZES = {'aqua': (932, 501), 'metro': (932, 501)}
+
+HELP_GROUPS = [
+    ('Setup', [('getting-started', 'Getting started'), ('browser-integration', 'Browser integration'),
+               ('browser-help', 'Browser troubleshooting'), ('portable', 'Portable installation'),
+               ('options', 'Options'), ('keyboard-shortcuts', 'Keyboard shortcuts'),
+               ('themes', 'Themes'), ('languages', 'Languages')]),
+    ('Downloads', [('adding-downloads', 'Adding downloads'), ('download-list', 'Download list'),
+                   ('connections-and-speed', 'Connections and speed'), ('queues-and-scheduler', 'Queues and scheduler'),
+                   ('video', 'Video'), ('torrents', 'Torrents'), ('torrent-security', 'Torrent security'),
+                   ('link-grabber', 'Link Grabber'), ('site-grabber', 'Site Grabber'),
+                   ('galleries', 'Galleries'), ('hugging-face', 'Hugging Face'), ('debrid', 'Debrid')]),
+    ('Step-by-step guides', [('guide-first-download', 'First download'),
+                            ('guide-catch-browser-downloads', 'Capture browser downloads'),
+                            ('guide-download-overnight', 'Download overnight'),
+                            ('guide-keep-speed-for-everything-else', 'Limit bandwidth'),
+                            ('guide-resume-broken-download', 'Resume a broken download'),
+                            ('guide-find-in-long-list', 'Find a file in the list'),
+                            ('guide-usb-stick', 'Use a USB stick'), ('guide-video-from-page', 'Save a video')]),
+    ('Automation and support', [('remote-control', 'Remote control'), ('server', 'Server mode'),
+                               ('command-line', 'Command line'), ('ai-assistants', 'AI assistants'),
+                               ('troubleshooting', 'Troubleshooting'), ('crash-reports', 'Crash reports')]),
+    ('Project documentation', [('README', 'Documentation index'), ('SOURCE_GUIDE', 'Source guide'),
+                               ('ARCHITECTURE', 'Architecture'), ('FEATURE_GAPS', 'Feature gaps'),
+                               ('site-grabber-verification', 'Site Grabber verification'),
+                               ('extension-redesign', 'Extension redesign'),
+                               ('UPSTREAM', 'Upstream project'), ('UPSTREAM_CHANGELOG', 'Upstream changelog')]),
+]
+
 GUIDES = {
     'guide-first-download': ('Your first download.', 'From a link to a file, in three steps.', [
         ('Copy the original link', 'Find a direct file link from a source you trust. Links that expire or require a sign-in may need to be refreshed.'),
@@ -29,6 +62,12 @@ GUIDES = {
     'keyboard-shortcuts': ('Keep your hands on the keys.', 'Move through the application with the keyboard.', [
         ('Navigate controls', 'Use Tab and Shift+Tab to move between controls. Use Enter or Space to activate a focused button and Escape to dismiss supported dialogs.'),
         ('Check menus for shortcuts', 'Application menus show the shortcuts available in your build. Operating-system shortcuts and screen-reader behavior can vary by platform.')]),
+    'site-grabber': ('Site Grabber', 'Find files or save a site for offline reading.', [
+        ('Create a project', 'Open Site Grabber, enter a starting page, and choose a destination and rules for the project.'),
+        ('Choose a mode', 'Explore files to review results and queue selected downloads. Choose offline capture to save pages and their resources together.')]),
+    'hugging-face': ('Hugging Face', 'Find models and datasets and choose the files you need.', [
+        ('Find a repository', 'Search for a model or dataset, or open its repository link in Swoopdl.'),
+        ('Select files', 'Pick the files or GGUF variant to download. Use an access token for gated repositories and review the destination before starting.')]),
 }
 
 HELP_FEATURES = {
@@ -41,17 +80,21 @@ HELP_FEATURES = {
 }
 
 
-def extra_pages(write, article, icon, esc, root, source_version):
-    intro = '<section class="page-hero container"><span class="section-kicker">A space that feels like you</span><h1>Your desktop.<br>Your atmosphere.</h1><p class="lead">A selection of application themes, with light and dark choices. Find your favorite way to settle in.</p></section>'
-    samples = [('classic', 'Classic', 'Familiar controls. A clear starting point.'), ('night', 'Dark', 'A quieter setting for a late-night queue.'), ('contrast', 'High contrast', 'Strong separation and clear boundaries.'), ('breeze', 'Breeze', 'Cool blues and room to breathe.'), ('aero', 'Aero', 'A little color with a familiar feel.'), ('aqua', 'Aqua', 'Soft surfaces and an ocean accent.')]
-    cards = ''.join(f'<article class="theme-card"><div class="theme-sample sample-{kind}" aria-hidden="true"><div class="sample-bar"><i></i><i></i><i></i></div><div class="sample-body"><aside></aside><div><b></b><span></span><span></span><span></span></div></div></div><div class="theme-description"><h2>{esc(name)}</h2><p>{esc(copy)}</p></div></article>' for kind, name, copy in samples)
-    write('/themes.html', 'Make yourself at home', 'Explore Swoopdl application themes and appearance options.', intro + '<section class="container section-bottom"><div class="theme-grid">' + cards + '</div><p class="illustration-note">Theme illustrations are original website concepts. Actual controls depend on your operating system and build.</p></section>')
+def extra_pages(write, article, icon, esc, source_version):
+    intro = '<section class="page-hero container"><h1>Desktop themes</h1><p class="lead">Choose a theme in View → Theme. Use View → Dark Mode support and View → Always dark to change its appearance.</p></section>'
+    cards = ''.join(f'<section class="theme-card"><h2>{esc(name)}</h2><div class="theme-previews">' + ''.join(
+        f'<figure><a href="/assets/themes/{slug}-{mode}.webp"><img src="/assets/themes/{slug}-{mode}.webp" '
+        f'alt="{esc(name)} theme in {mode} mode" width="{THEME_IMAGE_SIZES.get(slug, (930, 500))[0]}" '
+        f'height="{THEME_IMAGE_SIZES.get(slug, (930, 500))[1]}" loading="lazy"></a><figcaption>{mode.title()}</figcaption></figure>'
+        for mode in ('light', 'dark')) + '</div></section>' for slug, name in THEMES)
+    write('/themes.html', 'Desktop themes', 'Explore real Swoopdl light and dark theme screenshots.', intro + '<div class="container section-bottom theme-gallery">' + cards + '</div>')
     language_cards = ''.join(f'<a class="language-card" data-language-choice="{item["code"]}" href="?lang={item["code"]}" lang="{item["code"]}" dir="auto" translate="no"><strong>{esc(item["native"])}</strong><span>{esc(item["english"])}</span><small>{esc(item["code"])}</small></a>' for item in languages())
     write('/languages.html', 'A language that feels familiar', 'Choose from the same language list as the Swoopdl application.', '<section class="page-hero container"><span class="section-kicker">Made for more of us</span><h1>A familiar language.<br>Wherever you are.</h1><p class="lead">Choose from the same 86 languages as the application. Your choice follows you across the website.</p><p class="development-note">Website translations are being expanded. Any untranslated passage is marked as English.</p></section><section class="container section-bottom"><div class="language-directory">' + language_cards + '</div></section>')
     write('/news.html', 'Development status', 'Current Swoopdl development and package availability.', article('A new chapter is taking shape.', 'Development status', [('Current source', f'The source checkout is at development version {source_version}. This is a source version, not a promise of a published package.'), ('Package availability', '[[PACKAGE_HELP]] Visit the download page for current platform availability and local browser setup instructions.'), ('What comes next', 'The website will list real packages and release details when they are available. No release dates or performance multipliers are promised.')], label='Swoopdl'))
     write('/contributing.html', 'Make Swoopdl better', 'Ways to help with source, testing, and translations.', article('A little help makes a difference.', 'Contributing to Swoopdl', [('Start with your checkout', 'Read the project README and CONTRIBUTING instructions in the source checkout. Build on your target operating system and keep a note of the version you tested.'), ('Help with language', 'Review an application translation or a website catalog. Keep product names, links, technical identifiers, and the meaning of safety instructions intact.'), ('Make a useful report', 'Describe the expected behavior, what happened instead, the operating system, and the steps to reproduce. Remove private addresses and credentials before sharing.')], label='Swoopdl'))
     write('/contributors.html', 'Built on shared work', 'Swoopdl credits and open-source foundations.', article('Shared work. A new direction.', 'Credits and contributors', [('Software authorship', 'Copyright © 2026 Ahmed Nefzaoui and contributors. Existing authorship, license notices, and third-party obligations remain part of the source.'), ('Swoopdl identity', 'This website uses the approved Swoopdl blue and teal artwork from the project. Its interface illustrations and flowing background artwork are original website assets.'), ('Open-source foundations', 'The software and website rely on open-source work. The license page provides the software license, font license, and third-party list.')], label='Swoopdl', extra='<a class="button" href="/license.html">Open-source licenses ' + icon('arrow') + '</a>'))
-    guides = dict(GUIDES)
+def help_pages(root):
+    guides = {**HELP, **GUIDES}
     for slug, feature_slug in HELP_FEATURES.items():
         feature = next(row for row in FEATURES if row[0] == feature_slug)
         guides[slug] = (feature[1], feature[2], [('Use this feature', feature[4]), ('Keep the basics in view', 'Check your source link, destination folder, free disk space, and any optional integration settings before starting a large task.')])
@@ -60,5 +103,4 @@ def extra_pages(write, article, icon, esc, root, source_version):
         if slug not in guides and slug not in HELP:
             title = ' '.join(word.capitalize() for word in slug.replace('_', '-').split('-'))
             guides[slug] = (title, 'A guide to the Swoopdl source checkout.', [('Start with the project', 'Read the README and this guide in your local source checkout for implementation details. Source documentation stays with the checkout.'), ('Build and validate', 'Use the toolchain specified by the checkout. Build and test on the target operating system, and keep source changes separate from generated output.')])
-    for slug, (title, summary, blocks) in guides.items():
-        write(f'/help/{slug}.html', title, summary, article(title, summary, blocks))
+    return guides

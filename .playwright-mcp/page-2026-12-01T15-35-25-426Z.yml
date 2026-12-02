@@ -1,0 +1,226 @@
+- generic [active] [ref=e1]:
+  - link "Skip to content" [ref=e2] [cursor=pointer]:
+    - /url: "#main"
+  - banner [ref=e3]:
+    - generic [ref=e4]:
+      - link "Swoopdl home" [ref=e5] [cursor=pointer]:
+        - /url: /swoopdl/
+        - generic [ref=e6]: Swoopdl
+      - navigation "Main navigation" [ref=e7]:
+        - link "Features" [ref=e8] [cursor=pointer]:
+          - /url: /swoopdl/features/
+        - link "Themes" [ref=e9] [cursor=pointer]:
+          - /url: /swoopdl/themes.html
+        - link "Download" [ref=e10] [cursor=pointer]:
+          - /url: /swoopdl/download.html
+        - link "Help" [ref=e11] [cursor=pointer]:
+          - /url: /swoopdl/help/
+      - generic [ref=e12]:
+        - 'button "Choose your language: English" [ref=e13] [cursor=pointer]':
+          - generic [ref=e16]: EN
+        - button "Switch to dark theme" [ref=e17] [cursor=pointer]
+        - link "Get Swoopdl" [ref=e22] [cursor=pointer]:
+          - /url: /swoopdl/download.html
+  - main [ref=e25]:
+    - generic [ref=e26]:
+      - generic [ref=e27]: Made to keep things moving
+      - heading "A place for every download." [level=1] [ref=e28]: A place forevery download.
+      - paragraph [ref=e29]: The tools you need, together in one desktop app.
+      - paragraph [ref=e30]: These features describe the current development source. Availability can differ between builds. Public packages are not published yet.
+    - generic [ref=e32]:
+      - link [ref=e33] [cursor=pointer]:
+        - /url: /swoopdl/features/acceleration.html
+        - heading "More connections. Less waiting." [level=3] [ref=e37]
+        - paragraph [ref=e38]: Split supported downloads across parallel connections and keep each part moving.
+      - link "Explore feature" [ref=e39] [cursor=pointer]:
+        - /url: /swoopdl/features/acceleration.html
+      - link [ref=e43] [cursor=pointer]:
+        - /url: /swoopdl/features/torrents.html
+        - heading "Torrents, right alongside files." [level=3] [ref=e47]
+        - paragraph [ref=e48]: Open magnet links and torrent files without switching to another app.
+      - link "Explore feature" [ref=e49] [cursor=pointer]:
+        - /url: /swoopdl/features/torrents.html
+      - link [ref=e53] [cursor=pointer]:
+        - /url: /swoopdl/features/video.html
+        - heading "A link becomes a video." [level=3] [ref=e57]
+        - paragraph [ref=e58]: Paste a supported page link, then choose an available format and quality.
+      - link "Explore feature" [ref=e59] [cursor=pointer]:
+        - /url: /swoopdl/features/video.html
+      - link [ref=e63] [cursor=pointer]:
+        - /url: /swoopdl/features/scheduler.html
+        - heading "On your schedule." [level=3] [ref=e67]
+        - paragraph [ref=e68]: Organize queues and choose when downloads should start and stop.
+      - link "Explore feature" [ref=e69] [cursor=pointer]:
+        - /url: /swoopdl/features/scheduler.html
+      - link [ref=e73] [cursor=pointer]:
+        - /url: /swoopdl/features/browser-extension.html
+        - heading "From browser to download list." [level=3] [ref=e77]
+        - paragraph [ref=e78]: Bring supported browser downloads into Swoopdl through local integration.
+      - link "Explore feature" [ref=e79] [cursor=pointer]:
+        - /url: /swoopdl/features/browser-extension.html
+      - link [ref=e83] [cursor=pointer]:
+        - /url: /swoopdl/features/categories.html
+        - heading "Everything in its place." [level=3] [ref=e87]
+        - paragraph [ref=e88]: Keep documents, archives, videos, and other files organized.
+      - link "Explore feature" [ref=e89] [cursor=pointer]:
+        - /url: /swoopdl/features/categories.html
+      - link [ref=e93] [cursor=pointer]:
+        - /url: /swoopdl/features/checksums.html
+        - heading "Check what you downloaded." [level=3] [ref=e97]
+        - paragraph [ref=e98]: Compare a file with a checksum published by its original source.
+      - link "Explore feature" [ref=e99] [cursor=pointer]:
+        - /url: /swoopdl/features/checksums.html
+      - link [ref=e103] [cursor=pointer]:
+        - /url: /swoopdl/features/languages.html
+        - heading "A familiar language." [level=3] [ref=e107]
+        - paragraph [ref=e108]: The application includes 86 interface languages and right-to-left layouts.
+      - link "Explore feature" [ref=e109] [cursor=pointer]:
+        - /url: /swoopdl/features/languages.html
+      - link [ref=e113] [cursor=pointer]:
+        - /url: /swoopdl/features/speed-limiter.html
+        - heading "Leave room for everything else." [level=3] [ref=e117]
+        - paragraph [ref=e118]: Set a download speed limit when the rest of your connection needs space.
+      - link "Explore feature" [ref=e119] [cursor=pointer]:
+        - /url: /swoopdl/features/speed-limiter.html
+      - link [ref=e123] [cursor=pointer]:
+        - /url: /swoopdl/features/batch.html
+        - heading "Add a whole batch." [level=3] [ref=e127]
+        - paragraph [ref=e128]: Bring multiple download links into your list together.
+      - link "Explore feature" [ref=e129] [cursor=pointer]:
+        - /url: /swoopdl/features/batch.html
+      - link [ref=e133] [cursor=pointer]:
+        - /url: /swoopdl/features/themes.html
+        - heading "Make yourself at home." [level=3] [ref=e137]
+        - paragraph [ref=e138]: Choose light, dark, or another built-in application theme.
+      - link "Explore feature" [ref=e139] [cursor=pointer]:
+        - /url: /swoopdl/features/themes.html
+      - link [ref=e143] [cursor=pointer]:
+        - /url: /swoopdl/features/accessibility.html
+        - heading "Room for your way of working." [level=3] [ref=e147]
+        - paragraph [ref=e148]: Use keyboard controls and application accessibility support.
+      - link "Explore feature" [ref=e149] [cursor=pointer]:
+        - /url: /swoopdl/features/accessibility.html
+      - link [ref=e153] [cursor=pointer]:
+        - /url: /swoopdl/features/archives.html
+        - heading "Unpack the next step." [level=3] [ref=e157]
+        - paragraph [ref=e158]: Work with supported archive downloads and extraction.
+      - link "Explore feature" [ref=e159] [cursor=pointer]:
+        - /url: /swoopdl/features/archives.html
+      - link [ref=e163] [cursor=pointer]:
+        - /url: /swoopdl/features/link-grabber.html
+        - heading "Find the files behind a page." [level=3] [ref=e167]
+        - paragraph [ref=e168]: Collect downloadable links and review what to add.
+      - link "Explore feature" [ref=e169] [cursor=pointer]:
+        - /url: /swoopdl/features/link-grabber.html
+      - link [ref=e173] [cursor=pointer]:
+        - /url: /swoopdl/features/galleries.html
+        - heading "Keep a gallery together." [level=3] [ref=e177]
+        - paragraph [ref=e178]: Download supported image galleries using gallery-dl integration.
+      - link "Explore feature" [ref=e179] [cursor=pointer]:
+        - /url: /swoopdl/features/galleries.html
+      - link [ref=e183] [cursor=pointer]:
+        - /url: /swoopdl/features/rss.html
+        - heading "Follow torrent feeds." [level=3] [ref=e187]
+        - paragraph [ref=e188]: Use RSS feeds to discover torrent entries.
+      - link "Explore feature" [ref=e189] [cursor=pointer]:
+        - /url: /swoopdl/features/rss.html
+      - link [ref=e193] [cursor=pointer]:
+        - /url: /swoopdl/features/dns-proxies.html
+        - heading "Choose your route." [level=3] [ref=e197]
+        - paragraph [ref=e198]: Configure proxies and DNS for supported downloads.
+      - link "Explore feature" [ref=e199] [cursor=pointer]:
+        - /url: /swoopdl/features/dns-proxies.html
+      - link [ref=e203] [cursor=pointer]:
+        - /url: /swoopdl/features/network-adapter.html
+        - heading "Use the connection you choose." [level=3] [ref=e207]
+        - paragraph [ref=e208]: Bind supported traffic to a selected network adapter.
+      - link "Explore feature" [ref=e209] [cursor=pointer]:
+        - /url: /swoopdl/features/network-adapter.html
+      - link [ref=e213] [cursor=pointer]:
+        - /url: /swoopdl/features/remote.html
+        - heading "Control from another device." [level=3] [ref=e217]
+        - paragraph [ref=e218]: Use the optional remote interface on your local network.
+      - link "Explore feature" [ref=e219] [cursor=pointer]:
+        - /url: /swoopdl/features/remote.html
+      - link [ref=e223] [cursor=pointer]:
+        - /url: /swoopdl/features/server.html
+        - heading "Run without a desktop." [level=3] [ref=e227]
+        - paragraph [ref=e228]: A headless mode supports server-based download workflows.
+      - link "Explore feature" [ref=e229] [cursor=pointer]:
+        - /url: /swoopdl/features/server.html
+      - link [ref=e233] [cursor=pointer]:
+        - /url: /swoopdl/features/command-line.html
+        - heading "A place in your workflow." [level=3] [ref=e237]
+        - paragraph [ref=e238]: Use command-line tools for repeatable download tasks.
+      - link "Explore feature" [ref=e239] [cursor=pointer]:
+        - /url: /swoopdl/features/command-line.html
+      - link [ref=e243] [cursor=pointer]:
+        - /url: /swoopdl/features/ai-assistants.html
+        - heading "Connect your own tools." [level=3] [ref=e247]
+        - paragraph [ref=e248]: Automation interfaces support integrations with other applications.
+      - link "Explore feature" [ref=e249] [cursor=pointer]:
+        - /url: /swoopdl/features/ai-assistants.html
+      - link [ref=e253] [cursor=pointer]:
+        - /url: /swoopdl/features/crash-reports.html
+        - heading "You choose what to share." [level=3] [ref=e257]
+        - paragraph [ref=e258]: Review diagnostic information when something goes wrong.
+      - link "Explore feature" [ref=e259] [cursor=pointer]:
+        - /url: /swoopdl/features/crash-reports.html
+      - link [ref=e263] [cursor=pointer]:
+        - /url: /swoopdl/features/debrid.html
+        - heading "Bring your supported account." [level=3] [ref=e267]
+        - paragraph [ref=e268]: Connect supported debrid services through application settings.
+      - link "Explore feature" [ref=e269] [cursor=pointer]:
+        - /url: /swoopdl/features/debrid.html
+      - link [ref=e273] [cursor=pointer]:
+        - /url: /swoopdl/features/tray.html
+        - heading "Keep the desktop clear." [level=3] [ref=e277]
+        - paragraph [ref=e278]: Manage background downloads from the system tray where supported.
+      - link "Explore feature" [ref=e279] [cursor=pointer]:
+        - /url: /swoopdl/features/tray.html
+      - link [ref=e283] [cursor=pointer]:
+        - /url: /swoopdl/features/systems.html
+        - heading "Made for the desktop." [level=3] [ref=e287]
+        - paragraph [ref=e288]: Windows and Linux support, with an experimental macOS build.
+      - link "Explore feature" [ref=e289] [cursor=pointer]:
+        - /url: /swoopdl/features/systems.html
+  - contentinfo [ref=e293]:
+    - generic [ref=e294]:
+      - generic [ref=e295]:
+        - generic [ref=e296]:
+          - link "Swoopdl" [ref=e297] [cursor=pointer]:
+            - /url: /swoopdl/
+          - paragraph [ref=e299]: A little more control.A lot less waiting around.
+        - navigation "Product" [ref=e300]:
+          - heading "Product" [level=2] [ref=e301]
+          - link "Features" [ref=e302] [cursor=pointer]:
+            - /url: /swoopdl/features/
+          - link "Themes" [ref=e303] [cursor=pointer]:
+            - /url: /swoopdl/themes.html
+          - link "Download & setup" [ref=e304] [cursor=pointer]:
+            - /url: /swoopdl/download.html
+          - link "Getting started" [ref=e305] [cursor=pointer]:
+            - /url: /swoopdl/help/
+        - navigation "Resources" [ref=e306]:
+          - heading "Resources" [level=2] [ref=e307]
+          - link "Languages" [ref=e308] [cursor=pointer]:
+            - /url: /swoopdl/languages.html
+          - link "Development status" [ref=e309] [cursor=pointer]:
+            - /url: /swoopdl/news.html
+          - link "Questions & answers" [ref=e310] [cursor=pointer]:
+            - /url: /swoopdl/faq/
+          - link "Browser integration" [ref=e311] [cursor=pointer]:
+            - /url: /swoopdl/help/browser-integration.html
+          - link "Open-source licenses" [ref=e312] [cursor=pointer]:
+            - /url: /swoopdl/license.html
+        - navigation "Information" [ref=e313]:
+          - heading "Information" [level=2] [ref=e314]
+          - link "Privacy" [ref=e315] [cursor=pointer]:
+            - /url: /swoopdl/privacy.html
+          - link "Security" [ref=e316] [cursor=pointer]:
+            - /url: /swoopdl/security.html
+          - link "Terms of use" [ref=e317] [cursor=pointer]:
+            - /url: /swoopdl/terms.html
+      - generic [ref=e318]:
+        - generic [ref=e319]: Made for your next download.
+        - generic [ref=e320]: Free software. Yours to use.

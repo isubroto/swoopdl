@@ -7,9 +7,8 @@ use std::{
     collections::{BTreeMap, VecDeque},
     io,
     net::IpAddr,
-    path::PathBuf,
     sync::{Arc, RwLock},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -55,14 +54,6 @@ impl CrawlAccess for Access {
     }
 }
 
-struct Scratch(PathBuf);
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(self.0.join("body"));
-        let _ = std::fs::remove_dir(&self.0);
-    }
-}
-
 pub async fn explore(
     config: &ProjectConfig,
     transport: CrawlTransport,
@@ -80,16 +71,10 @@ pub async fn explore_catalog(
     observe: Option<&(dyn Fn(&crate::catalog::FileProject) + Send + Sync)>,
 ) -> io::Result<Vec<ExploreEvent>> {
     state.validate()?;
+    let scratch = tempfile::Builder::new().prefix("swoopdl-scan-").tempdir()?;
+    let body_path = scratch.path().join("body");
     let config = &state.config.clone();
     state.explore_status = crate::catalog::ExploreStatus::Exploring;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let scratch =
-        Scratch(std::env::temp_dir().join(format!("swoopdl-scan-{}-{stamp}", std::process::id())));
-    std::fs::create_dir(&scratch.0)?;
-    let body_path = scratch.0.join("body");
     let budget = Arc::new(
         BodyBudget::new(config.limits.body_bytes, state.scan_bytes)
             .with_interval(Duration::from_millis(config.limits.interval_ms)),

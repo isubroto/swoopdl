@@ -519,6 +519,7 @@ pub fn show(
     );
     let fluent = crate::theme::modern_layout();
     let branded = crate::theme::current().id == "fluent";
+    let borderless_selection = crate::theme::borderless_selection();
     if fluent {
         p.rect_filled(screen(outer), if branded { 10.0 } else { 8.0 }, FRAME());
         p.rect_filled(
@@ -950,7 +951,18 @@ pub fn show(
                     } else {
                         TEXT()
                     };
-                    dotted(&bp, cl, top, right, bottom, dot);
+                    if sel && borderless_selection {
+                        fill(
+                            &bp,
+                            cl + 1.0,
+                            top + 5.0,
+                            cl + 3.0,
+                            bottom - 4.0,
+                            winui::SELECTION_TEXT(),
+                        );
+                    } else {
+                        dotted(&bp, cl, top, right, bottom, dot);
+                    }
                 }
             } else if picked {
                 // Unfocused (Find, Properties, a menu has the keys): still shown, in the inactive

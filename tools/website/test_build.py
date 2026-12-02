@@ -195,13 +195,10 @@ class WebsiteBuildTests(unittest.TestCase):
         names.update(('FEATURE_GAPS.md', 'site-grabber.md', 'site-grabber-verification.md'))
         for name in names:
             (docs / name).touch()
-        original = self.builder.extra_pages
-
-        def release_pages(write, article, icon, esc, root, version):
-            return original(write, article, icon, esc, source, version)
+        original = self.builder.help_pages
 
         with patch.object(self.builder, 'SOURCE_VERSION', '0.1.7'), \
-                patch.object(self.builder, 'extra_pages', release_pages):
+                patch.object(self.builder, 'help_pages', lambda root: original(source)):
             self.builder.build(self.output)
         manifest = json.loads((self.output / 'locales/index.json').read_text('utf-8'))
         for code in ('bn', 'ar', 'fr'):

@@ -30,7 +30,7 @@ node --check website/main.js
 - `site.json`: optional deployment and release configuration.
 - `tools/website/content.py`: curated feature, help, FAQ, and information pages.
 
-The interface illustrations are website concepts with sample data. They do not claim to be screenshots of a released application.
+The homepage uses interface illustrations with sample data. The theme gallery uses Windows captures of the Swoopdl desktop app with sample downloads. To refresh them, capture the themes from **View → Theme** using `tools/lab/docs-shots.ps1` with `-Show <name>=theme:<id>+@main`. Repeat with `-Dark` and replace the corresponding WebP files in `website/assets/themes/`.
 
 ## Configure a real release
 

@@ -1,0 +1,36 @@
+[47808154ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/styles.css?v=cc5a6a34d7:1
+[47808164ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/main.js?v=bbb5c67ab6:1
+[47808182ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/assets/swoopdl.png:1
+[47808189ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/localize.js?v=42b47553b1:1
+[47808296ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/assets/icons.svg#globe:1
+[47808297ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/assets/swoopdl.png:1
+[47808339ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/site.webmanifest:1
+[47808340ms] [ERROR] Manifest fetch from http://127.0.0.1:18789/site.webmanifest failed, code 404 @ http://127.0.0.1:18789/swoopdl/help/:1
+[47808351ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/site.webmanifest:1
+[47808351ms] [ERROR] Manifest fetch from http://127.0.0.1:18789/site.webmanifest failed, code 404 @ http://127.0.0.1:18789/swoopdl/help/:1
+[47808379ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/assets/swoopdl.png:1
+[47810747ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/styles.css?v=cc5a6a34d7:1
+[47810787ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/assets/icons.svg#globe:1
+[47810789ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/site.webmanifest:1
+[47810789ms] [ERROR] Manifest fetch from http://127.0.0.1:18789/site.webmanifest failed, code 404 @ http://127.0.0.1:18789/swoopdl/help/:1
+[47810789ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/assets/swoopdl.png:1
+[47810790ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/localize.js?v=42b47553b1:1
+[47810808ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/main.js?v=bbb5c67ab6:1
+[47810849ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/site.webmanifest:1
+[47810849ms] [ERROR] Manifest fetch from http://127.0.0.1:18789/site.webmanifest failed, code 404 @ http://127.0.0.1:18789/swoopdl/help/:1
+[47812621ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/styles.css?v=cc5a6a34d7:1
+[47812631ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/main.js?v=bbb5c67ab6:1
+[47812635ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/assets/swoopdl.png:1
+[47812636ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/localize.js?v=42b47553b1:1
+[47812654ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/assets/icons.svg#globe:1
+[47812692ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/site.webmanifest:1
+[47812693ms] [ERROR] Manifest fetch from http://127.0.0.1:18789/site.webmanifest failed, code 404 @ http://127.0.0.1:18789/swoopdl/features/:1
+[47814264ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/styles.css?v=cc5a6a34d7:1
+[47814272ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/main.js?v=bbb5c67ab6:1
+[47814285ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/assets/swoopdl.png:1
+[47814287ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/assets/icons.svg#globe:1
+[47814287ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/localize.js?v=42b47553b1:1
+[47814294ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/site.webmanifest:1
+[47814295ms] [ERROR] Manifest fetch from http://127.0.0.1:18789/site.webmanifest failed, code 404 @ http://127.0.0.1:18789/swoopdl/features/:1
+[47814309ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18789/site.webmanifest:1
+[47814309ms] [ERROR] Manifest fetch from http://127.0.0.1:18789/site.webmanifest failed, code 404 @ http://127.0.0.1:18789/swoopdl/features/:1

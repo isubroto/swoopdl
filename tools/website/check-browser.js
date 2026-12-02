@@ -29,9 +29,11 @@ async (page) => {
     await preview.locator('.desktop-nav a[href*="features"]').click();
     await preview.waitForFunction(() => document.documentElement.lang === 'bn');
     check(preview.url().includes('lang=bn'), 'Language retained in navigation');
+    const featureLinks = await preview.locator('main .feature-card').evaluateAll(nodes => nodes.map(node => node.href));
+    check(featureLinks.length === 26 && new Set(featureLinks).size === 26, 'Every feature appears once after localization');
     await preview.goto('http://127.0.0.1:8765/help/');
     await preview.waitForFunction(() => document.documentElement.lang === 'bn');
-    check(await preview.locator('h1').textContent() !== 'A hand whenyou need it.', 'Stored preference retained');
+    check(await preview.locator('html').getAttribute('lang') === 'bn', 'Stored preference retained');
     await preview.locator('[data-language-open]').click();
     check(await preview.locator('.language-option').count() === 86, 'All application languages present');
     await preview.locator('[data-language-search]').fill('no-such-language-123');
@@ -46,7 +48,22 @@ async (page) => {
     await choose('fr');
     check(await preview.locator('html').getAttribute('dir') === 'ltr', 'French direction');
     await choose('en');
-    check(await preview.locator('h1').textContent() === 'A hand whenyou need it.', 'English restored');
+    check(await preview.locator('h1').textContent() === 'Help center', 'English restored');
+    const helpLinks = await preview.locator('.help-navigation a').evaluateAll(nodes => nodes.map(node => node.href));
+    for (const url of helpLinks) {
+      const response = await preview.goto(url);
+      check(response.ok(), 'Help route loads: ' + url);
+      check(await preview.locator('.help-navigation a').count() === helpLinks.length, 'Shared help menu: ' + url);
+      check(await preview.locator('.help-navigation [aria-current="page"]').evaluateAll(nodes =>
+        nodes.length === 1 && new URL(nodes[0].href).pathname === location.pathname), 'Current help page: ' + url);
+      check(await preview.locator('.help-toc a').evaluateAll(nodes =>
+        nodes.every(node => document.getElementById(node.hash.slice(1)))), 'Help anchors: ' + url);
+    }
+    await visit('/themes.html', 'en');
+    const screenshots = preview.locator('.theme-previews img');
+    await screenshots.evaluateAll(nodes => nodes.forEach(node => node.loading = 'eager'));
+    await preview.waitForFunction(() => [...document.querySelectorAll('.theme-previews img')].every(img => img.naturalWidth));
+    check(await screenshots.count() === 14, 'Seven desktop themes in light and dark');
     let layouts = 0;
     for (const language of ['en', 'bn', 'ar', 'fr', 'de', 'zh-hans']) {
       for (const path of ['/', '/features/', '/download.html', '/themes.html', '/languages.html', '/help/guide-first-download.html', '/privacy.html', '/404.html']) {

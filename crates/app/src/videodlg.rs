@@ -8,12 +8,13 @@ use std::sync::{Arc, Mutex};
 
 use egui::{Pos2, Ui, pos2};
 use sdl_tools::resolve::{Choice, Looked, SubChoice, Video};
-use sdl_tools::video::{ALL_UPLOADERS, Subs};
+use sdl_tools::video::{ALL_UPLOADERS, Subs, VideoSection};
 
 use crate::dialogs::{Outcome, window};
 use crate::winui::{self, ButtonKind, r, text};
 
 type Slot<T> = Arc<Mutex<Option<Result<T, String>>>>;
+const VIDEO_DIALOG_SIZE: [f32; 2] = [500.0, 488.0];
 
 /// What Download Now or Later adds: a video, or a playlist's (#69).
 pub enum VideoOut {
@@ -87,16 +88,20 @@ pub struct VideoDialog {
     /// Put the subtitles into the video rather than beside it.
     embed: bool,
     chapters: sdl_tools::video::ChapterOptions,
+    section_enabled: bool,
+    section_start: String,
+    section_end: String,
     /// The last video's choice (settings.video_subs), applied to each video looked up.
     pref: Subs,
 }
 
-/// What is installed in the tools folder: (folder, yt-dlp, ffmpeg).
-type Tools = (
-    Option<PathBuf>,
-    Option<sdl_tools::Installed>,
-    Option<sdl_tools::Installed>,
-);
+#[derive(Clone)]
+struct Tools {
+    dir: Option<PathBuf>,
+    ytdlp: Option<sdl_tools::Installed>,
+    ffmpeg: Option<sdl_tools::Installed>,
+    has_probe: bool,
+}
 
 /// Keep yt-dlp current: video sites change often and an old yt-dlp is the usual reason a page
 /// stops working. Once per session, when the video window opens and yt-dlp is installed, the
@@ -123,7 +128,15 @@ fn tools() -> Tools {
     let dir = sdl_tools::tools_dir();
     let ytdlp = dir.as_deref().and_then(sdl_tools::installed);
     let ffmpeg = dir.as_deref().and_then(sdl_tools::ffmpeg::installed);
-    (dir, ytdlp, ffmpeg)
+    let has_probe = ffmpeg
+        .as_ref()
+        .is_some_and(|f| sdl_tools::ffmpeg::has_probe(&f.exe));
+    Tools {
+        dir,
+        ytdlp,
+        ffmpeg,
+        has_probe,
+    }
 }
 
 impl VideoDialog {
@@ -158,6 +171,9 @@ impl VideoDialog {
             sub_pick: 0,
             embed: false,
             chapters: Default::default(),
+            section_enabled: false,
+            section_start: "0:00".into(),
+            section_end: String::new(),
             pref: Subs::default(),
         }
     }
@@ -207,7 +223,7 @@ impl VideoDialog {
         {
             v.title = title.to_owned();
         }
-        let merge = self.tools.get_or_insert_with(tools).2.is_some();
+        let merge = self.tools.get_or_insert_with(tools).ffmpeg.is_some();
         let choices = sdl_tools::resolve::choices(&v, merge);
         self.chosen = 0;
         self.rows = Default::default();
@@ -246,6 +262,17 @@ impl VideoDialog {
                 },
             },
         }
+    }
+
+    fn section(&self) -> Option<VideoSection> {
+        let section = VideoSection::parse(&self.section_start, &self.section_end)?;
+        let duration = self.video.as_ref().and_then(|(video, _)| video.duration);
+        if duration.is_some_and(|duration| {
+            duration.is_finite() && duration > 0.0 && section.end_seconds() > duration
+        }) {
+            return None;
+        }
+        Some(section)
     }
 
     /// A looked-up video with subtitles in four languages, without yt-dlp or the network
@@ -388,14 +415,14 @@ impl VideoDialog {
             ctx,
             "video-page",
             "Download video from a page",
-            crate::dialogs::fluent_shell_size([500.0, 423.0]),
+            crate::dialogs::fluent_shell_size(VIDEO_DIALOG_SIZE),
             false,
             winui::BG(),
             |ui, o| {
                 let o = crate::dialogs::fluent_shell_origin(
                     ui,
                     o,
-                    [500.0, 423.0],
+                    VIDEO_DIALOG_SIZE,
                     "Download video from a page",
                     "Find a video, choose its quality and save location",
                 );
@@ -416,7 +443,7 @@ impl VideoDialog {
         let out = crate::dialogs::ensure_folder(ctx, &mut self.asking, out, &folder);
         // A playlist's videos, each its own download.
         if let (Some(list), Outcome::Done(())) = (&self.list, &out) {
-            let merge = self.tools.as_ref().is_some_and(|t| t.2.is_some());
+            let merge = self.tools.as_ref().is_some_and(|t| t.ffmpeg.is_some());
             let start_now = self.start_now.unwrap_or(true);
             return Outcome::Done(VideoOut::Many(list.add(
                 &folder,
@@ -437,16 +464,37 @@ impl VideoDialog {
                 let c = &choices[self.chosen.min(choices.len() - 1)];
                 let name = sdl_engine::naming::sanitize(self.name.trim());
                 let chosen = self.chosen_subs();
+                let ffmpeg = self
+                    .tools
+                    .as_ref()
+                    .is_some_and(|tools| tools.ffmpeg.is_some());
+                let mut chapters = if ffmpeg && sdl_tools::resolve::holds_chapters(c) {
+                    self.chapters
+                } else {
+                    Default::default()
+                };
+                chapters.remove_sponsors &=
+                    self.tools.as_ref().is_some_and(|tools| tools.has_probe);
+                if self.section_enabled && ffmpeg && !sdl_tools::resolve::is_audio(c) {
+                    let Some(section) = self.section() else {
+                        return Outcome::Open;
+                    };
+                    chapters = sdl_tools::video::ChapterOptions {
+                        section: Some(section),
+                        ..Default::default()
+                    };
+                }
+                let cuts_timeline = chapters.section.is_some() || chapters.remove_sponsors;
                 Outcome::Done(VideoOut::One(VideoAdd {
                     page,
                     selector: c.selector.clone(),
                     dest: crate::dialogs::resolve_path(&self.folder).join(name),
-                    size: c.size,
+                    size: c.size.filter(|_| chapters.section.is_none()),
                     start_now: self.start_now.unwrap_or(true),
                     context: self.context(),
                     // Into the video only where its file type holds them (and with ffmpeg,
                     // which VideoJob checks).
-                    subs: if sdl_tools::resolve::is_audio(c) {
+                    subs: if cuts_timeline || sdl_tools::resolve::is_audio(c) {
                         Subs::default()
                     } else {
                         Subs {
@@ -454,12 +502,8 @@ impl VideoDialog {
                             ..chosen.clone()
                         }
                     },
-                    chapters: if sdl_tools::resolve::holds_chapters(c) {
-                        self.chapters
-                    } else {
-                        Default::default()
-                    },
-                    remember: (!self.subs.is_empty()).then_some(chosen),
+                    chapters,
+                    remember: (!cuts_timeline && !self.subs.is_empty()).then_some(chosen),
                 }))
             }
         }
@@ -504,7 +548,12 @@ impl VideoDialog {
 
     fn body(&mut self, ui: &mut Ui, o: Pos2, rt: &tokio::runtime::Handle) -> Outcome<()> {
         let p = ui.painter().clone();
-        let (dir, ytdlp, ffmpeg) = self.tools.get_or_insert_with(tools).clone();
+        let Tools {
+            dir,
+            ytdlp,
+            ffmpeg,
+            has_probe,
+        } = self.tools.get_or_insert_with(tools).clone();
         text(
             &p,
             o.x + 11.0,
@@ -581,6 +630,9 @@ impl VideoDialog {
             self.lookup = Some(slot);
             self.looked_up = self.page.trim().to_owned();
             self.video = None;
+            self.section_enabled = false;
+            self.section_start = "0:00".into();
+            self.section_end.clear();
             // A list being listed stops (dropped).
             self.list = None;
             self.error = None;
@@ -872,6 +924,7 @@ impl VideoDialog {
             self.folder = d.display().to_string();
         }
         label(ui, 297.0, labels[1], winui::TEXT());
+        let mut invalid_section = false;
         if let Some(list) = &mut self.list {
             // One quality for every video; their names are their titles (no subtitles).
             list.quality_row(ui, r(o, bx, 284.0, 489.0 - bx, 21.0), ffmpeg.is_some());
@@ -883,21 +936,29 @@ impl VideoDialog {
                 true,
                 false,
             );
-            let on = self.subtitles_row(ui, o, bx, ffmpeg.is_some());
+            let choice = self
+                .video
+                .as_ref()
+                .and_then(|(_, choices)| choices.get(self.chosen));
+            let sections_available = ffmpeg.is_some()
+                && choice.is_some_and(|choice| !sdl_tools::resolve::is_audio(choice));
+            let chapters_available =
+                ffmpeg.is_some() && choice.is_some_and(sdl_tools::resolve::holds_chapters);
+            let cutting_section = self.section_enabled && sections_available;
+            let cuts_timeline =
+                cutting_section || chapters_available && has_probe && self.chapters.remove_sponsors;
+            let on = self.subtitles_row(ui, o, bx, ffmpeg.is_some(), cuts_timeline);
             let shade = if on {
                 winui::TEXT()
             } else {
                 winui::TEXT_DISABLED()
             };
             label(ui, 328.0, labels[2], shade);
-            let chapters_available = ffmpeg.is_some()
-                && self.video.as_ref().is_some_and(|(_, choices)| {
-                    choices
-                        .get(self.chosen)
-                        .is_some_and(sdl_tools::resolve::holds_chapters)
-                });
+            let chapters_available = chapters_available && !cutting_section;
             let mut embed = self.chapters.embed && chapters_available;
             let mut sponsors = self.chapters.sponsorblock && chapters_available;
+            let removal_available = chapters_available && has_probe;
+            let mut remove = self.chapters.remove_sponsors && removal_available;
             winui::checkbox_until(
                 ui,
                 pos2(o.x + 11.0, o.y + 350.0),
@@ -914,12 +975,102 @@ impl VideoDialog {
                 chapters_available,
                 Some(o.x + 489.0),
             );
-            sponsor.on_hover_text(crate::i18n::t(
+            let sponsor = sponsor.on_hover_text(crate::i18n::t(
                 "Checks SponsorBlock for sponsor timestamps and adds chapter markers.",
             ));
+            let remove_response = winui::checkbox_until(
+                ui,
+                pos2(o.x + 11.0, o.y + 377.0),
+                &mut remove,
+                "Remove sponsors with SponsorBlock",
+                removal_available,
+                Some(o.x + 238.0),
+            )
+            .on_hover_text(crate::i18n::t(
+                "Cuts sponsor segments reported by SponsorBlock from the saved video.",
+            ));
+            let remove_response = winui::why_disabled(
+                remove_response,
+                chapters_available && !has_probe,
+                "This needs ffprobe beside ffmpeg",
+            );
             if chapters_available {
+                if sponsor.clicked() && sponsors {
+                    remove = false;
+                }
+                if remove_response.clicked() && remove {
+                    sponsors = false;
+                }
                 self.chapters.embed = embed;
                 self.chapters.sponsorblock = sponsors;
+                self.chapters.remove_sponsors = remove;
+            }
+            let mut section = cutting_section;
+            let section_checkbox = winui::checkbox_until(
+                ui,
+                pos2(o.x + 250.0, o.y + 377.0),
+                &mut section,
+                "Save a section",
+                sections_available,
+                Some(o.x + 489.0),
+            );
+            if sections_available {
+                self.section_enabled = section;
+            }
+            winui::why_disabled(section_checkbox, ffmpeg.is_none(), "This needs ffmpeg");
+            if section {
+                let captions = [crate::i18n::t("Start time"), crate::i18n::t("End time")];
+                for (index, (caption, value)) in captions
+                    .into_iter()
+                    .zip([&mut self.section_start, &mut self.section_end])
+                    .enumerate()
+                {
+                    let x = 11.0 + 239.0 * index as f32;
+                    winui::fit(
+                        ui,
+                        &p,
+                        o.x + x,
+                        o.y + 415.0,
+                        caption,
+                        winui::TEXT(),
+                        o.x + x + 98.0,
+                        ("section-label", index),
+                    );
+                    winui::edit(ui, r(o, x + 104.0, 402.0, 125.0, 21.0), value, true, false);
+                }
+                invalid_section = self.section().is_none();
+                let message = if invalid_section {
+                    crate::i18n::t(
+                        "Enter increasing times within the video, such as 0:30 and 1:15.",
+                    )
+                } else {
+                    crate::i18n::t("Chapter and subtitle options are unavailable for sections.")
+                };
+                winui::fit(
+                    ui,
+                    &p,
+                    o.x + 11.0,
+                    o.y + 439.0,
+                    message,
+                    if invalid_section {
+                        winui::ERROR()
+                    } else {
+                        winui::MUTED()
+                    },
+                    o.x + 489.0,
+                    "section-help",
+                );
+            } else if self.chapters.remove_sponsors && chapters_available {
+                winui::fit(
+                    ui,
+                    &p,
+                    o.x + 11.0,
+                    o.y + 415.0,
+                    crate::i18n::t("Subtitle downloads are unavailable with sponsor removal."),
+                    winui::MUTED(),
+                    o.x + 489.0,
+                    "sponsor-removal-help",
+                );
             }
         }
 
@@ -935,7 +1086,7 @@ impl VideoDialog {
                     && !self.name.trim().is_empty()
             }
         };
-        let ready = chosen && !busy && !stale;
+        let ready = chosen && !busy && !stale && !invalid_section;
         let kind = |default: bool| match (ready, default) {
             (false, _) => ButtonKind::Disabled,
             (true, true) => ButtonKind::Default,
@@ -962,7 +1113,7 @@ impl VideoDialog {
         // Where yt-dlp and ffmpeg come from: SDL's own copies or the person's (#51).
         if winui::button(
             ui,
-            r(o, helpers_at.0, 390.0, helpers_at.1, 21.0),
+            r(o, helpers_at.0, 455.0, helpers_at.1, 21.0),
             // i18n: button in Download video: where SDL takes yt-dlp and ffmpeg from
             "Helpers...",
             ButtonKind::Normal,
@@ -975,7 +1126,7 @@ impl VideoDialog {
         }
         let now = winui::button(
             ui,
-            r(o, now_at.0, 390.0, now_at.1, 21.0),
+            r(o, now_at.0, 455.0, now_at.1, 21.0),
             "Download Now",
             kind(true),
             false,
@@ -988,7 +1139,7 @@ impl VideoDialog {
             || (ready && winui::enter_pressed(ui));
         let later = winui::button(
             ui,
-            r(o, later_at.0, 390.0, later_at.1, 21.0),
+            r(o, later_at.0, 455.0, later_at.1, 21.0),
             // i18n: button: add it now, start downloading later
             "Later",
             kind(false),
@@ -998,7 +1149,7 @@ impl VideoDialog {
         .clicked();
         let cancel = winui::button(
             ui,
-            r(o, cancel_at.0, 390.0, cancel_at.1, 21.0),
+            r(o, cancel_at.0, 455.0, cancel_at.1, 21.0),
             "Cancel",
             ButtonKind::Normal,
             false,
@@ -1035,14 +1186,21 @@ impl VideoDialog {
     /// captions, saved beside the video (`<name>.<language>.srt`) or put into it (ffmpeg).
     /// The list starts at `bx`, after the labels' column; true when it can be chosen from (its
     /// label is greyed otherwise).
-    fn subtitles_row(&mut self, ui: &mut Ui, o: Pos2, bx: f32, ffmpeg: bool) -> bool {
+    fn subtitles_row(
+        &mut self,
+        ui: &mut Ui,
+        o: Pos2,
+        bx: f32,
+        ffmpeg: bool,
+        cuts_timeline: bool,
+    ) -> bool {
         let choice = self
             .video
             .as_ref()
             .and_then(|(_, c)| c.get(self.chosen))
             .cloned();
         let audio = choice.as_ref().is_some_and(sdl_tools::resolve::is_audio);
-        let on = !self.subs.is_empty() && !audio;
+        let on = !self.subs.is_empty() && !audio && !cuts_timeline;
         let items = sub_items(&self.subs, self.video.is_some());
         let shown: Vec<&str> = items.iter().map(String::as_str).collect();
         let pick = if on { self.sub_pick } else { 0 };

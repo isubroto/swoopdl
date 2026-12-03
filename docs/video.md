@@ -58,10 +58,14 @@ Already have yt-dlp or ffmpeg for another program? Use those instead of a second
 
 The video gets its own row in the list and progress window. The window shows the combined progress of the selected tracks.
 
-## Chapters
+## Sections and chapters
+
+To save part of a single video, select **Save a section** and enter the start and end times. Use seconds, `M:SS`, or `H:MM:SS`. Add up to three decimal places for finer cuts. The end must follow the start and stay within the video when its duration is known. Sections require FFmpeg. Subtitle downloads, chapter embedding, and SponsorBlock edits are unavailable for sections.
 
 For a single video, **Embed chapters** saves chapter markers when the site provides them.
 **Mark sponsors with SponsorBlock** optionally looks up sponsor timestamps and adds them as chapter markers. It preserves the full video and its timing. Both options need FFmpeg and a video format that supports chapters.
+
+**Remove sponsors with SponsorBlock** cuts the reported sponsor segments from a supported video. This requires FFmpeg with ffprobe. Subtitle downloads are unavailable with sponsor removal. If SponsorBlock is unavailable, Swoopdl keeps the sponsor segments and records the failure in the download log.
 
 ## Subtitles
 

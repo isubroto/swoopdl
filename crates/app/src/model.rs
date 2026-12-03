@@ -1174,6 +1174,16 @@ mod tests {
         spec.chapters.sponsorblock = true;
         let json = serde_json::to_string(&spec).unwrap();
         assert_eq!(serde_json::from_str::<VideoSpec>(&json).unwrap(), spec);
+        spec.chapters.remove_sponsors = true;
+        spec.chapters.sponsorblock = false;
+        let json = serde_json::to_string(&spec).unwrap();
+        assert_eq!(serde_json::from_str::<VideoSpec>(&json).unwrap(), spec);
+        spec.chapters = sdl_tools::video::ChapterOptions {
+            section: sdl_tools::video::VideoSection::parse("1:30", "1:45.500"),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&spec).unwrap();
+        assert_eq!(serde_json::from_str::<VideoSpec>(&json).unwrap(), spec);
     }
 
     fn video_item(size: Option<u64>, downloaded: u64, status: Status) -> Item {

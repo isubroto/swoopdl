@@ -677,6 +677,8 @@
 	Change folder for "{category}" category on last selected	Change folder for "{category}" category on last selected
 #. text in the Options window
 	Changes are saved when you select OK	Changes are saved when you select OK
+#. text in the Download video window
+	Chapter and subtitle options are unavailable for sections.	Chapter and subtitle options are unavailable for sections.
 #. text in huggingface/mod.rs; text in site_grabber/results.rs
 	Check All	Check All
 #. text in the Link grabber window
@@ -908,6 +910,8 @@
 	Customize SDL Download panels in browsers	Customize SDL Download panels in browsers
 #. text in the Options window
 	Customize SDL menu items in context menu of browsers	Customize SDL menu items in context menu of browsers
+#. text in the Download video window
+	Cuts sponsor segments reported by SponsorBlock from the saved video.	Cuts sponsor segments reported by SponsorBlock from the saved video.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Cyprus	Cyprus
@@ -1214,6 +1218,8 @@
 #. text in crashui.rs
 #. crash report window button: end the frozen SDL and start it again
 	End and restart SDL	End and restart SDL
+#. text in the Download video window
+	End time	End time
 #. text in huggingface/hub.rs
 	Enter a Hub repository ID or repository link.	Enter a Hub repository ID or repository link.
 #. text in a dialog box
@@ -1235,6 +1241,8 @@
 	Enter a valid repository revision.	Enter a valid repository revision.
 #. text in a download's Properties window
 	Enter distinct HTTP(S) mirror URLs. HTTPS downloads require HTTPS mirrors.	Enter distinct HTTP(S) mirror URLs. HTTPS downloads require HTTPS mirrors.
+#. text in the Download video window
+	Enter increasing times within the video, such as 0:30 and 1:15.	Enter increasing times within the video, such as 0:30 and 1:15.
 #. window title in a dialog box
 	Enter new address to download	Enter new address to download
 #. window title in the Scheduler window; text in the Scheduler window
@@ -2934,6 +2942,8 @@
 #. text in a dialog box
 #. choice in Delete category: its downloads leave the list (not their files; running ones move to General)
 	Remove its downloads from the list (running ones move to General)	Remove its downloads from the list (running ones move to General)
+#. checkbox in the Download video window
+	Remove sponsors with SponsorBlock	Remove sponsors with SponsorBlock
 #. text in remote.rs
 #. remote control page (on a phone): question before removing a download; {name} its file name
 #. {name} = a file name (keep the braces as they are)
@@ -3045,6 +3055,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Saudi Arabia	Saudi Arabia
+#. checkbox in the Download video window
+	Save a section	Save a section
 #. text in a dialog box
 	Save As	Save As
 #. text in site_grabber/view.rs
@@ -3445,6 +3457,8 @@
 	Start positions and download progress by connections	Start positions and download progress by connections
 #. checkbox in a dialog box
 	Start the queue now	Start the queue now
+#. text in the Download video window
+	Start time	Start time
 #. text in site_grabber/view.rs
 	Start with a page address. Choose images, documents, media, or a complete offline website.	Start with a page address. Choose images, documents, media, or a complete offline website.
 #. message or event log entry in the main window
@@ -3528,6 +3542,8 @@
 #. text in the Scheduler window
 #. Sunday, as short as a calendar's column head (two letters in English)
 	Su	Su
+#. text in the Download video window
+	Subtitle downloads are unavailable with sponsor removal.	Subtitle downloads are unavailable with sponsor removal.
 #. text in the Download video window
 #. label before the list of a video's subtitle languages
 	Subtitles	Subtitles
@@ -4000,6 +4016,8 @@
 #. tooltip (why a control is greyed) in the Download video window
 #. why "Put them into the video" is greyed: ffmpeg (a helper program) is not installed
 	This needs ffmpeg	This needs ffmpeg
+#. tooltip (why a control is greyed) in the Download video window
+	This needs ffprobe beside ffmpeg	This needs ffprobe beside ffmpeg
 #. text in the Options window
 #. Options → Accounts: a portable copy (it writes nothing outside its folder) keeps the sign-ins in its own settings, encrypted so that only this Windows account can read them
 	This portable copy keeps sign-ins and passwords in its own settings, encrypted for your Windows account.	This portable copy keeps sign-ins and passwords in its own settings, encrypted for your Windows account.

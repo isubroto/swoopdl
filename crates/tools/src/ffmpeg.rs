@@ -68,6 +68,12 @@ pub fn installed(dir: &Path) -> Option<Installed> {
     own
 }
 
+/// yt-dlp is given ffmpeg's folder and uses its companion ffprobe for chapter removal.
+pub fn has_probe(exe: &Path) -> bool {
+    exe.with_file_name(format!("ffprobe{}", std::env::consts::EXE_SUFFIX))
+        .is_file()
+}
+
 /// SDL's own install in `dir`.
 fn own(dir: &Path) -> Option<Installed> {
     std::fs::read(dir.join("ffmpeg").join("current.json"))

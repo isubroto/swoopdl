@@ -543,7 +543,10 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             }
             let name = sdl_tools::gallery::name_of(&url::Url::parse(&url)?);
             let folder = output.join(name);
-            let ask = sdl_tools::gallery::Ask { limit, rate: None };
+            let ask = sdl_tools::gallery::Ask {
+                limit,
+                ..Default::default()
+            };
             let job = sdl_tools::gallery::GalleryJob::start(
                 &tool,
                 &url,

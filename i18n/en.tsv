@@ -686,6 +686,8 @@
 	Check all	Check all
 #. text in huggingface/mod.rs
 	Check at least one file.	Check at least one file.
+#. text in creatordlg.rs
+	Check every (minutes)	Check every (minutes)
 #. text in rssdlg.rs
 #. RSS feeds window, at the bottom: "Check feeds every [30] minutes"
 	Check feeds every	Check feeds every
@@ -694,6 +696,8 @@
 #. checkbox in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. check box in the update window: look for a new version every time SDL starts
 	Check for updates at every start	Check for updates at every start
+#. text in creatordlg.rs
+	Check now	Check now
 #. text in helpers.rs
 	Check your connection, then try again, or get them later from the video window.	Check your connection, then try again, or get them later from the video window.
 #. text in the Options window
@@ -710,6 +714,9 @@
 	Checking every piece again	Checking every piece again
 #. text in site_grabber/view.rs
 	Checking folder…	Checking folder…
+#. text in creatordlg.rs
+#. the trailing ... means it is still going on: keep it
+	Checking for new posts...	Checking for new posts...
 #. text in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. the trailing ... means it is still going on: keep it
 	Checking for updates...	Checking for updates...
@@ -889,6 +896,12 @@
 	Create a project with a start page and save folder. Explore first, review the results, then download checked files.	Create a project with a start page and save folder. Explore first, review the results, then download checked files.
 #. window title in a dialog box
 	Create folder	Create folder
+#. text in creatordlg.rs
+	Creator checks are paused.	Creator checks are paused.
+#. message or event log entry in the main window
+	Creator downloads	Creator downloads
+#. text in creatordlg.rs
+	Creator profile address	Creator profile address
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Croatia	Croatia
@@ -1230,6 +1243,8 @@
 	Enter a name for the new queue that will be	Enter a name for the new queue that will be
 #. text in site_grabber/results.rs; text in site_grabber.rs
 	Enter a replacement memory-only session before resuming	Enter a replacement memory-only session before resuming
+#. text in creatordlg.rs
+	Enter a supported profile address, an absolute folder, and 1 to 10080 minutes.	Enter a supported profile address, an absolute folder, and 1 to 10080 minutes.
 #. text in the Add torrent window
 #. Add trackers: OK with an empty box
 	Enter a tracker's address, one a line	Enter a tracker's address, one a line
@@ -1302,6 +1317,8 @@
 	Exceptions:	Exceptions:
 #. text in site_grabber/view.rs
 	Exclude file patterns (space separated)	Exclude file patterns (space separated)
+#. text in creatordlg.rs
+	Exclude text	Exclude text
 #. text in site_grabber/view.rs
 	Exclude URL prefixes	Exclude URL prefixes
 #. text in site_grabber/view.rs
@@ -1542,6 +1559,8 @@
 #. where a download came from, in its log: a playlist or channel, by yt-dlp
 	from a playlist (yt-dlp)	from a playlist (yt-dlp)
 #. message or event log entry in the main window
+	from a saved creator	from a saved creator
+#. message or event log entry in the main window
 	from a torrent file	from a torrent file
 #. option (radio button) in the Options window
 #. Options → Sites Logins → Cookies for video sites: read the cookies of the browser chosen in the list after it
@@ -1750,6 +1769,8 @@
 	in the locked keyring	in the locked keyring
 #. text in site_grabber/view.rs
 	Include file patterns (space separated)	Include file patterns (space separated)
+#. text in creatordlg.rs
+	Include text	Include text
 #. text in site_grabber/view.rs
 	Include URL prefixes	Include URL prefixes
 #. text in standard windows
@@ -1769,6 +1790,8 @@
 #. text in a download's progress window
 #. the torrent's identifier
 	Info hash	Info hash
+#. text in creatordlg.rs
+	Instagram or X posts (gallery-dl)	Instagram or X posts (gallery-dl)
 #. text in extracting archives (a download's log, the Archive password window)
 #. in the "7-Zip needed" window, under why
 	Install 7-Zip (free), then right-click the download and choose Extract.	Install 7-Zip (free), then right-click the download and choose Extract.
@@ -1935,6 +1958,9 @@
 #. message or event log entry in the main window
 #. RSS: a feed bigger than SDL reads (5 MB)
 	larger than a feed can be	larger than a feed can be
+#. text in creatordlg.rs
+#. {time} = a time of day (keep the braces as they are)
+	Last check: {time}	Last check: {time}
 #. text in the Batch download window
 	Last file:	Last file:
 #. text in the Options window
@@ -2156,6 +2182,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Mayotte	Mayotte
+#. text in creatordlg.rs
+	Media type	Media type
 #. text in whereis.rs
 #. how far a download's server is, by its round trip (60 to 150 ms)
 	medium	medium
@@ -2317,6 +2345,8 @@
 #. button in the Options window
 #. Options → Remote → Pair a device: button: show a new code
 	New code	New code
+#. text in creatordlg.rs
+	New creator profile	New creator profile
 #. text in the Options window
 	New exception	New exception
 #. text in site_grabber/results.rs
@@ -2723,7 +2753,7 @@
 #. text in the Link grabber window
 #. Link grabber: where links came from: the clipboard (pasted with Ctrl+V)
 	Pasted	Pasted
-#. text in a download's progress window; text in remote.rs; text in site_grabber/view.rs
+#. text in creatordlg.rs; text in a download's progress window; text in remote.rs; text in site_grabber/view.rs
 #. verb: pause the download
 #. remote control page (on a phone): button: pause a download
 	Pause	Pause
@@ -2942,8 +2972,12 @@
 #. text in a dialog box
 #. choice in Delete category: its downloads leave the list (not their files; running ones move to General)
 	Remove its downloads from the list (running ones move to General)	Remove its downloads from the list (running ones move to General)
+#. text in creatordlg.rs
+	Remove saved creator	Remove saved creator
 #. checkbox in the Download video window
 	Remove sponsors with SponsorBlock	Remove sponsors with SponsorBlock
+#. text in creatordlg.rs
+	Remove this profile and its seen history? Its downloads stay in the list.	Remove this profile and its seen history? Its downloads stay in the list.
 #. text in remote.rs
 #. remote control page (on a phone): question before removing a download; {name} its file name
 #. {name} = a file name (keep the braces as they are)
@@ -2967,7 +3001,7 @@
 #. text in a download's Properties window
 #. {result} = how the last attempt ended (a status or an error message)
 	Result: {result}	Result: {result}
-#. text in a download's progress window
+#. text in creatordlg.rs; text in a download's progress window
 #. verb: continue the download
 	Resume	Resume
 #. text in a download's progress window
@@ -3071,7 +3105,7 @@
 	Save the project, then choose Start capture. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.	Save the project, then choose Start capture. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.
 #. text in site_grabber/view.rs
 	Save the project, then choose Start Exploring. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.	Save the project, then choose Start Exploring. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.
-#. text in gallerydlg.rs; text in huggingface/mod.rs; text in the Options window; text in the Add torrent window; text in the Download video window
+#. text in creatordlg.rs; text in gallerydlg.rs; text in huggingface/mod.rs; text in the Options window; text in the Add torrent window; text in the Download video window
 #. tab title: where downloads are saved
 	Save to	Save to
 #. group box title in the Options window; text in the Options window
@@ -3083,6 +3117,8 @@
 #. Link grabber: the folder the package's files go to (a label before its box)
 #. RSS feeds window, Download rules: the folder the rule's torrents go to
 	Save to:	Save to:
+#. window title in creatordlg.rs; text in creatordlg.rs
+	Saved creators	Saved creators
 #. text in site_grabber/view.rs
 	Saved files	Saved files
 #. text in a download's progress window
@@ -3796,6 +3832,8 @@
 	The files could not be chosen: {error}	The files could not be chosen: {error}
 #. text in site_grabber/view.rs
 	The final project folder must be empty. Other files in the base folder are left untouched.	The final project folder must be empty. Other files in the base folder are left untouched.
+#. text in creatordlg.rs
+	The first check records existing posts.	The first check records existing posts.
 #. text in a dialog box
 #. {error} = an error message (keep the braces as they are)
 	The folder could not be created: {error}	The folder could not be created: {error}
@@ -3978,6 +4016,8 @@
 #. text in the Options window
 #. Options → Remote → Listen on: only programs on this computer can connect (127.0.0.1)
 	This computer only (127.0.0.1)	This computer only (127.0.0.1)
+#. text in creatordlg.rs
+	This creator is already saved.	This creator is already saved.
 #. text in the Scheduler window
 #. tooltip on the Scheduler's date when it is in the past
 	This date has passed: the queue will not start	This date has passed: the queue will not start
@@ -4317,6 +4357,8 @@
 	Use Speed Limiter	Use Speed Limiter
 #. text in the Options window
 	Use system settings	Use system settings
+#. checkbox in creatordlg.rs
+	Use the browser selected in Sites Logins	Use the browser selected in Sites Logins
 #. checkbox in the Add torrent window
 #. Torrent settings: use the SOCKS5 proxy set in Options → Proxy / Socks
 	Use the proxy (Options → Proxy / Socks, SOCKS5)	Use the proxy (Options → Proxy / Socks, SOCKS5)
@@ -4389,6 +4431,8 @@
 #. text in playlistdlg.rs
 #. what a screen reader calls the list of a playlist's videos
 	Videos	Videos
+#. text in creatordlg.rs
+	Videos (yt-dlp)	Videos (yt-dlp)
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Vietnam	Vietnam
@@ -5467,6 +5511,10 @@ menu	S&ettings...	S&ettings...
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	S&top queue	S&top queue
+#. menu command in the main window
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+#. the trailing ... means it opens a window: keep it
+menu	Saved &creators...	Saved &creators...
 #. menu command in the main window
 #. command: opens this queue's schedule (when it starts and stops)
 menu	Schedule	Schedule

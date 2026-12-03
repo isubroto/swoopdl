@@ -184,6 +184,7 @@ impl PlaylistView {
                 title: (*title).into(),
                 duration: *duration,
                 unavailable: *unavailable,
+                nested: false,
             })
             .collect();
         let checked: Vec<bool> = entries.iter().map(|e| !e.unavailable).collect();

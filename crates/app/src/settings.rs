@@ -61,6 +61,8 @@ impl DebridAccount {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub creators: Vec<crate::creators::Profile>,
     /// Hub browser preferences; never includes a token.
     pub huggingface: crate::huggingface::Preferences,
     /// Downloads → Speed Limiter → Turn on / Turn off.
@@ -348,6 +350,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            creators: Vec::new(),
             huggingface: Default::default(),
             speed_limit_on: false,
             speed_limit_kb: 10,

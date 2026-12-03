@@ -475,6 +475,8 @@ pub struct GallerySpec {
     /// At most this many files (the first the site lists, on most the newest); none: all.
     #[serde(default)]
     pub limit: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_browser_login: bool,
 }
 
 /// A helper's progress (yt-dlp's, gallery-dl's) as the engine's view: one segment when its size

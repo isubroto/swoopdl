@@ -58,6 +58,14 @@ Already have yt-dlp or ffmpeg for another program? Use those instead of a second
 
 The video gets its own row in the list and progress window. The window shows the combined progress of the selected tracks.
 
+## Saved creators
+
+Open **Tasks → Saved creators**. Enter a video channel, playlist, or Instagram or X profile. Choose the media type, destination folder, and check interval. Video profiles use yt-dlp. Instagram and X profiles use gallery-dl. If a gallery profile needs sign-in, select a browser under **Options → Sites Logins** and enable that browser login for the profile.
+
+The first successful check records the posts already listed. Later checks send unseen posts to the **Creator downloads** queue. Optional include and exclude fields match literal text in video titles or post captions, ignoring case. A post skipped by a filter stays in the profile's history.
+
+Checks run while Swoopdl is open, including in the tray. Each check examines the first 50 video entries or 100 gallery files. Use **Check now** to run a check early, or **Pause** to stop future checks. Removing a profile clears its history and leaves its downloads in place.
+
 ## Sections and chapters
 
 To save part of a single video, select **Save a section** and enter the start and end times. Use seconds, `M:SS`, or `H:MM:SS`. Add up to three decimal places for finer cuts. The end must follow the start and stay within the video when its duration is known. Sections require FFmpeg. Subtitle downloads, chapter embedding, and SponsorBlock edits are unavailable for sections.

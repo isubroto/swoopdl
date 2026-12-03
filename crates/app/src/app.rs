@@ -159,6 +159,7 @@ enum Cmd {
     /// Tasks → RSS feeds… (also the Add Torrent button's arrow), #39: true opens it on its
     /// Download rules tab.
     RssFeeds(bool),
+    Creators,
     /// Right-click → Refresh download address: open the source page, edit the address.
     RefreshAddress,
     /// Right-click → Verify checksum… (beyond IDM).
@@ -537,6 +538,9 @@ pub struct App {
     rss_dlg: Option<crate::rssdlg::RssWindow>,
     rss_busy: std::collections::HashSet<u64>,
     rss_events: std::sync::Arc<std::sync::Mutex<Vec<RssEvent>>>,
+    creator_dialog: Option<crate::creatordlg::Dialog>,
+    creator_check: Option<crate::creators::Check>,
+    creator_pending: std::collections::BTreeSet<u64>,
     /// Torrents whose list numbers wait for the session after an action (Recheck, files
     /// chosen; `torrent_resync`), by info hash: true when what the check found goes in the
     /// event log.
@@ -1174,6 +1178,9 @@ impl App {
             rss_dlg: None,
             rss_busy: Default::default(),
             rss_events: Default::default(),
+            creator_dialog: None,
+            creator_check: None,
+            creator_pending: Default::default(),
             torrent_resync: HashMap::new(),
             torrent_idle_since: None,
             accountant: Default::default(),
@@ -2135,6 +2142,7 @@ impl App {
         self.torrent_outcomes();
         self.torrent_accounts();
         self.rss_tick();
+        self.creator_tick();
         if !self.settings.torrent_blocklist.trim().is_empty() {
             crate::torrents::refresh_blocklist(
                 &self.rt,
@@ -3946,7 +3954,10 @@ impl App {
         );
         if let Some(item) = self.items.last_mut() {
             item.file_name = add.name;
-            item.gallery = Some(model::GallerySpec { limit: add.limit });
+            item.gallery = Some(model::GallerySpec {
+                limit: add.limit,
+                ..Default::default()
+            });
         }
         self.selection.set(id);
         if add.start_now {
@@ -3982,6 +3993,7 @@ impl App {
         let ask = sdl_tools::gallery::Ask {
             limit: spec.limit,
             rate,
+            use_browser_login: spec.use_browser_login,
         };
         let started = sdl_tools::gallery::GalleryJob::start(
             &tool,
@@ -4343,6 +4355,161 @@ impl App {
             self.progress
                 .push(Progress::new(id, self.settings.show_complete));
         }
+    }
+
+    fn creator_tick(&mut self) {
+        if let Some(check) = &self.creator_check
+            && !self
+                .settings
+                .creators
+                .iter()
+                .any(|p| p.id == check.id && p.enabled)
+        {
+            check.cancel();
+        }
+        if !self.creator_pending.is_empty() {
+            let saved_next_id = self.saver.saved_next_id();
+            self.creator_pending.retain(|&id| id >= saved_next_id);
+            if !self.creator_pending.is_empty()
+                && self.save_failed.is_some()
+                && self.last_save.elapsed() >= Duration::from_secs(10)
+            {
+                self.dirty = true;
+            }
+        }
+        let now = chrono::Utc::now().timestamp();
+        if let Some(result) = self
+            .creator_check
+            .as_ref()
+            .and_then(|check| check.take_result())
+        {
+            let check = self.creator_check.take().expect("completed creator check");
+            if let Some(profile) = self.settings.creators.iter_mut().find(|profile| {
+                !check.cancelled()
+                    && profile.id == check.id
+                    && profile.enabled
+                    && profile.url == check.url
+                    && profile.kind == check.kind
+                    && profile.use_browser_login == check.use_browser_login
+            }) {
+                profile.checked = Some(now);
+                match result {
+                    Ok(posts) => {
+                        profile.error = None;
+                        let posts = profile.posts(posts);
+                        let folder = profile.folder.clone();
+                        self.add_creator_posts(check.kind, folder, posts, check.use_browser_login);
+                    }
+                    Err(error) => profile.error = Some(error),
+                }
+                self.dirty = true;
+            }
+        }
+        if self.creator_check.is_none()
+            && let Some(profile) = self
+                .settings
+                .creators
+                .iter()
+                .filter_map(|p| p.due_at().map(|due| (due, p)))
+                .filter(|(due, _)| *due <= now)
+                .min_by_key(|(due, _)| *due)
+                .map(|(_, p)| p)
+        {
+            self.creator_check = Some(crate::creators::Check::start(&self.rt, profile));
+        }
+    }
+
+    fn add_creator_posts(
+        &mut self,
+        kind: crate::creators::Kind,
+        folder: PathBuf,
+        posts: Vec<crate::creators::Post>,
+        use_browser_login: bool,
+    ) {
+        if posts.is_empty() {
+            return;
+        }
+        let queue = self
+            .queues
+            .iter()
+            .position(|q| q.creator_downloads)
+            .unwrap_or_else(|| {
+                let base = crate::i18n::mark("Creator downloads");
+                let name = std::iter::once(base.to_owned())
+                    .chain((2..).map(|n| format!("{base} ({n})")))
+                    .find(|name| {
+                        self.queues
+                            .iter()
+                            .all(|q| !q.name.eq_ignore_ascii_case(name))
+                    })
+                    .expect("a unique queue name");
+                let mut queue = Queue::new(&name, false);
+                queue.creator_downloads = true;
+                queue.schedule.start_on_startup = true;
+                self.queues.push(queue);
+                self.queues.len() - 1
+            });
+        let in_use = self
+            .items
+            .iter()
+            .filter(|item| item.dest.parent() == Some(folder.as_path()))
+            .filter_map(|item| item.dest.file_stem())
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        let mut stems = sdl_engine::naming::Stems::new(&folder, in_use);
+        let can_merge = sdl_tools::tools_dir()
+            .as_deref()
+            .and_then(sdl_tools::ffmpeg::installed)
+            .is_some();
+        let selector = if can_merge { "bv*+ba/b" } else { "b" };
+        for post in posts {
+            let name = if post.title.trim().is_empty() {
+                sdl_tools::gallery::name_of(&post.url)
+            } else {
+                sdl_engine::naming::sanitize(post.title.trim())
+            };
+            let (dest, category) = match kind {
+                crate::creators::Kind::Video => {
+                    (stems.pick(&format!("{name}.mp4")), Category::Video)
+                }
+                crate::creators::Kind::Gallery => (
+                    folder.join(sdl_tools::gallery::name_of(&post.url)),
+                    Category::General,
+                ),
+            };
+            let id = self.push_item(
+                post.url,
+                dest,
+                category,
+                String::new(),
+                None,
+                None,
+                Default::default(),
+                crate::i18n::mark("from a saved creator"),
+            );
+            if let Some(item) = self.items.last_mut() {
+                match kind {
+                    crate::creators::Kind::Video => {
+                        item.video = Some(model::VideoSpec {
+                            selector: selector.into(),
+                            subs: Default::default(),
+                            chapters: Default::default(),
+                        });
+                    }
+                    crate::creators::Kind::Gallery => {
+                        item.file_name = name;
+                        item.gallery = Some(model::GallerySpec {
+                            limit: None,
+                            use_browser_login,
+                        });
+                    }
+                }
+            }
+            self.queues[queue].items.push(id);
+            self.creator_pending.insert(id);
+        }
+        // Keep the seen history and new rows in the same saved snapshot before starting any.
+        self.queues[queue].running = true;
     }
 
     /// A torrent action (#39) on download `id`, in the background; what it did goes in the
@@ -5243,6 +5410,9 @@ impl App {
 
     fn member_of(&self, i: &Item, now: Instant) -> Member {
         let id = i.id;
+        if self.creator_pending.contains(&id) && i.live.is_none() {
+            return Member::Held;
+        }
         match i.status {
             Status::Stopped if self.stopped_by_hand.contains(&id) => Member::Held,
             Status::Queued | Status::Stopped => Member::Waiting,
@@ -5690,6 +5860,13 @@ impl App {
                     self.rss_dlg = Some(crate::rssdlg::RssWindow::new(&self.rss, rules));
                 }
             }
+            Cmd::Creators => {
+                self.creator_dialog.get_or_insert_with(|| {
+                    crate::creatordlg::Dialog::new(
+                        self.downloads.join(crate::i18n::mark("Creator downloads")),
+                    )
+                });
+            }
             Cmd::TorrentRecheck => {
                 if let Some(id) = target {
                     self.torrent_act(id, crate::torrents::Act::Recheck);
@@ -6048,6 +6225,7 @@ impl App {
                 I("&Hugging Face...", Cmd::HuggingFace, true, false),
                 // i18n: Tasks menu: the RSS feeds window (feeds of torrents, and rules that add them)
                 I("&RSS feeds...", Cmd::RssFeeds(false), true, false),
+                I("Saved &creators...", Cmd::Creators, true, false),
                 Sep,
                 I(
                     "Show &drop target",
@@ -9114,6 +9292,17 @@ impl App {
                 }
             }
         }
+        if let Some(dialog) = &mut self.creator_dialog {
+            let busy = self.creator_check.as_ref().map(|check| check.id);
+            match dialog.show(ctx, &mut self.settings.creators, busy, &self.rt) {
+                Outcome::Open => {}
+                Outcome::Closed => self.creator_dialog = None,
+                Outcome::Done(()) => {
+                    self.dirty = true;
+                    self.creator_tick();
+                }
+            }
+        }
         if let Some(w) = &mut self.rss_dlg {
             match w.show(ctx, &mut self.rss, &self.rss_busy) {
                 Outcome::Open => {}
@@ -9677,6 +9866,7 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        self.creator_check = None;
         // An archive being extracted stops; its staging folder goes with it.
         self.extracts.stop();
         // No wake for a queue SDL won't be there to start (Linux's alarm would outlive it).

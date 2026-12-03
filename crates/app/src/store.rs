@@ -336,10 +336,18 @@ pub struct Saver {
 
 #[derive(Default)]
 struct SaverState {
-    waiting: Option<(std::path::PathBuf, Vec<u8>, Option<Vec<u8>>)>,
+    waiting: Option<WriteRequest>,
     writing: bool,
+    saved_next_id: u64,
     /// The last write's outcome, not yet taken.
     outcome: Option<Result<(), String>>,
+}
+
+struct WriteRequest {
+    path: PathBuf,
+    json: Vec<u8>,
+    guarded: Option<Vec<u8>>,
+    next_id: Option<u64>,
 }
 
 impl Saver {
@@ -361,7 +369,12 @@ impl Saver {
             .spawn(move || {
                 let (lock, cv) = &*worker;
                 loop {
-                    let (p, json, guarded) = {
+                    let WriteRequest {
+                        path,
+                        json,
+                        guarded,
+                        next_id,
+                    } = {
                         let mut s = lock.lock().unwrap_or_else(|e| e.into_inner());
                         while s.waiting.is_none() {
                             s = cv.wait(s).unwrap_or_else(|e| e.into_inner());
@@ -372,10 +385,15 @@ impl Saver {
                     let r = guarded
                         .as_deref()
                         .map_or(Ok(()), crate::site_grabber_jobs::save_encoded)
-                        .and_then(|()| write(&p, &json))
+                        .and_then(|()| write(&path, &json))
                         .map_err(|e| e.to_string());
                     let mut s = lock.lock().unwrap_or_else(|e| e.into_inner());
                     s.writing = false;
+                    if r.is_ok()
+                        && let Some(next_id) = next_id
+                    {
+                        s.saved_next_id = next_id;
+                    }
                     s.outcome = Some(r);
                     cv.notify_all();
                 }
@@ -396,7 +414,12 @@ impl Saver {
         let json = encode(&p, next_id, items, columns, settings, queues)?;
         let guarded = crate::site_grabber_jobs::encode_items(items)?;
         let (lock, cv) = &*self.shared;
-        lock.lock().unwrap_or_else(|e| e.into_inner()).waiting = Some((p, json, Some(guarded)));
+        lock.lock().unwrap_or_else(|e| e.into_inner()).waiting = Some(WriteRequest {
+            path: p,
+            json,
+            guarded: Some(guarded),
+            next_id: Some(next_id),
+        });
         cv.notify_all();
         Ok(())
     }
@@ -404,7 +427,12 @@ impl Saver {
     /// Hand `json` to the saver thread, to be written as `p`.
     pub fn queue(&self, p: std::path::PathBuf, json: Vec<u8>) {
         let (lock, cv) = &*self.shared;
-        lock.lock().unwrap_or_else(|e| e.into_inner()).waiting = Some((p, json, None));
+        lock.lock().unwrap_or_else(|e| e.into_inner()).waiting = Some(WriteRequest {
+            path: p,
+            json,
+            guarded: None,
+            next_id: None,
+        });
         cv.notify_all();
     }
 
@@ -416,6 +444,15 @@ impl Saver {
             .unwrap_or_else(|e| e.into_inner())
             .outcome
             .take()
+    }
+
+    /// The next download ID recorded in the most recent successful save.
+    pub fn saved_next_id(&self) -> u64 {
+        self.shared
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .saved_next_id
     }
 
     /// Wait until nothing is waiting or being written (SDL closing).

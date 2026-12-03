@@ -8,6 +8,8 @@ mod chrome;
 mod countries;
 mod crash;
 mod crashui;
+mod creatordlg;
+mod creators;
 mod debrid;
 mod derive;
 mod dialogs;

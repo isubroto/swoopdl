@@ -35,6 +35,8 @@ pub struct Entry {
     pub duration: Option<f64>,
     /// Private, deleted or otherwise not downloadable, by what the site lists.
     pub unavailable: bool,
+    /// A link to another playlist or channel rather than a video.
+    pub nested: bool,
 }
 
 /// Where a listing is.
@@ -55,6 +57,9 @@ pub struct Progress {
 
 #[derive(Deserialize)]
 struct RawEntry {
+    #[serde(rename = "_type")]
+    kind: Option<String>,
+    ie_key: Option<String>,
     id: Option<String>,
     url: Option<String>,
     webpage_url: Option<String>,
@@ -98,6 +103,11 @@ fn parse_line(line: &[u8], fallback_index: u64) -> Option<(Entry, Option<u64>, O
             raw.availability.as_deref(),
             Some("private" | "premium_only" | "subscriber_only" | "needs_auth")
         );
+    let nested = matches!(raw.kind.as_deref(), Some("playlist" | "multi_video"))
+        || matches!(
+            raw.ie_key.as_deref(),
+            Some("YoutubeTab" | "YoutubePlaylist")
+        );
     Some((
         Entry {
             index: raw.playlist_index.unwrap_or(fallback_index),
@@ -105,6 +115,7 @@ fn parse_line(line: &[u8], fallback_index: u64) -> Option<(Entry, Option<u64>, O
             title,
             duration: raw.duration.filter(|d| d.is_finite() && *d >= 0.0),
             unavailable,
+            nested,
         },
         raw.playlist_count,
         raw.playlist_title,

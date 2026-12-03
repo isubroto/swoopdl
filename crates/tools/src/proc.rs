@@ -991,18 +991,42 @@ pub fn spawn(mut cmd: Command, name: &str) -> Result<Spawned, ProcError> {
 
 /// Run `cmd` to the end within `timeout` and return its stdout (killed on timeout).
 pub fn output(cmd: Command, name: &str, timeout: Duration) -> Result<Vec<u8>, ProcError> {
+    output_limited(cmd, name, timeout, u64::MAX, || false)
+}
+
+pub(crate) fn output_limited(
+    cmd: Command,
+    name: &str,
+    timeout: Duration,
+    limit: u64,
+    cancelled: impl Fn() -> bool,
+) -> Result<Vec<u8>, ProcError> {
     let mut s = spawn(cmd, name)?;
-    let mut out = s.child.stdout.take().expect("piped");
+    let out = s.child.stdout.take().expect("piped");
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
-        let _ = out.read_to_end(&mut buf);
+        let _ = out.take(limit.saturating_add(1)).read_to_end(&mut buf);
         buf
     });
     let deadline = Instant::now() + timeout;
     loop {
+        if cancelled() {
+            s.kill();
+            let _ = s.child.wait();
+            return Err(ProcError::Failed {
+                tool: name.into(),
+                message: "check cancelled".into(),
+            });
+        }
         match s.child.try_wait() {
             Ok(Some(status)) => {
                 let stdout = reader.join().unwrap_or_default();
+                if stdout.len() as u64 > limit {
+                    return Err(ProcError::Failed {
+                        tool: name.into(),
+                        message: "the listing exceeded its output limit".into(),
+                    });
+                }
                 return if status.success() {
                     Ok(stdout)
                 } else {

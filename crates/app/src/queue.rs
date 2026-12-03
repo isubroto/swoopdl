@@ -120,6 +120,8 @@ pub struct Queue {
     pub items: Vec<u64>,
     /// Synchronization queues keep finished files (they are re-checked, not removed).
     pub sync: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub creator_downloads: bool,
     #[serde(default)]
     pub schedule: Schedule,
     #[serde(skip)]
@@ -135,6 +137,7 @@ impl Queue {
             speed_limit_kib: None,
             items: Vec::new(),
             sync,
+            creator_downloads: false,
             schedule: Schedule::default(),
             running: false,
         }

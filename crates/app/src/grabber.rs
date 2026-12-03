@@ -202,10 +202,25 @@ impl Grabber {
             let Ok(url) = Url::parse(&d.url) else {
                 continue;
             };
-            if self.links.iter().any(|l| same_address(&l.url, &url)) {
+            if self.links.iter().any(|l| {
+                same_address(&l.url, &url)
+                    && match (&l.found.metalink, &d.metalink) {
+                        (Some(a), Some(b)) => a.name == b.name,
+                        (None, None) => true,
+                        _ => false,
+                    }
+            }) {
                 continue;
             }
-            let name = sdl_engine::naming::sanitize(&sdl_engine::naming::file_name(None, &url));
+            let (name, size) = d.metalink.as_ref().map_or_else(
+                || {
+                    (
+                        sdl_engine::naming::sanitize(&sdl_engine::naming::file_name(None, &url)),
+                        None,
+                    )
+                },
+                |meta| (meta.name.clone(), meta.size),
+            );
             let known = known(&url);
             let origin = if known {
                 Origin::Known
@@ -218,7 +233,7 @@ impl Grabber {
                 url,
                 pkg,
                 name,
-                size: None,
+                size,
                 state: LinkState::Unchecked,
                 on: !known,
                 known,
@@ -361,6 +376,7 @@ impl Grabber {
             let host = l.url.host_str().unwrap_or_default();
             if l.state != LinkState::Unchecked
                 || l.known
+                || l.found.metalink.is_some()
                 || hosts.iter().filter(|h| **h == host).count() >= CHECKS_PER_HOST
             {
                 continue;
@@ -1081,6 +1097,29 @@ mod tests {
 
     fn grabber() -> Grabber {
         Grabber::new(PathBuf::from("D:\\dl"), Vec::new(), true, false)
+    }
+
+    #[test]
+    fn metalink_preview_preserves_metadata_without_checking_the_primary() {
+        let mut g = grabber();
+        let meta = crate::transfer::Metalink {
+            name: "release.zip".into(),
+            size: Some(42),
+            checksum: sdl_engine::verify::Hash::parse(&"ab".repeat(32)),
+            mirrors: vec!["https://mirror.test/file".parse().unwrap()],
+        };
+        let imported = Imported {
+            url: "https://primary.test/get".into(),
+            metalink: Some(meta),
+            ..Default::default()
+        };
+        g.add(vec![imported.clone()], "test.meta4".into(), |_| false);
+        assert!(g.to_check().is_empty());
+        let packages = g.picked();
+        assert_eq!(
+            packages[0].links,
+            [(imported, "release.zip".into(), Some(42))]
+        );
     }
 
     #[test]

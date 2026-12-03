@@ -1233,6 +1233,8 @@
 	Enter a valid HTTPS Hub server.	Enter a valid HTTPS Hub server.
 #. text in huggingface/mod.rs
 	Enter a valid repository revision.	Enter a valid repository revision.
+#. text in a download's Properties window
+	Enter distinct HTTP(S) mirror URLs. HTTPS downloads require HTTPS mirrors.	Enter distinct HTTP(S) mirror URLs. HTTPS downloads require HTTPS mirrors.
 #. window title in a dialog box
 	Enter new address to download	Enter new address to download
 #. window title in the Scheduler window; text in the Scheduler window
@@ -1301,6 +1303,8 @@
 	Exit	Exit
 #. checkbox in a download's progress window; checkbox in the Scheduler window
 	Exit Swoopdl when done	Exit Swoopdl when done
+#. text in transfer/metalink.rs
+	Expected a Metalink document.	Expected a Metalink document.
 #. text in the Checksum window
 	Expected checksum (MD5, SHA-1, SHA-256, SHA-512 or CRC32):	Expected checksum (MD5, SHA-1, SHA-256, SHA-512 or CRC32):
 #. message or event log entry in the main window
@@ -2147,6 +2151,8 @@
 #. text in whereis.rs
 #. how far a download's server is, by its round trip (60 to 150 ms)
 	medium	medium
+#. text in transfer/metalink.rs
+	Metalink files must be at most 4 MiB.	Metalink files must be at most 4 MiB.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Mexico	Mexico
@@ -2167,6 +2173,8 @@
 	minutes	minutes
 #. text in huggingface/mod.rs
 	Mirror	Mirror
+#. text in a download's Properties window
+	Mirror URLs (one per line, in fallback order)	Mirror URLs (one per line, in fallback order)
 #. text in a download's progress window
 #. legend: pieces not downloaded yet
 	Missing	Missing
@@ -2343,6 +2351,8 @@
 #. text in extension.rs
 #. a check of Test browser integration: no browser's extension has reached SDL
 	No browser's extension has connected yet	No browser's extension has connected yet
+#. message or event log entry in the main window
+	No compatible Metalink downloads found in {file}.	No compatible Metalink downloads found in {file}.
 #. text in torrent downloads
 #. an error: the app has no folder for its own data
 	no data folder	no data folder
@@ -3192,6 +3202,8 @@
 #. text in the Add torrent window
 #. why "Use the proxy" is greyed in Torrent settings
 	Set a socks5:// proxy in Options → Proxy / Socks first	Set a socks5:// proxy in Options → Proxy / Socks first
+#. text in a download's Properties window
+	Set a trusted SHA-256 or SHA-512 hash in Verify checksum.	Set a trusted SHA-256 or SHA-512 hash in Verify checksum.
 #. checkbox in the Options window
 	Set file creation date as provided by the server	Set file creation date as provided by the server
 #. button in extension.rs; text in the Options window
@@ -5329,6 +5341,10 @@ menu	Font	Font
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #. the trailing ... means it opens a window: keep it
 menu	From &IDM export file...	From &IDM export file...
+#. menu command in the main window
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+#. the trailing ... means it opens a window: keep it
+menu	From &Metalink file...	From &Metalink file...
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #. the trailing ... means it opens a window: keep it

@@ -5,6 +5,8 @@
 //! list moves between IDM and SDL with its request context.
 
 use crate::model::Item;
+mod metalink;
+pub use metalink::{Metalink, read_metalink};
 
 /// A download read from a file: its address and what the browser sent with it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -15,6 +17,7 @@ pub struct Imported {
     pub user_agent: Option<String>,
     /// From a private window's page: kept out of the saved list.
     pub private: bool,
+    pub metalink: Option<Metalink>,
 }
 
 /// One address per line.
@@ -123,7 +126,55 @@ fn addresses(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::metalink::import_metalink;
     use super::*;
+
+    #[test]
+    fn metalink_import_orders_sources_and_keeps_whole_file_checksums() {
+        let sha256 = "ab".repeat(32);
+        let xml = format!(
+            r#"<m:metalink xmlns:m="urn:ietf:params:xml:ns:metalink">
+            <m:file name="release &amp; notes.zip">
+              <m:size>42</m:size>
+              <m:hash type="sha-256">{sha256}</m:hash>
+              <m:pieces type="sha-512" length="42"><m:hash>{}</m:hash></m:pieces>
+              <m:url priority="9">https://b.test/file</m:url>
+              <m:url priority="1">https://a.test/file?x=1&amp;y=2</m:url>
+              <m:url priority="3">https://b.test/file</m:url>
+            </m:file>
+            <m:file name="../escape"><m:url>https://a.test/escape</m:url></m:file>
+          </m:metalink>"#,
+            "cd".repeat(64)
+        );
+        let rows = import_metalink(&xml).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].url, "https://a.test/file?x=1&y=2");
+        let meta = rows[0].metalink.as_ref().unwrap();
+        assert_eq!(meta.name, "release & notes.zip");
+        assert_eq!(meta.size, Some(42));
+        assert_eq!(meta.mirrors[0].as_str(), "https://b.test/file");
+        assert_eq!(meta.mirrors.len(), 1);
+        assert_eq!(meta.checksum, sdl_engine::verify::Hash::parse(&sha256));
+    }
+
+    #[test]
+    fn legacy_metalink_uses_preferences_and_rejects_dtds() {
+        let xml = r#"<metalink xmlns="http://www.metalinker.org/"><files>
+          <file name="file.zip"><verification><hash type="md5">aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</hash></verification>
+            <resources><url preference="10">https://backup.test/file</url>
+            <url preference="100">https://primary.test/file</url>
+            <url preference="80">http://insecure.test/file</url></resources>
+          </file>
+        </files></metalink>"#;
+        let rows = import_metalink(xml).unwrap();
+        assert_eq!(rows[0].url, "https://primary.test/file");
+        let meta = rows[0].metalink.as_ref().unwrap();
+        assert_eq!(meta.mirrors.len(), 1);
+        assert_eq!(meta.mirrors[0].as_str(), "https://backup.test/file");
+        assert!(meta.checksum.is_some());
+        assert!(import_metalink(r#"<!DOCTYPE metalink [<!ENTITY x "test">]><metalink/>"#).is_err());
+        assert!(import_metalink("<html>https://a.test/file</html>").is_err());
+    }
 
     #[test]
     fn idm_export_files_round_trip() {
@@ -151,6 +202,7 @@ mod tests {
                     cookies: Some("sid=1".into()),
                     user_agent: None,
                     private: false,
+                    metalink: None,
                 },
                 Imported {
                     url: "https://y.org/b.iso".into(),

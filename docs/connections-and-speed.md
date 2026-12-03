@@ -89,6 +89,12 @@ A download resumes where it stopped: after you stop it, after the connection dro
 
 [Resume a broken download](guide-resume-broken-download.md) covers expired links too.
 
+## HTTP mirror failover
+
+For a queued or paused HTTP(S) file download, open **Verify checksum** and enter a trusted SHA-256 or SHA-512 hash. Then open **File Properties** and enter alternate URLs for the same file, one per line in fallback order. Use HTTPS mirrors for an HTTPS primary URL. Mirror requests use their own session and receive no headers from the primary request.
+
+Swoopdl tries the primary first. If that source fails, each mirror starts a fresh copy. Swoopdl saves the first copy that matches the checksum. If failover is stopped or all mirrors fail, the primary's resumable data stays available. Expect a mirror to use additional disk space while that data is retained.
+
 ## Through your VPN only: the network adapter and its kill switch
 
 **Options → Proxy / Socks → Network adapter** holds every connection SDL opens to one network

@@ -25,6 +25,7 @@ fn main() -> ExitCode {
         checks(&me);
         job_checks(&me);
         unavailable_sponsorblock_keeps_the_video(&me);
+        native_failure_falls_back_to_ytdlp(&me);
         list_checks(&me);
         println!("fake_ytdlp: ok");
         return ExitCode::SUCCESS;
@@ -103,6 +104,19 @@ fn fake_ytdlp() -> ExitCode {
         return ExitCode::FAILURE;
     }
     if has("-J") {
+        if let Some(url) = args.last().filter(|url| url.ends_with("/native-test")) {
+            assert_eq!(after("-f").as_deref(), Some("b"));
+            println!(
+                "{}",
+                serde_json::json!({
+                    "format_id": "18",
+                    "protocol": "http",
+                    "ext": "mp4",
+                    "url": url.replace("/native-test", "/files/missing.mp4")
+                })
+            );
+            return ExitCode::SUCCESS;
+        }
         const PAGE: &str = r#"{"title": "Talk", "language": "ru", "formats": [
             {"format_id": "18", "ext": "mp4", "height": 360, "vcodec": "avc1", "acodec": "mp4a"}],
             "automatic_captions": {"en": [{"name": "English"}], "ru": [{"name": "Russian"}]}}"#;
@@ -256,6 +270,49 @@ fn fake_in(me: &Path, dir: &Path) -> PathBuf {
     let exe = dir.join(format!("fake-ytdlp{}", std::env::consts::EXE_SUFFIX));
     std::fs::copy(me, &exe).expect("copy the fake");
     exe
+}
+
+fn native_failure_falls_back_to_ytdlp(me: &Path) {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let server = runtime
+        .block_on(sdl_labserver::LabServer::start(Default::default()))
+        .unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let job = VideoJob::start_with_native(
+        &fake_in(me, tools.path()),
+        &server.url("/native-test"),
+        "b",
+        out.path(),
+        "Talk",
+        None,
+        None,
+        None,
+        &Default::default(),
+        &Subs::default(),
+        ChapterOptions::default(),
+        Some((runtime.handle().clone(), Default::default())),
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let progress = job.progress();
+        match progress.state {
+            State::Done(ref file) => {
+                assert_eq!(std::fs::metadata(file).unwrap().len(), 4096);
+                assert!(
+                    log_of(&progress)
+                        .iter()
+                        .any(|entry| entry.contains("Retrying with yt-dlp"))
+                );
+                break;
+            }
+            State::Running if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(25))
+            }
+            _ => panic!("unexpected video state: {progress:?}"),
+        }
+    }
 }
 
 /// Download with `subs` while the fake behaves as `mode`; the end state, its log and folder.

@@ -22,6 +22,8 @@ Any other page address that turns out to be a web page, not a file, is offered t
 
 ## yt-dlp and ffmpeg
 
+For eligible direct HTTP(S) video or audio files, yt-dlp selects the format and Swoopdl transfers it with its segmented engine. If the transfer fails, yt-dlp takes over. yt-dlp also handles HLS/DASH, separate audio and video tracks, authenticated streams, and requests for subtitles or chapters. A stopped native transfer starts over.
+
 SDL offers its two helpers on its first start, and again the first time they are needed. It
 downloads them from their official releases with its own downloader, so a cut connection
 resumes, and uses your proxy settings:

@@ -80,6 +80,7 @@ enum Cmd {
     Import {
         ef2: bool,
     },
+    ImportMetalink,
     /// Download again from the start (File menu, right-click), after asking.
     Redownload,
     /// Move the file or rename it (right-click, Ctrl+M).
@@ -2534,6 +2535,7 @@ impl App {
                     cookies: page_data_for(url, cmd.referer.as_deref(), cmd.cookies.as_deref()),
                     user_agent: cmd.user_agent.clone(),
                     private: cmd.private,
+                    metalink: None,
                 })
                 .collect();
             // i18n: in Import, where the addresses came from: a page in the browser
@@ -2915,6 +2917,17 @@ impl App {
         }
         let Some(item) = self.item(id) else { return };
         let _guard = rt.enter();
+        if site.is_none()
+            && hub_job.is_none()
+            && opts.post.is_none()
+            && opts.unlocker.is_none()
+            && opts
+                .checksum
+                .as_ref()
+                .is_some_and(sdl_engine::download::is_mirror_checksum)
+        {
+            opts.mirrors = item.mirrors.clone();
+        }
         // Resume whenever there is something to resume. If that fails, say why and keep the
         // data: starting over would overwrite it, and that is only ever the user's choice.
         let state = state_path(&item.dest);
@@ -2938,7 +2951,9 @@ impl App {
             // A name nobody gave (the address's guess) is the server's to give: into the folder,
             // under its Content-Disposition name (#28); the row follows the file made.
             let dest = match item.dest.parent() {
-                Some(dir) if item.name_from_url => Destination::Dir(dir.to_owned()),
+                Some(dir) if item.name_from_url && opts.mirrors.is_empty() => {
+                    Destination::Dir(dir.to_owned())
+                }
                 _ => Destination::File(item.dest.clone()),
             };
             Download::start_with(
@@ -3562,6 +3577,9 @@ impl App {
         item.description = c.description;
         item.login = c.login;
         item.context.referer = c.referer;
+        if let Some(mirrors) = c.mirrors {
+            item.mirrors = mirrors;
+        }
         // "Through …" changed (#44): the next start goes the new way. The service's link is
         // dropped from the resume state: directly, it continues from the host's own address;
         // through the account, from a new link the service gives. The size and validators
@@ -3808,13 +3826,32 @@ impl App {
         ); // not translated: a log line
     }
 
-    /// Start a video item: yt-dlp (installed and verified) downloads it.
+    /// Start a video item using yt-dlp's selection and the supported transfer path.
     fn start_video(&mut self, id: u64, show: bool) {
         self.claim_place(id);
         let tools = sdl_tools::tools_dir();
         let tool = tools.as_deref().and_then(sdl_tools::installed);
         let ffmpeg = tools.as_deref().and_then(sdl_tools::ffmpeg::installed);
         let rate = self.settings.speed_limit();
+        let native = self
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .and_then(|item| {
+                if item.downloaded > 0
+                    || self.settings.browser_proxy_refused(&item.context).is_some()
+                {
+                    return None;
+                }
+                let RequestParts { mut opts, .. } =
+                    self.request_parts(&item.url, None, &item.context, true);
+                if opts.post.is_some() {
+                    return None;
+                }
+                opts.speed_limit = item.own_limit.or(rate);
+                opts.queue_limit = self.queue_limiters.for_download(&self.queues, id);
+                Some((self.rt.clone(), opts))
+            });
         let Some(item) = self.item(id) else { return };
         let Some(spec) = item.video.clone() else {
             return;
@@ -3837,7 +3874,7 @@ impl App {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "video".into());
         let _ = std::fs::create_dir_all(&folder);
-        let started = sdl_tools::video::VideoJob::start_with_chapters(
+        let started = sdl_tools::video::VideoJob::start_with_native(
             &tool.exe,
             item.url.as_str(),
             &spec.selector,
@@ -3849,6 +3886,7 @@ impl App {
             &crate::videodlg::from_browser(&item.context),
             &spec.subs,
             spec.chapters,
+            native,
         );
         match started {
             Ok(job) => {
@@ -5747,7 +5785,8 @@ impl App {
             }
             Cmd::ShowMain => self.show_window(ctx),
             Cmd::Export { ef2 } => self.export(ef2),
-            Cmd::Import { ef2 } => self.import(ef2),
+            Cmd::Import { ef2 } => self.import(Some(ef2)),
+            Cmd::ImportMetalink => self.import(None),
             Cmd::LinkGrabber => {
                 self.show_import(Vec::new(), String::new());
                 dialogs::raise(ctx, dialogs::dialog_viewport("grabber"));
@@ -6030,6 +6069,7 @@ impl App {
                             true,
                             false,
                         ),
+                        I("From &Metalink file...", Cmd::ImportMetalink, true, false),
                     ],
                 ),
                 Sep,
@@ -7898,7 +7938,7 @@ impl App {
             let p = std::path::Path::new(s);
             p.is_file()
                 && p.extension().is_some_and(|e| {
-                    ["txt", "ef2", "htm", "html", "csv"]
+                    ["txt", "ef2", "htm", "html", "csv", "meta4", "metalink"]
                         .contains(&e.to_string_lossy().to_ascii_lowercase().as_str())
                 })
         };
@@ -7916,10 +7956,7 @@ impl App {
                 .into_iter()
                 .map(|url| crate::transfer::Imported {
                     url,
-                    referer: None,
-                    cookies: None,
-                    user_agent: None,
-                    private: false,
+                    ..Default::default()
                 })
                 .collect();
             // i18n: in Import, where the addresses came from: dragged onto the window
@@ -7964,17 +8001,21 @@ impl App {
     }
 
     /// Tasks → Import: read a file and show the addresses found, to check before adding.
-    fn import(&mut self, ef2: bool) {
+    fn import(&mut self, ef2: Option<bool>) {
         let title = crate::i18n::t("Import").to_owned();
         // i18n: the kind of file the Import dialog lists (text files with addresses)
         let lists = crate::i18n::t("Lists of addresses").to_owned();
         let all = crate::i18n::t("All files").to_owned();
         winui::start_pick(&self.ui_ctx, "app-import", move || {
             let dialog = rfd::FileDialog::new().set_title(title);
-            let dialog = if ef2 {
-                dialog.add_filter("EF2", &["ef2"])
-            } else {
-                dialog.add_filter(lists, &["txt", "htm", "html", "csv"])
+            let dialog = match ef2 {
+                Some(true) => dialog.add_filter("EF2", &["ef2"]),
+                Some(false) => dialog.add_filter(lists, &["txt", "htm", "html", "csv"]),
+                None => {
+                    return dialog
+                        .add_filter("Metalink", &["meta4", "metalink"])
+                        .pick_file();
+                }
             };
             dialog.add_filter(all, &["*"]).pick_file()
         });
@@ -8039,8 +8080,21 @@ impl App {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let found = match std::fs::read(path) {
-            Ok(bytes) => crate::transfer::import(&String::from_utf8_lossy(&bytes)),
+        let metalink = path
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("meta4") || ext.eq_ignore_ascii_case("metalink")
+            });
+        let parsed = if metalink {
+            crate::transfer::read_metalink(path)
+        } else {
+            std::fs::read(path)
+                .map(|bytes| crate::transfer::import(&String::from_utf8_lossy(&bytes)))
+                .map_err(|error| error.to_string())
+        };
+        let found = match parsed {
+            Ok(found) => found,
             Err(e) => {
                 self.notice = Some((
                     crate::i18n::mark("Import"),
@@ -8056,7 +8110,11 @@ impl App {
             self.notice = Some((
                 crate::i18n::mark("Import"),
                 crate::i18n::fmt(
-                    crate::i18n::t("No web addresses were found in {file}."),
+                    if metalink {
+                        crate::i18n::t("No compatible Metalink downloads found in {file}.")
+                    } else {
+                        crate::i18n::t("No web addresses were found in {file}.")
+                    },
                     &[("file", &file)],
                 ),
             ));
@@ -8134,9 +8192,14 @@ impl App {
                 );
                 if let Some(i) = self.items.iter_mut().find(|i| i.id == id) {
                     i.package = Some(tag.clone());
+                    if let Some(meta) = &d.metalink {
+                        i.checksum = meta.checksum.clone();
+                        i.mirrors = meta.mirrors.clone();
+                        i.direct = true;
+                    }
                 }
                 // A name the server didn't give (none looked up) may still change.
-                if size.is_none() {
+                if size.is_none() && d.metalink.is_none() {
                     self.name_guessed(id, true);
                 }
                 self.queues[0].items.push(id);

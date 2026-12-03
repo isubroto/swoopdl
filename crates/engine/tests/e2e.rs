@@ -23,6 +23,143 @@ fn fast_opts() -> Options {
     }
 }
 
+#[tokio::test]
+async fn mirror_failover_only_publishes_the_expected_bytes() {
+    use sha2::{Digest, Sha256};
+
+    let s = server("").await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("file.bin");
+    let mut expected = vec![0; 1 << 16];
+    content::fill(7, 0, &mut expected);
+    let mut opts = fast_opts();
+    opts.checksum = Some(sdl_engine::verify::Hash {
+        algo: sdl_engine::verify::Algo::Sha256,
+        value: Sha256::digest(&expected).to_vec(),
+    });
+    opts.mirrors = vec![
+        s.url("/gen/64K/wrong.bin?seed=8").parse().unwrap(),
+        s.url("/gen/64K/right.bin?seed=7").parse().unwrap(),
+    ];
+    let req = Request {
+        url: s.url("/gen/invalid/primary.bin").parse().unwrap(),
+        headers: [
+            (reqwest::header::COOKIE, "session=test".parse().unwrap()),
+            (
+                reqwest::header::AUTHORIZATION,
+                "Bearer test".parse().unwrap(),
+            ),
+            (
+                reqwest::header::REFERER,
+                "https://primary.test/private".parse().unwrap(),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+        dest: Destination::File(dest.clone()),
+    };
+    let mut without_hash = opts.clone();
+    without_hash.checksum = None;
+    assert!(matches!(
+        Download::start(req.clone(), without_hash).wait().await,
+        Err(sdl_engine::Error::Status(s)) if s.as_u16() == 404
+    ));
+    tokio::time::timeout(SETTLE, s.settled()).await.unwrap();
+    assert!(
+        s.log()
+            .iter()
+            .all(|entry| entry.path == "/gen/invalid/primary.bin")
+    );
+
+    let mut wrong_only = opts.clone();
+    wrong_only.mirrors.truncate(1);
+    let error = Download::start(req.clone(), wrong_only)
+        .wait()
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        sdl_engine::download::Error::ChecksumMismatch(_)
+    ));
+    assert!(!dest.exists());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+    let outcome = Download::start(req, opts).wait().await.unwrap();
+    assert_eq!(outcome.path, dest);
+    assert_eq!(std::fs::read(dest).unwrap(), expected);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    tokio::time::timeout(SETTLE, s.settled()).await.unwrap();
+    let log = s.log();
+    assert!(
+        log.iter()
+            .any(|entry| entry.path == "/gen/invalid/primary.bin"
+                && entry.cookie.is_some()
+                && entry.authorization.is_some()
+                && entry.referer.is_some())
+    );
+    let mirrors: Vec<_> = log
+        .iter()
+        .filter(|entry| entry.path != "/gen/invalid/primary.bin")
+        .collect();
+    assert!(!mirrors.is_empty());
+    assert!(mirrors.iter().all(|entry| entry.cookie.is_none()
+        && entry.authorization.is_none()
+        && entry.referer.is_none()));
+}
+
+#[tokio::test]
+async fn mirror_failover_keeps_primary_resume_state_until_a_mirror_verifies() {
+    use sdl_engine::{planner::SavedSegment, state::ResumeState};
+    use sha2::{Digest, Sha256};
+
+    let s = server("").await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("file.bin");
+    let part = sdl_engine::naming::part_path(&dest);
+    let state = sdl_engine::state::state_path(&dest);
+    let primary: url::Url = s.url("/gen/invalid/primary.bin").parse().unwrap();
+    let mut expected = vec![0; 1 << 16];
+    content::fill(7, 0, &mut expected);
+    let mut partial = vec![0; expected.len()];
+    partial[..1024].copy_from_slice(&expected[..1024]);
+    std::fs::write(&part, &partial).unwrap();
+    let mut saved = ResumeState::new(
+        primary.clone(),
+        primary,
+        dest.clone(),
+        expected.len() as u64,
+        Default::default(),
+    );
+    saved.segments.push(SavedSegment {
+        start: 0,
+        cursor: 1024,
+        end: expected.len() as u64,
+    });
+    saved.write(&state).unwrap();
+    let mut opts = fast_opts();
+    opts.max_connections = 1;
+    opts.checksum = Some(sdl_engine::verify::Hash {
+        algo: sdl_engine::verify::Algo::Sha256,
+        value: Sha256::digest(&expected).to_vec(),
+    });
+    opts.mirrors = vec![s.url("/gen/64K/wrong.bin?seed=8").parse().unwrap()];
+    let dl = Download::resume(state.clone(), Default::default(), opts.clone()).unwrap();
+    assert!(matches!(
+        dl.wait().await,
+        Err(sdl_engine::Error::ChecksumMismatch(_))
+    ));
+    assert_eq!(std::fs::read(&part).unwrap(), partial);
+    assert_eq!(ResumeState::load(&state).unwrap().downloaded(), 1024);
+    assert!(!dest.exists());
+
+    opts.mirrors = vec![s.url("/gen/64K/right.bin?seed=7").parse().unwrap()];
+    let dl = Download::resume(state.clone(), Default::default(), opts).unwrap();
+    assert_eq!(dl.wait().await.unwrap().path, dest);
+    assert_eq!(std::fs::read(dest).unwrap(), expected);
+    assert!(!part.exists());
+    assert!(!state.exists());
+}
+
 /// Download `path` from `s` into a temp dir; returns the log and the verified size.
 async fn fetch(s: &LabServer, path: &str, seed: u64, opts: Options) -> (Vec<LogEntry>, u64) {
     let dir = tempfile::tempdir().unwrap();

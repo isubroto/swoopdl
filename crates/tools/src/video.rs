@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 use crate::proc::{self, ProcError};
 use crate::servers;
 
+mod native;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
     Running,
@@ -237,11 +239,19 @@ fn info_file() -> PathBuf {
 /// asked for the page (`browser`: its Referer, User-Agent and cookies, `FromBrowser::args`).
 /// Without them (#229) a page that wants a sign-in, YouTube's "confirm you're not a bot", was
 /// refused here although the video window's look-up, which had them, had listed its qualities.
-fn look_up(exe: &Path, url: &str, browser: &[String]) -> Result<(serde_json::Value, bool), String> {
+fn look_up(
+    exe: &Path,
+    url: &str,
+    browser: &[String],
+    selector: Option<&str>,
+) -> Result<(serde_json::Value, bool), String> {
     let mut args: Vec<String> = ["-J", "--no-playlist", "--no-warnings"]
         .map(String::from)
         .to_vec();
     args.extend(browser.iter().cloned());
+    if let Some(selector) = selector {
+        args.extend(["-f".to_owned(), selector.to_owned()]);
+    }
     let out = proc::look_up(exe, &args, url, std::time::Duration::from_secs(90))
         .map_err(|e| e.to_string())?;
     let info = serde_json::from_slice(&out.json)
@@ -323,6 +333,7 @@ fn supervise(
     child: &Child,
     expected: Option<u64>,
     retry: Option<&SubsRetry>,
+    mut selected: Option<(serde_json::Value, bool)>,
 ) {
     let mut ours = ours.to_vec();
     let mut dead: std::collections::BTreeSet<String> = Default::default();
@@ -334,7 +345,17 @@ fn supervise(
     while tries < 5 {
         tries += 1;
         match attempt(
-            exe, url, &ours, browser, progress, child, expected, retry, &dead, reroute,
+            exe,
+            url,
+            &ours,
+            browser,
+            progress,
+            child,
+            expected,
+            retry,
+            &dead,
+            reroute,
+            selected.take(),
         ) {
             Attempt::Stopped => return,
             Attempt::Done(f, problems, quality) => {
@@ -666,9 +687,10 @@ fn attempt(
     retry: Option<&SubsRetry>,
     dead: &std::collections::BTreeSet<String>,
     reroute: bool,
+    selected: Option<(serde_json::Value, bool)>,
 ) -> Attempt {
     let failed = |error: String, rerouted: bool| Attempt::Failed { error, rerouted };
-    let mut info = match look_up(exe, url, browser) {
+    let mut info = match selected.map_or_else(|| look_up(exe, url, browser, None), Ok) {
         Ok((v, without_cookies)) => {
             if without_cookies {
                 note(
@@ -910,6 +932,27 @@ impl VideoJob {
         subs: &Subs,
         chapters: ChapterOptions,
     ) -> Result<VideoJob, ProcError> {
+        Self::start_with_native(
+            exe, url, selector, dir, stem, rate, ffmpeg, expected, browser, subs, chapters, None,
+        )
+    }
+
+    /// Use the HTTP engine for supported direct video selections on the supplied runtime.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with_native(
+        exe: &Path,
+        url: &str,
+        selector: &str,
+        dir: &Path,
+        stem: &str,
+        rate: Option<u64>,
+        ffmpeg: Option<&Path>,
+        expected: Option<u64>,
+        browser: &proc::FromBrowser,
+        subs: &Subs,
+        chapters: ChapterOptions,
+        native: Option<(tokio::runtime::Handle, sdl_engine::Options)>,
+    ) -> Result<VideoJob, ProcError> {
         proc::safe(url)?;
         let output = dir.join(format!("{}.%(ext)s", template_text(stem)));
         // An MP3, Opus or FLAC choice (#32, #70): the best sound, converted by ffmpeg.
@@ -920,6 +963,15 @@ impl VideoJob {
         let expected = if convert.is_some() { None } else { expected };
         // Subtitles go with a picture only (none for a sound).
         let with_subs = convert.is_none() && !subs.langs.is_empty();
+        let native = native.filter(|_| {
+            convert.is_none()
+                && subs.langs.is_empty()
+                && !chapters.embed
+                && !chapters.sponsorblock
+                && browser.cookies.is_none()
+                && browser.jar.is_empty()
+                && proc::browser_cookies().is_none()
+        });
         let mut ours: Vec<String> = vec![
             "-f".into(),
             format.into(),
@@ -1009,11 +1061,34 @@ impl VideoJob {
         {
             let (progress, child) = (progress.clone(), child.clone());
             let (exe, url) = (exe.to_owned(), url.to_owned());
+            let (dir, stem) = (dir.to_owned(), stem.to_owned());
             std::thread::spawn(move || {
                 // The cookie file lives as long as the run.
                 let _cookies = cookies;
                 // A panic in here must not leave the download "running" forever.
                 let run = std::panic::AssertUnwindSafe(|| {
+                    let mut selected = None;
+                    if let Some((rt, options)) = native
+                        && !native::stopped(&progress)
+                        && let Some(selector) = selector_of(&ours)
+                        && let Ok(info) = look_up(&exe, &url, &theirs, Some(selector))
+                    {
+                        if let Some(stream) = native::direct_stream(&info.0) {
+                            note(
+                                &progress,
+                                "Downloading the selected video with the HTTP engine".into(),
+                            );
+                            if rt
+                                .block_on(native::transfer(stream, &dir, &stem, options, &progress))
+                            {
+                                return;
+                            }
+                        }
+                        selected = Some(info);
+                    }
+                    if native::stopped(&progress) {
+                        return;
+                    }
                     supervise(
                         &exe,
                         &url,
@@ -1023,6 +1098,7 @@ impl VideoJob {
                         &child,
                         expected,
                         retry.as_ref(),
+                        selected,
                     )
                 });
                 if std::panic::catch_unwind(run).is_err() {

@@ -114,6 +114,8 @@ pub struct Options {
     pub queue_limit: Option<Arc<Limiter>>,
     /// The finished file must have this hash (else the server's announced one, if any).
     pub checksum: Option<crate::verify::Hash>,
+    /// Ordered fallback URLs for an HTTP(S) GET with an explicit destination and checksum.
+    pub mirrors: Vec<Url>,
     /// Reconnect a connection far slower than the others (see `SHED_*`). Beyond IDM's rule.
     pub shed_slow: bool,
     /// Connection caps learned per host, shared by the downloads that use the same table.
@@ -230,6 +232,7 @@ impl Default for Options {
             global: None,
             queue_limit: None,
             checksum: None,
+            mirrors: Vec::new(),
             shed_slow: true,
             host_limits: None,
             ignore_mtime: false,
@@ -989,7 +992,15 @@ impl Download {
                 if crate::ftp::is_ftp(&req.url) && opts.capture_guard.is_none() {
                     run_fresh_ftp(req, opts, sh, cancel).await
                 } else {
-                    run_fresh(req, opts, sh, cancel, kept).await
+                    let fallback = match &req.dest {
+                        Destination::File(dest) => MirrorFallback::new(&req.url, dest, &opts),
+                        Destination::Dir(_) => None,
+                    };
+                    let result = run_fresh(req, opts, sh.clone(), cancel.clone(), kept, None).await;
+                    match fallback {
+                        Some(fallback) => fallback.after(result, sh, cancel).await,
+                        None => result,
+                    }
                 }
             };
             run(body, shared)
@@ -1019,10 +1030,18 @@ impl Download {
                 shared
                     .capture
                     .store(opts.capture_guard.is_some(), Ordering::SeqCst);
-                run(
-                    run_resume(saved, state_file, headers, opts, shared.clone(), cancel),
-                    shared,
-                )
+                let sh = shared.clone();
+                let body = async move {
+                    let fallback = MirrorFallback::new(&saved.url, &saved.dest, &opts);
+                    let result =
+                        run_resume(saved, state_file, headers, opts, sh.clone(), cancel.clone())
+                            .await;
+                    match fallback {
+                        Some(fallback) => fallback.after(result, sh, cancel).await,
+                        None => result,
+                    }
+                };
+                run(body, shared)
             },
         ))
     }
@@ -1653,12 +1672,17 @@ async fn run(
     result
 }
 
+mod mirrors;
+use mirrors::MirrorFallback;
+pub use mirrors::{is_mirror_checksum, is_mirror_url};
+
 async fn run_fresh(
     req: Request,
     opts: Options,
     shared: Arc<Shared>,
     cancel: CancellationToken,
     kept: Option<KeptAnswer>,
+    display_dest: Option<&Path>,
 ) -> Result<Outcome, Error> {
     let mut opts = opts;
     // The first request had to give up the browser's User-Agent (#372).
@@ -1793,7 +1817,7 @@ async fn run_fresh(
         name_for(cd.as_deref(), &final_url, unlocked.as_ref())
     })
     .await?;
-    downloading(shared, &dest, size, ranges);
+    downloading(shared, display_dest.unwrap_or(&dest), size, ranges);
     let file = Arc::new(file);
 
     // A response that explicitly declines ranges can finish on this GET without speculative

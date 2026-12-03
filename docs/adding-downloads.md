@@ -158,6 +158,10 @@ To add every link in a text file:
 
 The downloads join the **Main download queue**, ready to start (**Start** starts it too). **Tasks → Import → From IDM export file** reads an `.ef2` file, with each download's referrer and cookies.
 
+### Import Metalink files
+
+Choose **Tasks → Import → From Metalink file** or drop a `.meta4` or `.metalink` file onto the download list. Review the files in Link Grabber, then choose **Add to queue** or **Start**. The importer uses HTTP(S) sources and preserves each file's name, declared size, strongest supported whole-file checksum, and mirror order. Automatic mirror failover requires a SHA-256 or SHA-512 checksum from a trusted manifest. [HTTP mirror failover](connections-and-speed.md#http-mirror-failover)
+
 **Tasks → Link grabber...** opens the same window empty: paste text with links in it (**Ctrl+V**). See [Link grabber and archives](link-grabber.md) for the packages, the archive password and extracting archives when they are downloaded.
 
 To save your own list, use **Tasks → Export → To text file** (one address per line) or **To IDM export file**.

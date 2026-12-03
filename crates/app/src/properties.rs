@@ -18,6 +18,7 @@ pub struct Changes {
     pub login: Option<(String, String)>,
     /// A new address for a download that isn't finished (Refresh download address).
     pub address: Option<url::Url>,
+    pub mirrors: Option<Vec<url::Url>>,
     /// Move the file (finished) or its destination (not started) into this folder.
     pub move_to: Option<PathBuf>,
     /// "Through …" changed (#44): downloaded directly (true) or through the account again.
@@ -27,6 +28,8 @@ pub struct Changes {
 pub struct Properties {
     pub id: u64,
     address: String,
+    mirror_urls: String,
+    mirrors: Option<Vec<url::Url>>,
     description: String,
     referer: String,
     login: String,
@@ -45,6 +48,13 @@ impl Properties {
         Properties {
             id: item.id,
             address: item.url.to_string(),
+            mirror_urls: item
+                .mirrors
+                .iter()
+                .map(url::Url::as_str)
+                .collect::<Vec<_>>()
+                .join("\n"),
+            mirrors: None,
             description: item.description.clone(),
             referer: item.context.referer.clone().unwrap_or_default(),
             login,
@@ -72,7 +82,7 @@ impl Properties {
             ctx,
             &format!("properties-{}", self.id),
             "File Properties",
-            [477.0, 420.0],
+            [477.0, if mirror_editor(item) { 531.0 } else { 420.0 }],
             false,
             LIGHT_BG(),
             |ui, o| self.body(ui, o, icons, item),
@@ -90,6 +100,7 @@ impl Properties {
                     login: (!self.login.is_empty())
                         .then(|| (self.login.clone(), self.password.clone())),
                     address,
+                    mirrors: self.mirrors.take(),
                     move_to: self.move_to.take(),
                     direct: (self.direct != item.direct).then_some(self.direct),
                 })
@@ -105,6 +116,7 @@ impl Properties {
         let running = item.live.is_some();
         // The address can be replaced while the download isn't finished or running.
         let editable = !complete && !running;
+        let show_mirrors = mirror_editor(item);
         let ext = Path::new(&item.file_name)
             .extension()
             .map(|e| e.to_string_lossy().to_ascii_lowercase())
@@ -459,12 +471,63 @@ impl Properties {
             false,
         )
         .clicked();
+        let mut editing_mirrors = false;
+        if show_mirrors {
+            winui::etched_h(&p, o.x + 11.0, o.y + 427.0, 456.0);
+            text(
+                &p,
+                o.x + 11.0,
+                o.y + 449.0,
+                crate::i18n::t("Mirror URLs (one per line, in fallback order)"),
+                LIGHT_TEXT(),
+            );
+            editing_mirrors = winui::multiline_light(
+                ui,
+                r(o, 11.0, 456.0, 455.0, 47.0),
+                &mut self.mirror_urls,
+                "props-mirrors",
+                editable,
+            )
+            .has_focus();
+            fit(
+                ui,
+                11.0,
+                520.0,
+                crate::i18n::t("Set a trusted SHA-256 or SHA-512 hash in Verify checksum."),
+            );
+        }
         let address_ok = !editable
             || url::Url::parse(self.address.trim()).is_ok_and(|u| sdl_engine::supported(&u));
         if winui::escape_pressed(ui) {
             Outcome::Closed
-        } else if ok || winui::enter_pressed(ui) {
+        } else if ok || (!editing_mirrors && winui::enter_pressed(ui)) {
             if address_ok {
+                if show_mirrors && editable {
+                    match parse_mirrors(&self.mirror_urls, &self.address) {
+                        Some(mirrors)
+                            if mirrors.is_empty()
+                                || item
+                                    .checksum
+                                    .as_ref()
+                                    .is_some_and(sdl_engine::download::is_mirror_checksum) =>
+                        {
+                            self.mirrors = Some(mirrors);
+                        }
+                        Some(_) => {
+                            self.error = Some(
+                                crate::i18n::t(
+                                    "Set a trusted SHA-256 or SHA-512 hash in Verify checksum.",
+                                )
+                                .into(),
+                            );
+                            return Outcome::Open;
+                        }
+                        None => {
+                            self.error = Some(crate::i18n::t("Enter distinct HTTP(S) mirror URLs. HTTPS downloads require HTTPS mirrors.").into());
+                            return Outcome::Open;
+                        }
+                    }
+                }
                 Outcome::Done(())
             } else {
                 self.error =
@@ -475,6 +538,42 @@ impl Properties {
             Outcome::Open
         }
     }
+}
+
+fn mirror_editor(item: &Item) -> bool {
+    matches!(item.url.scheme(), "http" | "https")
+        && item.context.post.is_none()
+        && item.video.is_none()
+        && item.gallery.is_none()
+        && item.torrent.is_none()
+        && item.remote.is_none()
+        && item.site.is_none()
+        && item.huggingface.is_none()
+}
+
+fn parse_mirrors(text: &str, address: &str) -> Option<Vec<url::Url>> {
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .peekable();
+    if lines.peek().is_none() {
+        return Some(Vec::new());
+    }
+    let primary = url::Url::parse(address.trim()).ok()?;
+    if !matches!(primary.scheme(), "http" | "https") {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::from([primary.clone()]);
+    lines
+        .map(|line| {
+            let url = url::Url::parse(line).ok()?;
+            (sdl_engine::download::is_mirror_url(&url)
+                && (primary.scheme() != "https" || url.scheme() == "https")
+                && seen.insert(url.clone()))
+            .then_some(url)
+        })
+        .collect()
 }
 
 /// Windows' name for the file type ("BIN File", "Compressed (zipped) Folder").
@@ -504,4 +603,34 @@ fn readonly(ui: &mut Ui, rc: egui::Rect, value: &str) {
 
 fn password(ui: &mut Ui, rc: egui::Rect, value: &mut String, enabled: bool) {
     winui::password_light_on(ui, rc, value, enabled, LIGHT_BG());
+}
+
+#[cfg(test)]
+mod mirror_tests {
+    use super::parse_mirrors;
+
+    #[test]
+    fn validates_mirror_urls_in_fallback_order() {
+        let primary = "https://primary.test/file";
+        let first = "https://one.test/file";
+        let second = "https://two.test/file";
+        let mirrors = parse_mirrors(&format!(" {first}\n\n{second} "), primary).unwrap();
+        assert_eq!(mirrors[0].as_str(), first);
+        assert_eq!(mirrors[1].as_str(), second);
+        for invalid in [
+            primary.to_owned(),
+            format!("{first}\n{first}"),
+            "http://one.test/file".into(),
+            "https://user:password@one.test/file".into(),
+            "https://one.test/file#fragment".into(),
+            "ftp://one.test/file".into(),
+        ] {
+            assert!(parse_mirrors(&invalid, primary).is_none(), "{invalid}");
+        }
+        assert!(
+            parse_mirrors(" ", "ftp://primary.test/file")
+                .unwrap()
+                .is_empty()
+        );
+    }
 }

@@ -2,6 +2,15 @@
 
 This log records Swoopdl application development releases. During pre-1.0 development, patch releases can include new features and fixes. A release candidate is not considered Windows-qualified until its Windows tests pass.
 
+## [0.2.0] — HTTP mirror failover
+
+### Added
+
+- Add HTTP(S) fallback URLs in File Properties. Set a trusted SHA-256 or SHA-512 hash in **Verify checksum** to enable them.
+- Try mirrors in order after the primary source fails. Verify each replacement before saving it and keep the primary's partial download if failover fails.
+- Import Metalink files from Tasks or by dropping them onto the download list. The preview keeps filenames, sizes, checksums, and mirror order.
+- Use the segmented HTTP engine for eligible direct video and audio transfers selected by yt-dlp. Fall back to yt-dlp when needed.
+
 ## [0.1.9] — Browser integration and download refinements
 
 ### Added

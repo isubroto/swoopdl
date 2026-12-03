@@ -2,6 +2,12 @@
 
 This log records Swoopdl application development releases. During pre-1.0 development, patch releases can include new features and fixes. A release candidate is not considered Windows-qualified until its Windows tests pass.
 
+## [0.2.1] — Native HLS and DASH downloads
+
+### Added
+
+- Resume eligible on-demand HLS and DASH downloads and separate video and audio tracks with the HTTP engine. Remux the completed tracks with ffmpeg.
+
 ## [0.2.0] — HTTP mirror failover
 
 ### Added

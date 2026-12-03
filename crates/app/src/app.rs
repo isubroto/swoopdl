@@ -3079,6 +3079,17 @@ impl App {
                 }
                 let _ = std::fs::remove_file(sdl_engine::naming::part_path(&i.dest));
                 let _ = std::fs::remove_file(state_path(&i.dest));
+                if let Some(video) = &i.video {
+                    let (dest, url, selector) =
+                        (i.dest.clone(), i.url.clone(), video.selector.clone());
+                    self.rt.spawn_blocking(move || {
+                        sdl_tools::video::VideoJob::discard_native_resume(
+                            &dest,
+                            url.as_str(),
+                            &selector,
+                        );
+                    });
+                }
             }
             self.items.retain(|i| i.id != id);
             for q in &mut self.queues {
@@ -3838,7 +3849,14 @@ impl App {
             .iter()
             .find(|item| item.id == id)
             .and_then(|item| {
-                if item.downloaded > 0
+                let has_native_resume = item.video.as_ref().is_some_and(|spec| {
+                    sdl_tools::video::VideoJob::has_native_resume(
+                        &item.dest,
+                        item.url.as_str(),
+                        &spec.selector,
+                    )
+                });
+                if (item.downloaded > 0 && !has_native_resume)
                     || self.settings.browser_proxy_refused(&item.context).is_some()
                 {
                     return None;

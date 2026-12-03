@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use crate::proc::{self, ProcError};
 use crate::servers;
 
+mod adaptive;
 mod native;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -884,6 +885,27 @@ impl ChapterOptions {
 }
 
 impl VideoJob {
+    /// Whether this output has a native media checkpoint from an earlier attempt.
+    pub fn has_native_resume(dest: &Path, page: &str, selector: &str) -> bool {
+        Self::native_cache(dest, page, selector).is_some_and(|cache| cache.is_dir())
+    }
+
+    /// Delete the partial native transfer after its worker has stopped.
+    pub fn discard_native_resume(dest: &Path, page: &str, selector: &str) {
+        if let Some(cache) = Self::native_cache(dest, page, selector) {
+            adaptive::discard(&cache);
+        }
+    }
+
+    fn native_cache(dest: &Path, page: &str, selector: &str) -> Option<PathBuf> {
+        let dir = dest.parent()?;
+        let stem = dest
+            .file_stem()
+            .map(|s| s.to_string_lossy())
+            .unwrap_or("video".into());
+        Some(adaptive::cache_path(dir, &stem, page, selector))
+    }
+
     /// Download `url` in format `selector` to `dir/<stem>.<ext>`, at most `rate` bytes/s;
     /// `ffmpeg` (its exe) merges separate video and audio into an MP4. `expected`: the size the
     /// choice was shown with (every stream), so the progress starts from the whole. `browser`:
@@ -1062,12 +1084,14 @@ impl VideoJob {
             let (progress, child) = (progress.clone(), child.clone());
             let (exe, url) = (exe.to_owned(), url.to_owned());
             let (dir, stem) = (dir.to_owned(), stem.to_owned());
+            let ffmpeg = ffmpeg.map(Path::to_owned);
             std::thread::spawn(move || {
                 // The cookie file lives as long as the run.
                 let _cookies = cookies;
                 // A panic in here must not leave the download "running" forever.
                 let run = std::panic::AssertUnwindSafe(|| {
                     let mut selected = None;
+                    let mut media_cache = None;
                     if let Some((rt, options)) = native
                         && !native::stopped(&progress)
                         && let Some(selector) = selector_of(&ours)
@@ -1083,6 +1107,16 @@ impl VideoJob {
                             {
                                 return;
                             }
+                        } else if let Some(ffmpeg) = &ffmpeg
+                            && let Some(media) = adaptive::selection(&info.0)
+                        {
+                            let cache = adaptive::cache_path(&dir, &stem, &url, selector);
+                            if rt.block_on(adaptive::transfer(
+                                media, ffmpeg, &dir, &stem, &cache, options, &progress,
+                            )) {
+                                return;
+                            }
+                            media_cache = Some(cache);
                         }
                         selected = Some(info);
                     }
@@ -1099,7 +1133,12 @@ impl VideoJob {
                         expected,
                         retry.as_ref(),
                         selected,
-                    )
+                    );
+                    if matches!(progress.lock().unwrap().state, State::Done(_))
+                        && let Some(cache) = media_cache
+                    {
+                        adaptive::discard(&cache);
+                    }
                 });
                 if std::panic::catch_unwind(run).is_err() {
                     // Given up: nothing may go on downloading unseen (#79).

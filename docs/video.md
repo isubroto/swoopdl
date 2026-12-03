@@ -22,7 +22,9 @@ Any other page address that turns out to be a web page, not a file, is offered t
 
 ## yt-dlp and ffmpeg
 
-For eligible direct HTTP(S) video or audio files, yt-dlp selects the format and Swoopdl transfers it with its segmented engine. If the transfer fails, yt-dlp takes over. yt-dlp also handles HLS/DASH, separate audio and video tracks, authenticated streams, and requests for subtitles or chapters. A stopped native transfer starts over.
+yt-dlp selects the format. Swoopdl's HTTP engine can download direct media files, unencrypted on-demand HLS and DASH, and separate video and audio tracks. ffmpeg remuxes these streams without re-encoding.
+
+When you resume a stopped HLS, DASH, or separate-track download, Swoopdl reuses completed segments and tracks if the selected sources are still the same. yt-dlp handles unsupported streams, including live or authenticated streams and byte-range HLS playlists. It also handles subtitle and chapter requests and takes over if a native transfer fails.
 
 SDL offers its two helpers on its first start, and again the first time they are needed. It
 downloads them from their official releases with its own downloader, so a cut connection
@@ -54,7 +56,7 @@ Already have yt-dlp or ffmpeg for another program? Use those instead of a second
 4. Choose **Subtitles** if you want them (see below).
 5. Click **Download Now**, or **Later** to add it to the list without starting.
 
-The video then downloads like any other file, with its own row in the list and its progress window. yt-dlp brings it in over one stream of its own, so the window's connections table stays empty.
+The video gets its own row in the list and progress window. The window shows the combined progress of the selected tracks.
 
 ## Chapters
 

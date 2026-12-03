@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
-use sdl_engine::{Destination, Download, Options, Request, naming};
+use sdl_engine::{Destination, Download, Options, Request, download, naming};
 use serde_json::Value;
 use url::Url;
 
@@ -113,20 +113,25 @@ pub(super) async fn transfer(
     match download(stream, dir, stem, options, progress).await {
         Ok(()) => true,
         Err(_) if stopped(progress) => true,
-        Err(_) => {
-            {
-                let mut p = progress.lock().unwrap();
-                p.downloaded = 0;
-                p.total = None;
-                p.speed = 0.0;
-            }
-            note(
-                progress,
-                "Direct video transfer failed. Retrying with yt-dlp.".into(),
-            );
-            false
-        }
+        Err(_) => fallback(
+            progress,
+            "Direct video transfer failed. Retrying with yt-dlp.",
+        ),
     }
+}
+
+pub(super) fn fallback(progress: &Mutex<Progress>, message: &str) -> bool {
+    {
+        let mut p = progress.lock().unwrap();
+        if p.state == State::Stopped {
+            return true;
+        }
+        p.downloaded = 0;
+        p.total = None;
+        p.speed = 0.0;
+    }
+    note(progress, message.into());
+    false
 }
 
 async fn download(
@@ -160,19 +165,7 @@ async fn download(
         options,
     );
     let mut last = (Instant::now(), 0_u64);
-    loop {
-        if stopped(progress) {
-            dl.cancel();
-        }
-        let snapshot = dl.snapshot();
-        if matches!(
-            snapshot.state,
-            sdl_engine::download::State::Done
-                | sdl_engine::download::State::Failed
-                | sdl_engine::download::State::Cancelled
-        ) {
-            break;
-        }
+    let outcome = wait(dl, progress, |snapshot| {
         let now = Instant::now();
         {
             let mut p = progress.lock().unwrap();
@@ -186,9 +179,8 @@ async fn download(
                 }
             }
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let outcome = dl.wait().await?;
+    })
+    .await?;
     let mut p = progress.lock().unwrap();
     if p.state == State::Stopped {
         return Ok(());
@@ -205,6 +197,27 @@ async fn download(
     p.speed = 0.0;
     p.state = State::Done(dest);
     Ok(())
+}
+
+pub(super) async fn wait(
+    dl: Download,
+    progress: &Mutex<Progress>,
+    mut update: impl FnMut(download::Snapshot),
+) -> Result<download::Outcome, download::Error> {
+    loop {
+        if stopped(progress) {
+            dl.cancel();
+        }
+        let snapshot = dl.snapshot();
+        if matches!(
+            snapshot.state,
+            download::State::Done | download::State::Failed | download::State::Cancelled
+        ) {
+            return dl.wait().await;
+        }
+        update(snapshot);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 fn media_header(path: &Path, ext: &str) -> std::io::Result<bool> {
@@ -261,6 +274,22 @@ mod tests {
             excluded[field] = value;
             assert!(direct_stream(&excluded).is_none(), "{field}");
         }
+    }
+
+    #[test]
+    fn adaptive_selection_keeps_separate_hls_and_dash_tracks() {
+        let info = json!({"requested_downloads": [{"ext": "mp4", "requested_formats": [
+            {"format_id": "video", "url": "https://cdn.test/video?id=1", "ext": "mp4",
+             "protocol": "m3u8_native", "vcodec": "avc1", "acodec": "none"},
+            {"format_id": "audio", "url": "https://cdn.test/manifest", "ext": "m4a",
+             "protocol": "http_dash_segments", "vcodec": "none", "acodec": "mp4a",
+             "fragment_base_url": "https://cdn.test/audio/",
+             "fragments": [{"path": "init.mp4"}, {"url": "https://cdn.test/seg.m4s"}]}
+        ]}]});
+        assert!(super::super::adaptive::selection(&info).is_some());
+        let mut protected = info;
+        protected["requested_downloads"][0]["requested_formats"][1]["has_drm"] = json!(true);
+        assert!(super::super::adaptive::selection(&protected).is_none());
     }
 
     #[tokio::test]

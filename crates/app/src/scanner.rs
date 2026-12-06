@@ -105,7 +105,11 @@ impl Scanner {
     }
 }
 
-fn scan_files(program: &Path, files: &[PathBuf], cancelled: impl Fn() -> bool) -> ScanResult {
+pub(crate) fn scan_files(
+    program: &Path,
+    files: &[PathBuf],
+    cancelled: impl Fn() -> bool,
+) -> ScanResult {
     if files.is_empty() || !valid_program(program) || !program.is_file() {
         return ScanResult::Failed;
     }

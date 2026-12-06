@@ -123,6 +123,17 @@ The right-click menu has everything you can do with a download: **Open**, **Open
 
 **Move/Rename** (**Ctrl+M**) moves or renames the file of a finished download, or of one that hasn't started yet. With several downloads selected it asks for a folder and moves them all there, each under its own name.
 
+## Automatic file refresh
+
+Select one or more completed HTTP or HTTPS downloads, then right-click and choose
+**Refresh file automatically (daily)**. Swoopdl checks the files when enabled
+and every 24 hours while it is running. Choose the same option again to turn it off.
+
+Swoopdl uses HTTP validators when available and compares file contents when the
+server sends a full response. It replaces the existing file after the new copy
+passes any saved checksum and configured malware scan. Failed checks leave the
+existing file in place and appear in the download's event log.
+
 ## Verify checksum
 
 Many sites publish a checksum next to the download. Right-click the download, choose **Verify checksum...** and paste it. SDL reads MD5, SHA-1, SHA-256, SHA-512 and CRC32. A finished file is checked at once; an unfinished one is checked when its download ends. SDL then says **The file matches** or **The file does NOT match**.

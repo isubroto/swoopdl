@@ -19,6 +19,7 @@ mod droptarget;
 mod errors;
 mod extension;
 mod extractq;
+mod file_refresh;
 mod fileicons;
 mod find;
 mod gallerydlg;

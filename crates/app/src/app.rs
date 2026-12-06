@@ -88,6 +88,7 @@ enum Cmd {
     RestoreSettings,
     /// Download again from the start (File menu, right-click), after asking.
     Redownload,
+    ToggleFileRefresh,
     /// Move the file or rename it (right-click, Ctrl+M).
     MoveRename,
     /// Categories right-click (D-021): Add category, Properties, Delete (the user's only).
@@ -437,6 +438,7 @@ enum Branch {
 pub struct App {
     rt: tokio::runtime::Handle,
     items: Vec<Item>,
+    file_refresh: Option<crate::file_refresh::Active>,
     next_id: u64,
     /// The list's selection (several downloads, Ctrl / Shift).
     selection: crate::selection::Selection,
@@ -1125,6 +1127,7 @@ impl App {
         App {
             rt,
             items,
+            file_refresh: None,
             next_id,
             selection: Default::default(),
             view,
@@ -2054,6 +2057,7 @@ impl App {
     }
 
     fn route_changed(&mut self, before: &sdl_engine::Route) {
+        self.file_refresh = None;
         let note = match &self.route {
             sdl_engine::Route::Down { label } => crate::i18n::fmt(
                 // i18n: event log entry: the download stopped because the chosen network adapter (a VPN's, usually) went away; {adapter} its name
@@ -3717,6 +3721,9 @@ impl App {
                 &[("host", &crate::i18n::ltr(url.host_str().unwrap_or("?")))],
             ));
             item.url = url;
+            if let Some(refresh) = &mut item.file_refresh {
+                *refresh = Default::default();
+            }
             item.error = None;
             if item.status == Status::Error {
                 item.status = Status::Stopped;
@@ -6169,6 +6176,7 @@ impl App {
                     self.confirm_redownload = Some((id, dialogs::Confirm::new(title, text)));
                 }
             }
+            Cmd::ToggleFileRefresh => self.toggle_file_refresh(&many),
             Cmd::MoveRename => {
                 if many.len() > 1 {
                     self.move_many(many);
@@ -6910,6 +6918,8 @@ impl App {
         // Several selected: enabled when one of them can go; the others are said to stay (#333).
         let movable = chosen.iter().any(|i| can_move(i));
         let redo = it.is_some_and(|i| self.can_redownload(i.id));
+        let refreshable = any && chosen.iter().all(|i| self.can_refresh_file(i));
+        let refresh_enabled = any && chosen.iter().all(|i| i.file_refresh.is_some());
         let extractable = chosen.iter().any(|i| {
             i.status == Status::Complete
                 && i.torrent.is_none()
@@ -6933,6 +6943,12 @@ impl App {
             Sep,
             // i18n: verb: download the file again from the start
             I("Redownload", Cmd::Redownload, redo, false),
+            I(
+                "Refresh file automatically (daily)",
+                Cmd::ToggleFileRefresh,
+                refreshable || refresh_enabled,
+                refresh_enabled,
+            ),
             Sep,
             I("Resume Download", Cmd::Resume, any_resumable, false),
             I("Stop Download", Cmd::Stop, any_live, false),
@@ -8959,7 +8975,17 @@ impl App {
         if !self.can_redownload(id) {
             return;
         }
+        if self
+            .file_refresh
+            .as_ref()
+            .is_some_and(|active| active.id == id)
+        {
+            self.file_refresh = None;
+        }
         let Some(item) = self.item(id) else { return };
+        if let Some(refresh) = &mut item.file_refresh {
+            *refresh = Default::default();
+        }
         let _ = std::fs::remove_file(state_path(&item.dest));
         let _ = std::fs::remove_file(sdl_engine::naming::part_path(&item.dest));
         item.downloaded = 0;
@@ -8968,6 +8994,94 @@ impl App {
         item.note(crate::i18n::t("Downloading again from the start"));
         self.dirty = true;
         self.start(id, true);
+    }
+
+    fn can_refresh_file(&self, item: &Item) -> bool {
+        crate::file_refresh::eligible(item)
+            && self
+                .debrid_route()
+                .unlocker(&item.url, item.direct)
+                .is_none()
+    }
+
+    fn toggle_file_refresh(&mut self, ids: &[u64]) {
+        let items = self.items.iter().filter(|item| ids.contains(&item.id));
+        let enable = !items.clone().all(|item| item.file_refresh.is_some());
+        if enable && !items.clone().all(|item| self.can_refresh_file(item)) {
+            return;
+        }
+        for item in self.items.iter_mut().filter(|item| ids.contains(&item.id)) {
+            if enable {
+                item.file_refresh.get_or_insert_with(Default::default);
+            } else {
+                item.file_refresh = None;
+            }
+            self.dirty = true;
+        }
+    }
+
+    fn tick_file_refresh(&mut self, ctx: &egui::Context) {
+        let now = chrono::Utc::now().timestamp();
+        let scanner = PathBuf::from(self.settings.scanner_program.trim());
+        if let Some(mut active) = self.file_refresh.take() {
+            let current = self.items.iter().find(|item| item.id == active.id);
+            let valid = current.is_some_and(|item| {
+                item.file_refresh.is_some()
+                    && item.url == active.url
+                    && item.dest == active.dest
+                    && self.can_refresh_file(item)
+                    && !self.moving.iter().any(|(id, _, _)| *id == item.id)
+                    && scanner == active.scanner
+            });
+            if valid {
+                use tokio::sync::oneshot::error::TryRecvError;
+                let result = match active.result.try_recv() {
+                    Ok(result) => result,
+                    Err(TryRecvError::Empty) => {
+                        self.file_refresh = Some(active);
+                        return;
+                    }
+                    Err(TryRecvError::Closed) => Err("refresh worker stopped".into()),
+                };
+                if let Some(item) = self.item(active.id) {
+                    match result.and_then(|checked| checked.commit(item, now)) {
+                        Ok(true) => {
+                            item.scan_result = (!scanner.as_os_str().is_empty())
+                                .then_some(crate::scanner::ScanResult::Clean);
+                            item.note(crate::i18n::t("File refreshed automatically"));
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            if let Some(state) = &mut item.file_refresh {
+                                state.record_check(now);
+                            }
+                            item.note(crate::i18n::fmt(
+                                crate::i18n::t("Automatic file refresh failed: {error}"),
+                                &[("error", &error)],
+                            ));
+                        }
+                    }
+                    self.dirty = true;
+                }
+            }
+        }
+        if matches!(self.route, sdl_engine::Route::Down { .. }) || self.quota.blocked {
+            return;
+        }
+        let next = self.items.iter().find(|item| {
+            item.file_refresh
+                .as_ref()
+                .is_some_and(|state| state.due(now))
+                && self.can_refresh_file(item)
+                && !self.moving.iter().any(|(id, _, _)| *id == item.id)
+        });
+        if let Some(item) = next {
+            let parts =
+                self.request_parts(&item.url, item.login.as_ref(), &item.context, item.direct);
+            self.file_refresh = Some(crate::file_refresh::Active::start(
+                item, parts, scanner, &self.rt, ctx,
+            ));
+        }
     }
 
     /// Move/Rename: a Save As box at the file's place; a finished file is moved there, one
@@ -10050,6 +10164,7 @@ impl App {
             self.add_huggingface(added);
         }
         self.poll(ctx);
+        self.tick_file_refresh(ctx);
         self.poll_remote_torrents();
         // What failed in any window, told here (dialogs::tell).
         if let Some((title, text)) = dialogs::told().pop() {

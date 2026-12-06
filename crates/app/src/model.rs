@@ -353,6 +353,8 @@ pub struct Item {
     pub size: Option<u64>,
     pub downloaded: u64,
     pub status: Status,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_refresh: Option<crate::file_refresh::State>,
     pub category: Category,
     pub description: String,
     pub last_try: Option<String>,
@@ -704,6 +706,7 @@ impl Item {
             size: None,
             downloaded: 0,
             status: Status::Queued,
+            file_refresh: None,
             category,
             description: String::new(),
             last_try: None,

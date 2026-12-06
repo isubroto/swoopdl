@@ -40,6 +40,7 @@ enum Sub {
     /// Connection → New / Edit exception: (row, server, number).
     Exception(Option<usize>, String, String),
     HostProfiles(host_profiles::Edit),
+    Scanner(String),
     /// General → Download panels → Edit...: (the button over videos on, the sites it stays off).
     Panels(bool, String, String),
     /// General → Keys...: (also take the files the browser would open).
@@ -1690,15 +1691,19 @@ impl OptionsDialog {
             o.x + 32.0,
             o.y + 976.0,
             crate::i18n::t("Virus checking settings"),
-            LIGHT_DISABLED(),
+            LIGHT_TEXT(),
         );
-        winui::button_light(
+        if winui::button_light(
             ui,
             r(o, 548.0, 956.0, 112.0, 34.0),
             "Edit...",
-            ButtonKind::Disabled,
+            ButtonKind::Normal,
             false,
-        );
+        )
+        .clicked()
+        {
+            self.sub = Some(Sub::Scanner(s.scanner_program.clone()));
+        }
     }
 
     fn downloads(&mut self, ui: &mut Ui, o: Pos2) {
@@ -1834,16 +1839,20 @@ impl OptionsDialog {
             o.x + edit_x - 17.0,
             o.y + 451.0,
             crate::i18n::t("Virus checking settings"),
-            LIGHT_DISABLED(),
+            LIGHT_TEXT(),
         );
-        winui::button_light(
+        if winui::button_light(
             ui,
             r(o, edit_x, 436.0, edit_w, 21.0),
             // i18n: verb: edit the item
             "Edit...",
-            ButtonKind::Disabled,
+            ButtonKind::Normal,
             false,
-        );
+        )
+        .clicked()
+        {
+            self.sub = Some(Sub::Scanner(s.scanner_program.clone()));
+        }
     }
 
     fn connection(&mut self, ui: &mut Ui, o: Pos2) {
@@ -5488,6 +5497,70 @@ impl OptionsDialog {
     fn sub_dialog(&mut self, ctx: &egui::Context) {
         let Some(sub) = self.sub.take() else { return };
         match sub {
+            Sub::Scanner(mut program) => {
+                match window(
+                    ctx,
+                    "opt-scanner",
+                    "Virus checking settings",
+                    [460.0, 154.0],
+                    false,
+                    LIGHT_BG(),
+                    |ui, o| {
+                        let p = ui.painter().clone();
+                        text(
+                            &p,
+                            o.x + 16.0,
+                            o.y + 27.0,
+                            crate::i18n::t("Scanner executable (absolute path)"),
+                            LIGHT_TEXT(),
+                        );
+                        winui::edit_light(
+                            ui,
+                            r(o, 16.0, 35.0, 340.0, 24.0),
+                            &mut program,
+                            true,
+                            false,
+                        );
+                        if winui::button_light(
+                            ui,
+                            r(o, 367.0, 35.0, 77.0, 24.0),
+                            "Browse...",
+                            ButtonKind::Normal,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            winui::start_pick(ui.ctx(), "opt-scanner-program", || {
+                                rfd::FileDialog::new().pick_file()
+                            });
+                        }
+                        if let Some(path) = winui::picked(ui.ctx(), "opt-scanner-program") {
+                            program = path.display().to_string();
+                        }
+                        for (y, label) in [
+                            (79.0, "Leave blank to turn off post-download scanning."),
+                            (
+                                101.0,
+                                "Exit codes: 0 clean, 1 threat detected, other scan failed.",
+                            ),
+                        ] {
+                            text(&p, o.x + 16.0, o.y + y, crate::i18n::t(label), LIGHT_TEXT());
+                        }
+                        let path = program.trim();
+                        ok_cancel(
+                            ui,
+                            o,
+                            290.0,
+                            118.0,
+                            path.is_empty() || crate::scanner::valid_program(path.as_ref()),
+                        )
+                    },
+                ) {
+                    Outcome::Open => self.sub = Some(Sub::Scanner(program)),
+                    Outcome::Done(()) => self.s.scanner_program = program.trim().to_owned(),
+                    Outcome::Closed => {}
+                }
+            }
             Sub::HostProfiles(mut edit) => {
                 match edit.show(ctx, &self.queue_names, self.s.connection_limit()) {
                     Outcome::Open => self.sub = Some(Sub::HostProfiles(edit)),

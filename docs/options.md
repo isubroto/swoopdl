@@ -58,6 +58,11 @@ SDL doesn't use a temporary folder: every connection writes straight into the fi
 - **Ignore file modification time changes when resuming a download** — for servers that report a new date for the same file each time. Without it, such a server makes every resume start over.
 - **If a duplicate download link is added** — ask, add it with a numbered name, overwrite the old one, or open the finished one / resume the unfinished one.
 - **User-Agent for manually added downloads** — how SDL names itself to servers for downloads you add yourself. Downloads from the browser use the browser's own User-Agent.
+- **Virus checking settings → Edit...** — choose the absolute path to a trusted scanner executable. On Windows, choose an `.exe`. Leave the field blank to disable scanning. Save both dialogs with **OK**.
+
+Swoopdl calls the scanner with one absolute file path per invocation when a desktop download finishes. Use a scanner that returns **0** for no threats reported, **1** for a threat, and another code for an error. Swoopdl allows up to five minutes per file. A missing file, a scanner startup error, or a timeout reports a failed scan.
+
+The download list, **File Properties**, and the **Download complete** dialog show the result. Automatic archive extraction waits for the scan and requires a clean result for every scanned volume. Swoopdl records the result and leaves quarantine decisions to the scanner.
 
 ## Connection
 

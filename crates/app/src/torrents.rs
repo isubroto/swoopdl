@@ -910,7 +910,7 @@ impl Run {
         }
     }
 
-    pub fn snapshot(&self) -> Snapshot {
+    pub fn snapshot(&self, scan_files: Option<&mut Vec<PathBuf>>) -> Snapshot {
         let mut s = Snapshot {
             state: State::Probing,
             url: self.url.clone(),
@@ -989,6 +989,20 @@ impl Run {
         };
         s.error = st.error;
         self.mark_when(&t, st.phase);
+        if s.state == State::Done
+            && let Some(scan_files) = scan_files
+            && let Some((entries, chosen, _)) = t.files(&self.hash)
+        {
+            scan_files.extend(
+                entries
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(i, entry)| {
+                        !entry.padding && chosen.as_ref().is_none_or(|files| files.contains(i))
+                    })
+                    .map(|(_, entry)| self.folder.join(entry.path)),
+            );
+        }
         // Done: it stops sharing (a download manager finishes downloads; D-018), unless the
         // person chose to keep sharing.
         if s.state == State::Done && !self.keep_sharing {
@@ -1145,15 +1159,15 @@ mod tests {
             false,
         );
         run.cancel();
-        assert_eq!(run.snapshot().state, State::Probing);
+        assert_eq!(run.snapshot(None).state, State::Probing);
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while run.snapshot().state == State::Probing {
+            while run.snapshot(None).state == State::Probing {
                 tokio::task::yield_now().await;
             }
         })
         .await
         .unwrap();
-        assert_eq!(run.snapshot().state, State::Cancelled);
+        assert_eq!(run.snapshot(None).state, State::Cancelled);
         assert!(host.cell.lock().await.is_none());
     }
 

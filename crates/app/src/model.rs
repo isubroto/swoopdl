@@ -361,6 +361,10 @@ pub struct Item {
     /// The hash the finished file must have (Verify checksum…; beyond IDM, D-015).
     #[serde(default)]
     pub checksum: Option<sdl_engine::verify::Hash>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan_result: Option<crate::scanner::ScanResult>,
+    #[serde(skip)]
+    pub scan_pending: Option<crate::scanner::Pending>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirrors: Vec<Url>,
     /// When the download was added ("Added" column), as `Last Try Date` is written. Downloads
@@ -526,10 +530,10 @@ fn tool_snapshot(p: sdl_tools::video::Progress, url: &Url) -> sdl_engine::Snapsh
 
 impl Job {
     /// The engine's view, or one made from yt-dlp's progress (one segment, no connections).
-    pub fn snapshot(&self) -> sdl_engine::Snapshot {
+    fn snapshot(&self, scan_files: Option<&mut Vec<PathBuf>>) -> sdl_engine::Snapshot {
         match self {
             Job::File(d) => d.snapshot(),
-            Job::Torrent(t) => t.snapshot(),
+            Job::Torrent(t) => t.snapshot(scan_files),
             Job::Remote(r) => r.snapshot(),
             Job::Video { job, url } => tool_snapshot(job.progress(), url),
             Job::Gallery { job, url } => tool_snapshot(job.progress(), url),
@@ -706,6 +710,8 @@ impl Item {
             error: None,
             resumable: None,
             checksum: None,
+            scan_result: None,
+            scan_pending: None,
             mirrors: Vec::new(),
             added: Some(now_stamp()),
             own_limit: None,
@@ -746,11 +752,11 @@ impl Item {
     }
 
     /// Pull the engine's snapshot into the row. Returns true when the download just ended.
-    pub fn poll(&mut self) -> bool {
+    pub fn poll(&mut self, mut scan_files: Option<&mut Vec<PathBuf>>) -> bool {
         let Some(live) = &mut self.live else {
             return false;
         };
-        let s = live.dl.snapshot();
+        let s = live.dl.snapshot(scan_files.as_deref_mut());
         // A seed request may find missing files and turn into a download.
         if live.seed_only
             && s.state == State::Downloading
@@ -819,6 +825,21 @@ impl Item {
                 self.error = s.failure.as_ref().map(crate::errors::describe).or(s.error);
                 if status == Status::Complete {
                     self.downloaded = self.size.unwrap_or(self.downloaded);
+                    if !live.seed_only {
+                        self.scan_result = None;
+                        if let Some(files) = scan_files {
+                            match &live.dl {
+                                Job::File(_) => files.push(self.dest.clone()),
+                                Job::Video { job, .. } => {
+                                    files.push(self.dest.clone());
+                                    files.extend(job.progress().side_files);
+                                }
+                                Job::Gallery { job, .. } => files.extend(job.saved()),
+                                Job::Remote(job) => files.extend(job.saved_files()),
+                                Job::Torrent(_) => {} // Collected before the run leaves its session.
+                            }
+                        }
+                    }
                 }
                 // A video and its subtitles (#68), marked as downloaded from the web once
                 // yt-dlp has saved them, as the engine's files are as they are created.
@@ -874,6 +895,7 @@ impl Item {
     /// may start again: it fetches the files not there yet, #58).
     pub fn can_start(&self) -> bool {
         self.live.is_none()
+            && self.scan_pending.is_none()
             && (matches!(
                 self.status,
                 Status::Queued | Status::Stopped | Status::Error
@@ -948,6 +970,14 @@ impl Item {
     }
 
     pub fn status_text(&self) -> String {
+        if self.scan_pending.is_some() {
+            return crate::i18n::t("Scanning for malware...").into();
+        }
+        if self.status == Status::Complete
+            && let Some(result) = self.scan_result
+        {
+            return result.text().into();
+        }
         if let Some(at) = self.at_service() {
             return at;
         }
@@ -980,6 +1010,19 @@ impl Item {
                 _ => String::new(),
             },
         }
+    }
+
+    pub fn set_scan_result(&mut self, result: crate::scanner::ScanResult) {
+        self.scan_result = Some(result);
+        self.note(result.text());
+    }
+
+    pub fn completion_notices(&self) -> Vec<String> {
+        let mut notices = self.notices.clone();
+        if let Some(result) = self.scan_result {
+            notices.insert(0, result.text().into());
+        }
+        notices
     }
 
     pub fn time_left(&self) -> String {

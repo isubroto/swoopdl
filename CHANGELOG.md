@@ -5,6 +5,7 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 ## [Unreleased]
 
 ### Added
+- Configure a malware scanner under **Options → Downloads → Virus checking settings**. Scan results appear in download history and the completion dialog.
 
 - Use **Preview** in Download File Info to list a remote ZIP and save individual files with HTTP byte ranges.
 - Import browser **Copy as cURL** commands for HTTP and HTTPS GET downloads from **Tasks → Import cURL**. Right-click an eligible download and choose **Copy as cURL** to export a Bash-compatible command.

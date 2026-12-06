@@ -50,6 +50,7 @@ mod renderer;
 mod rss;
 mod rssdlg;
 mod scale;
+mod scanner;
 mod scheduler;
 mod schemes;
 mod scrollbar;

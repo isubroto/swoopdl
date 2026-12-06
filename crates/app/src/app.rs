@@ -229,7 +229,9 @@ fn move_file(from: &std::path::Path, to: &std::path::Path) -> Result<(), String>
 
 /// Whether Move/Rename can take a download now: a finished file, or nothing of it come in yet.
 fn can_move(i: &Item) -> bool {
-    i.live.is_none() && (i.status == Status::Complete || i.downloaded == 0)
+    i.live.is_none()
+        && i.scan_pending.is_none()
+        && (i.status == Status::Complete || i.downloaded == 0)
 }
 
 /// What is said when a download can't move, or stays while the others of a selection move.
@@ -517,6 +519,7 @@ pub struct App {
     assistive_checked: Option<Instant>,
     /// Archives extracted when their download completes (#37).
     extracts: crate::extractq::Extracts,
+    scanner: crate::scanner::Scanner,
     /// Add category / Properties from the Categories tree.
     category_dlg: Option<crate::categories::CategoryDialog>,
     /// The category dialog was opened by Download File Info's "+" (its result is picked there).
@@ -1169,6 +1172,7 @@ impl App {
             huggingface,
             assistive_checked: None,
             extracts: Default::default(),
+            scanner: Default::default(),
             queue_pick: None,
             drop_target: None,
             drops: Default::default(),
@@ -1784,6 +1788,7 @@ impl App {
                 // It finished behind the dialog: its box now.
                 if self.settings.show_complete
                     && let Some(i) = self.items.iter().find(|i| i.id == id)
+                    && i.scan_pending.is_none()
                 {
                     self.complete.push(Complete {
                         id,
@@ -1791,7 +1796,7 @@ impl App {
                         path: i.dest.clone(),
                         size: i.size.unwrap_or(i.downloaded),
                         dont_show: false,
-                        notices: i.notices.clone(),
+                        notices: i.completion_notices(),
                         seen: false,
                     });
                 }
@@ -2814,7 +2819,10 @@ impl App {
         let rt = self.rt.clone();
         let Some(item) = self.item(id) else { return };
         // A finished gallery may start again: it fetches the files not there yet (#58).
-        if item.live.is_some() || (item.status == Status::Complete && item.gallery.is_none()) {
+        if item.live.is_some()
+            || item.scan_pending.is_some()
+            || (item.status == Status::Complete && item.gallery.is_none())
+        {
             return;
         }
         // A video from a page: yt-dlp, not the engine.
@@ -3730,7 +3738,7 @@ impl App {
     /// A failure says why.
     fn start_move(&mut self, id: u64, target: PathBuf) {
         let Some(item) = self.item(id) else { return };
-        if target == item.dest {
+        if target == item.dest || item.scan_pending.is_some() {
             return;
         }
         if item.status != Status::Complete {
@@ -5513,6 +5521,9 @@ impl App {
 
     fn member_of(&self, i: &Item, now: Instant) -> Member {
         let id = i.id;
+        if i.scan_pending.is_some() {
+            return Member::Running;
+        }
         if self.creator_pending.contains(&id) && i.live.is_none() {
             return Member::Held;
         }
@@ -6203,14 +6214,43 @@ impl App {
         let mut finished = Vec::new();
         let mut failed = Vec::new();
         let mut any_live = false;
+        let scanner_program = self.settings.scanner_program.trim();
         for i in &mut self.items {
+            if let Some(pending) = &mut i.scan_pending {
+                use tokio::sync::oneshot::error::TryRecvError;
+                let result = match pending.try_recv() {
+                    Ok(result) => result,
+                    Err(TryRecvError::Closed) => crate::scanner::ScanResult::Failed,
+                    Err(TryRecvError::Empty) => {
+                        any_live = true;
+                        continue;
+                    }
+                };
+                i.scan_pending = None;
+                i.set_scan_result(result);
+                self.dirty = true;
+                finished.push(i.id);
+                continue;
+            }
             let seed_only = i.live.as_ref().is_some_and(|live| live.seed_only);
-            if i.poll() {
+            let mut files = Vec::new();
+            let scan = !seed_only && !scanner_program.is_empty();
+            if i.poll(scan.then_some(&mut files)) {
                 self.dirty = true;
                 match i.status {
                     Status::Complete => {
                         if !seed_only {
                             self.statistics.record(i, chrono::Local::now().date_naive());
+                        }
+                        if scan {
+                            i.scan_pending = self.scanner.start(scanner_program.into(), files, ctx);
+                            if i.scan_pending.is_some() {
+                                // A restart keeps the fact that a verdict was still outstanding.
+                                i.scan_result = Some(crate::scanner::ScanResult::Interrupted);
+                                any_live = true;
+                                continue;
+                            }
+                            i.set_scan_result(crate::scanner::ScanResult::Failed);
                         }
                         finished.push(i.id);
                     }
@@ -6273,7 +6313,7 @@ impl App {
                     path: i.dest.clone(),
                     size: i.size.unwrap_or(i.downloaded),
                     dont_show: false,
-                    notices: i.notices.clone(),
+                    notices: i.completion_notices(),
                     seen: false,
                 });
             }
@@ -8112,6 +8152,9 @@ impl App {
             return;
         };
         self.selection.set(id);
+        if i.scan_pending.is_some() {
+            return;
+        }
         if i.status == Status::Complete {
             self.complete.push(Complete {
                 id,
@@ -8119,7 +8162,7 @@ impl App {
                 path: i.dest.clone(),
                 size: i.size.unwrap_or(i.downloaded),
                 dont_show: false,
-                notices: i.notices.clone(),
+                notices: i.completion_notices(),
                 seen: false,
             });
         } else if i.live.is_none() {
@@ -8905,10 +8948,9 @@ impl App {
     /// Can this download be fetched again from the start? A file download that isn't running
     /// (torrents re-check their data instead; a video's file is yt-dlp's to replace).
     fn can_redownload(&self, id: u64) -> bool {
-        self.items
-            .iter()
-            .find(|i| i.id == id)
-            .is_some_and(|i| i.live.is_none() && i.torrent.is_none() && i.video.is_none())
+        self.items.iter().find(|i| i.id == id).is_some_and(|i| {
+            i.live.is_none() && i.scan_pending.is_none() && i.torrent.is_none() && i.video.is_none()
+        })
     }
 
     /// Download again from the start: the partial state goes; a finished file is replaced when

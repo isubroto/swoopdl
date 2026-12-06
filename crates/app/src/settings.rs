@@ -255,6 +255,8 @@ pub struct Settings {
     /// 3 complete → show the complete dialog, else resume.
     pub duplicate_action: u8,
     pub user_agent: String,
+    /// Absolute path to the optional post-download malware scanner.
+    pub scanner_program: String,
     /// Connection: per-server connection limits (server, number).
     pub conn_exceptions: Vec<(String, u32)>,
     /// Proxy / Socks: 0 none, 1 system, 2 automatic script, 3 manual.
@@ -481,6 +483,7 @@ impl Default for Settings {
             ignore_mtime: false,
             duplicate_action: 0,
             user_agent: sdl_engine::download::DEFAULT_USER_AGENT.into(),
+            scanner_program: String::new(),
             conn_exceptions: Vec::new(),
             host_profiles: Vec::new(),
             proxy_from_browser: true,

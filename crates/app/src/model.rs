@@ -611,6 +611,8 @@ pub struct VideoSpec {
 pub struct Live {
     pub dl: Job,
     pub rate: f64,
+    /// An already complete torrent can run again just to seed.
+    pub seed_only: bool,
     sample: (Instant, u64),
     /// The engine's last event already copied into the item's log.
     seen: u64,
@@ -620,6 +622,7 @@ impl Live {
     pub fn new(dl: Job, downloaded: u64) -> Self {
         Live {
             dl,
+            seed_only: false,
             seen: 0,
             rate: 0.0,
             sample: (Instant::now(), downloaded),
@@ -748,6 +751,13 @@ impl Item {
             return false;
         };
         let s = live.dl.snapshot();
+        // A seed request may find missing files and turn into a download.
+        if live.seed_only
+            && s.state == State::Downloading
+            && s.size.is_some_and(|size| s.downloaded < size)
+        {
+            live.seed_only = false;
+        }
         // The service's id for a torrent sent to it (#44), kept to continue after a restart.
         if let (Job::Remote(r), Some(spec)) = (&live.dl, self.remote.as_mut())
             && spec.transfer.is_none()

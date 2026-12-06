@@ -55,6 +55,7 @@ mod selection;
 mod settings;
 mod site_grabber;
 mod site_grabber_jobs;
+mod statistics;
 mod store;
 mod theme;
 mod themefile;

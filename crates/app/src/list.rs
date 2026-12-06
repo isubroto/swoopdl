@@ -16,11 +16,6 @@ use crate::winui::{self, fill_l as fill, text_font};
 pub fn header_h() -> f32 {
     crate::theme::metrics().list_header
 }
-/// A row's height (the theme's size; 17 in the classic look).
-pub fn row_h() -> f32 {
-    crate::theme::metrics().list_row
-}
-
 // The active theme's colours (crate::palette, #45).
 themed! {
     /// The list's border (it was #828790 in dark too): the lists' and tables' one edge.
@@ -170,6 +165,8 @@ pub struct ListState {
     pub sort: Option<(usize, bool)>,
     /// Vertical scroll in px (shown snapped to whole rows, as a Win32 list view scrolls).
     pub scroll: f32,
+    /// Row height at which the vertical scroll was measured.
+    row_height: Option<f32>,
     /// Horizontal scroll in px.
     pub hscroll: f32,
     drag: Option<HeaderDrag>,
@@ -201,6 +198,7 @@ impl Default for ListState {
             visible: [true; COLS],
             sort: None,
             scroll: 0.0,
+            row_height: None,
             hscroll: 0.0,
             drag: None,
             // The list has the keys from the start (as Explorer's does), not after a click.
@@ -228,6 +226,22 @@ pub struct Layout {
 }
 
 impl ListState {
+    fn update_row_height(&mut self, theme_height: f32, compact: bool) -> f32 {
+        let theme_height = theme_height.max(1.0);
+        let height = if compact {
+            (theme_height * 0.7).round().max(16.0).min(theme_height)
+        } else {
+            theme_height
+        };
+        if let Some(previous) = self.row_height.replace(height)
+            && previous != height
+        {
+            self.scroll = self.scroll / previous * height;
+            self.marquee = None;
+        }
+        height
+    }
+
     /// Does the list have the keys? (A click elsewhere, or Tab to the Categories tree,
     /// takes them.)
     pub fn has_keys(&self) -> bool {
@@ -368,6 +382,7 @@ fn keyboard(
     rows: &[Row],
     focus: Option<usize>,
     client_h: f32,
+    row_height: f32,
     out: &mut ListResponse,
 ) -> bool {
     let n = rows.len();
@@ -382,9 +397,9 @@ fn keyboard(
     if !st.focused {
         return false;
     }
-    let page = ((client_h - row_h()) / row_h()).floor().max(1.0) as isize;
+    let page = ((client_h - row_height) / row_height).floor().max(1.0) as isize;
     // The first row in view (the list scrolls by whole rows).
-    let top = (st.scroll / row_h()).round() as isize;
+    let top = (st.scroll / row_height).round() as isize;
     let last = n as isize - 1;
     let cur = focus.map(|s| s as isize);
     let (to, mods) = ui.input(|i| {
@@ -494,10 +509,12 @@ pub fn show(
     selected: &[bool],
     focus: Option<usize>,
     icons: &mut ShellIcons,
+    compact_rows: bool,
     // The Status cell's tip for row `i` (asked for the row under the pointer only).
     status_tip: &dyn Fn(usize) -> String,
 ) -> ListResponse {
     let mut out = ListResponse::default();
+    let row_height = st.update_row_height(crate::theme::metrics().list_row, compact_rows);
     // `outer` and everything below are English (the main window's layout): each part is made where
     // it is on screen (`screen`, `fill`, `text_font`), and the pointer is read in English to find
     // the column or row under it.
@@ -541,8 +558,8 @@ pub fn show(
     // content overflows the room the other one leaves.
     let content_w: f32 = st.shown().iter().map(|c| st.widths[*c]).sum();
     let (client_w, client_h) = (cr - cl + 1.0, cb - ct + 1.0);
-    let rows_h = rows.len() as f32 * row_h();
-    let menu_key = keyboard(ui, st, rows, focus, client_h, &mut out);
+    let rows_h = rows.len() as f32 * row_height;
+    let menu_key = keyboard(ui, st, rows, focus, client_h, row_height, &mut out);
     let (mut need_v, mut need_h) = (false, false);
     for _ in 0..2 {
         // An empty list has nothing to scroll to (its empty state is centred in the view).
@@ -804,10 +821,10 @@ pub fn show(
     }
     let bp = p.with_clip_rect(screen(body));
     // Fully visible rows; the list scrolls by whole rows until the last one is fully shown.
-    let page_rows = (body.height() / row_h()).floor().max(1.0);
-    let max_scroll = (rows.len() as f32 - page_rows).max(0.0) * row_h();
+    let page_rows = (body.height() / row_height).floor().max(1.0);
+    let max_scroll = (rows.len() as f32 - page_rows).max(0.0) * row_height;
     if resp.hovered() {
-        st.scroll += winui::wheel_rows(ui, row_h(), page_rows) * row_h();
+        st.scroll += winui::wheel_rows(ui, row_height, page_rows) * row_height;
         st.hscroll -= ui.input(|i| i.smooth_scroll_delta.x);
     }
     // Rows out of view are there for screen readers too (#111), as many as `reachable_rows`
@@ -818,25 +835,25 @@ pub fn show(
         .ctx()
         .accesskit_node_builder(resp.id, |n| n.set_size_of_set(rows.len()))
         .is_some();
-    let page = (body.height() / row_h()).floor().max(1.0) as usize;
-    let reach = winui::reachable_rows(rows.len(), (st.scroll / row_h()).round() as usize, page);
+    let page = (body.height() / row_height).floor().max(1.0) as usize;
+    let reach = winui::reachable_rows(rows.len(), (st.scroll / row_height).round() as usize, page);
     if a11y && let Some(idx) = winui::row_asked_for(ui, reach.clone(), row_id) {
         st.scroll_to = Some(idx);
     }
     if let Some(row) = st.scroll_to.take() {
-        let top = row as f32 * row_h();
+        let top = row as f32 * row_height;
         if top < st.scroll {
             st.scroll = top;
-        } else if top + row_h() > st.scroll + page_rows * row_h() {
-            st.scroll = top + row_h() - page_rows * row_h();
+        } else if top + row_height > st.scroll + page_rows * row_height {
+            st.scroll = top + row_height - page_rows * row_height;
         }
     }
     st.scroll = st.scroll.clamp(0.0, max_scroll);
     st.hscroll = st.hscroll.clamp(0.0, (content_w - row_w).max(0.0)).round();
-    let shown_scroll = (st.scroll / row_h()).round() * row_h();
-    let first = (shown_scroll / row_h()).floor() as usize;
+    let shown_scroll = (st.scroll / row_height).round() * row_height;
+    let first = (shown_scroll / row_height).floor() as usize;
     let offset = 0.0;
-    let visible = (body.height() / row_h()).ceil() as usize + 1;
+    let visible = (body.height() / row_height).ceil() as usize + 1;
     let last_right = cols.last().map_or(cl, |s| s.2);
     // Calculate hover once for the visible rows. This is a paint-only affordance, not a
     // new click target or selection state; empty space remains non-selectable.
@@ -844,7 +861,7 @@ pub fn show(
         resp.hover_pos()
             .map(english)
             .filter(|q| body.contains(*q) && q.x <= last_right)
-            .map(|q| ((q.y - body_top + shown_scroll) / row_h()).floor() as usize)
+            .map(|q| ((q.y - body_top + shown_scroll) / row_height).floor() as usize)
     } else {
         None
     };
@@ -863,10 +880,10 @@ pub fn show(
     );
     rows_ui.set_clip_rect(Rect::NOTHING);
     let expose_row = |idx: usize, row: &Row, picked: bool| {
-        let top = body_top + (idx as f32 - first as f32) * row_h() - offset;
+        let top = body_top + (idx as f32 - first as f32) * row_height - offset;
         let bounds = screen(Rect::from_min_size(
             pos2(cl, top),
-            egui::vec2(rr - cl, row_h()),
+            egui::vec2(rr - cl, row_height),
         ));
         rows_ui.interact(bounds, row_id(idx), egui::Sense::hover());
         let spoken = [0usize, 3, 2]
@@ -908,7 +925,7 @@ pub fn show(
     expose_out_of_view(reach.start..reach.end.min(first));
     for k in 0..visible {
         let idx = first + k;
-        let top = body_top + k as f32 * row_h() - offset;
+        let top = body_top + k as f32 * row_height - offset;
         if let Some(row) = rows.get(idx) {
             let picked = selected.get(idx).copied().unwrap_or(false);
             expose_row(idx, row, picked);
@@ -916,7 +933,7 @@ pub fn show(
             if branded && !picked && idx % 2 == 1 && last_right - cl > 8.0 {
                 let row_rect = screen(Rect::from_min_max(
                     pos2(cl + 2.0, top + 1.0),
-                    pos2(last_right - 3.0, top + row_h() - 1.0),
+                    pos2(last_right - 3.0, top + row_height - 1.0),
                 ));
                 bp.rect_filled(
                     row_rect,
@@ -930,7 +947,7 @@ pub fn show(
                     cl,
                     top,
                     last_right - 1.0,
-                    top + row_h() - 2.0,
+                    top + row_height - 2.0,
                     crate::theme::colors().subtle_hot,
                 );
             }
@@ -939,7 +956,7 @@ pub fn show(
             let has_focus = focus == Some(idx) && st.focused && keys_in_use;
             if sel || has_focus {
                 // Draw the selection and focus above the row's grid line.
-                let (right, bottom) = (last_right - 1.0, top + row_h() - 2.0);
+                let (right, bottom) = (last_right - 1.0, top + row_height - 2.0);
                 if sel {
                     fill(&bp, cl, top, right, bottom, SELECTED());
                 }
@@ -964,7 +981,7 @@ pub fn show(
                 }
             } else if picked {
                 // Keep the inactive selection visible when Find, Properties, or a menu has focus.
-                let bottom = top + row_h() - 2.0;
+                let bottom = top + row_height - 2.0;
                 fill(
                     &bp,
                     cl,
@@ -981,7 +998,7 @@ pub fn show(
                         ui,
                         &bp,
                         row.icon.clone(),
-                        pos2(x0 + 4.0, top + ((row_h() - 16.0) / 2.0).floor()),
+                        pos2(x0 + 4.0, top + ((row_height - 16.0) / 2.0).floor()),
                     );
                     x0 + 22.0
                 } else {
@@ -992,16 +1009,17 @@ pub fn show(
                         ui,
                         &bp,
                         IconKey::Silk("page_white_stack"),
-                        pos2(x0 + 2.0, top + ((row_h() - 16.0) / 2.0).floor()),
+                        pos2(x0 + 2.0, top + ((row_height - 16.0) / 2.0).floor()),
                     );
                 }
-                let cell = Rect::from_min_max(pos2(*x0, top), pos2(*x1 - 1.0, top + row_h()));
+                let cell = Rect::from_min_max(pos2(*x0, top), pos2(*x1 - 1.0, top + row_height));
                 if *c == SOURCE {
                     let cut = chip(
                         &bp.with_clip_rect(screen(cell.intersect(body))),
                         &font,
                         (*x0, *x1),
                         top,
+                        row_height,
                         &row.cells[*c],
                     );
                     let hovered = resp
@@ -1043,13 +1061,13 @@ pub fn show(
                 } else {
                     TEXT()
                 };
-                let baseline = top + (row_h() + 7.0) / 2.0;
+                let baseline = top + (row_height + 7.0) / 2.0;
                 text_font(&clip, font.clone(), tx, baseline, &s, ink);
             }
         }
         // The grid line is the item's own last row (top + 16), so icons are not clipped; in
         // both modes (dark changes only colours).
-        let gy = top + row_h() - 1.0;
+        let gy = top + row_height - 1.0;
         // An empty list has no grid (the empty state stands alone).
         if !rows.is_empty() {
             fill(
@@ -1116,7 +1134,7 @@ pub fn show(
             pos2(rr + 1.0, ct),
             pos2(cr + 1.0, rb + 1.0),
         ));
-        let mut pos_rows = shown_scroll / row_h();
+        let mut pos_rows = shown_scroll / row_height;
         if scrollbar::bar(
             ui,
             egui::Id::unique("list-vbar"),
@@ -1127,7 +1145,7 @@ pub fn show(
             1.0,
             &mut pos_rows,
         ) {
-            st.scroll = pos_rows.round() * row_h();
+            st.scroll = pos_rows.round() * row_height;
             ui.ctx().request_repaint();
         }
     }
@@ -1161,7 +1179,7 @@ pub fn show(
         if !body.contains(pos) || pos.x > last_right {
             return None;
         }
-        let idx = ((pos.y - body_top + shown_scroll) / row_h()).floor() as usize;
+        let idx = ((pos.y - body_top + shown_scroll) / row_height).floor() as usize;
         (idx < rows.len()).then_some(idx)
     };
     let mods = ui.input(|i| i.modifiers);
@@ -1201,7 +1219,7 @@ pub fn show(
         let at = focus.map_or(body.left_top() + egui::vec2(20.0, 4.0), |f| {
             pos2(
                 cl + 20.0,
-                (body_top + (f as f32 + 1.0) * row_h() - shown_scroll)
+                (body_top + (f as f32 + 1.0) * row_height - shown_scroll)
                     .clamp(body.top(), body.bottom()),
             )
         });
@@ -1225,7 +1243,7 @@ pub fn show(
     if let Some((start, add)) = st.marquee {
         if let Some(pp) = pointer {
             let dt = ui.input(|i| i.stable_dt).min(0.1);
-            let step = 30.0 * row_h() * dt;
+            let step = 30.0 * row_height * dt;
             if pp.y < body.top() {
                 st.scroll = (st.scroll - step).max(0.0);
                 ui.ctx().request_repaint();
@@ -1238,8 +1256,8 @@ pub fn show(
             let (x0, x1) = (start.x.min(now.x), start.x.max(now.x));
             let touches_columns = x0 <= last_right + st.hscroll && x1 >= cl + st.hscroll;
             let picked: Vec<usize> = if touches_columns {
-                let first = (y0.max(0.0) / row_h()).floor() as usize;
-                let last = (y1.max(0.0) / row_h()).floor() as usize;
+                let first = (y0.max(0.0) / row_height).floor() as usize;
+                let last = (y1.max(0.0) / row_height).floor() as usize;
                 (first..=last.min(rows.len().saturating_sub(1)))
                     .filter(|i| *i < rows.len())
                     .collect()
@@ -1324,6 +1342,7 @@ fn chip(
     font: &egui::FontId,
     (x0, x1): (f32, f32),
     top: f32,
+    row_height: f32,
     label: &str,
 ) -> bool {
     if label.is_empty() {
@@ -1339,9 +1358,9 @@ fn chip(
     // Room: the pill starts 5 px in, pads its text 6 px each side, and ends 3 px before the cell.
     let label = &winui::ellipsize(p, font, full, (x1 - x0 - 5.0 - 12.0 - 3.0).max(0.0));
     let w = winui::text_width_font(p, font.clone(), label).round();
-    let pill_h = (row_h() - 4.0).min(24.0);
+    let pill_h = (row_height - 4.0).min(24.0);
     let pill = Rect::from_min_size(
-        pos2(x0 + 5.0, top + (row_h() - pill_h) / 2.0),
+        pos2(x0 + 5.0, top + (row_height - pill_h) / 2.0),
         egui::vec2(w + 12.0, pill_h),
     );
     p.rect_filled(winui::rect(pill), pill_h / 2.0, fill);
@@ -1349,7 +1368,7 @@ fn chip(
         p,
         font.clone(),
         pill.left() + 6.0,
-        top + (row_h() + 7.0) / 2.0,
+        top + (row_height + 7.0) / 2.0,
         label,
         crate::theme::colors().chip_text,
     );
@@ -1581,6 +1600,19 @@ fn move_column(st: &mut ListState, cols: &[(usize, f32, f32)], col: usize, x: f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_density_keeps_the_same_scroll_position_in_rows() {
+        let mut list = ListState::default();
+        assert_eq!(list.update_row_height(40.0, false), 40.0);
+        list.scroll = 480.0;
+
+        let dense_height = list.update_row_height(40.0, true);
+        assert!(dense_height < 40.0);
+        assert_eq!(list.scroll / dense_height, 12.0);
+        assert_eq!(list.update_row_height(40.0, false), 40.0);
+        assert_eq!(list.scroll, 480.0);
+    }
 
     #[test]
     fn data_cells_keep_their_own_direction() {

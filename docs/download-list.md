@@ -12,6 +12,17 @@ is empty it says why: nothing in this category or queue, or the column filters h
 SDL opens where you left it: the window's place and size, the Categories pane, its open
 branches and the category or queue you were looking at.
 
+**View → Compact workspace** hides the Categories pane and shortens the transfer header in themes
+that show one. Choose **View → Show categories** to reopen the pane and leave the compact workspace.
+**View → Compact rows** fits more transfers in either workspace. SDL remembers both choices.
+
+## Download statistics
+
+Open **View → Download statistics** for completed-download counts and sizes by local completion
+day, source host, or category. Totals survive restarts and removing completed rows. Each successful
+redownload adds another completion. Tracking starts with new completions and excludes downloads
+from private browser windows. Custom categories use their name at completion.
+
 ## Columns
 
 ![The download list with its columns: Source, File Name, Q, Size, Status, Time left, Transfer rate and more](images/help/list-columns.webp)

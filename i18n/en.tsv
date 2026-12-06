@@ -599,6 +599,12 @@
 	Busy, try later	Busy, try later
 #. message or event log entry in the main window
 	by batch download	by batch download
+#. text in statistics.rs
+	By category	By category
+#. text in statistics.rs
+	By day	By day
+#. text in statistics.rs
+	By host	By host
 #. message or event log entry in the main window
 	by Link grabber	by Link grabber
 #. text in countries.rs
@@ -642,7 +648,7 @@
 	Categories	Categories
 #. page title in the Options window
 	Categories, file types, folders	Categories, file types, folders
-#. text in a dialog box; text in the Options window; text in remote.rs
+#. text in a dialog box; text in the Options window; text in remote.rs; text in statistics.rs
 #. remote control page (on a phone): label of the category choice for a new download
 	Category	Category
 #. text in categories.rs
@@ -831,6 +837,8 @@
 	Complete	Complete
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Completed	Completed
+#. text in statistics.rs
+	Completed downloads	Completed downloads
 #. text in the download list (sizes, speeds, status)
 #. category name: compressed archives (zip, rar, 7z)
 	Compressed	Compressed
@@ -943,6 +951,8 @@
 	Date order:	Date order:
 #. page title in the Options window
 	Dates and times	Dates and times
+#. text in statistics.rs
+	Day	Day
 #. text in the Options window
 #. a date's order: day first (30/10/2026)
 	Day, month, year	Day, month, year
@@ -1100,6 +1110,8 @@
 #. text in rssdlg.rs
 #. RSS feeds window: the tab of the rules that add articles by themselves
 	Download rules	Download rules
+#. text in statistics.rs
+	Download statistics	Download statistics
 #. text in a download's progress window
 #. tab title: how the download is going
 	Download status	Download status
@@ -1715,6 +1727,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Hong Kong	Hong Kong
+#. text in statistics.rs
+	Host	Host
 #. text in extension.rs
 #. button in the browser extension's window, on Safari's row: open the steps that turn the extension on
 	How to Add	How to Add
@@ -2391,6 +2405,8 @@
 	No browser's extension has connected yet	No browser's extension has connected yet
 #. message or event log entry in the main window
 	No compatible Metalink downloads found in {file}.	No compatible Metalink downloads found in {file}.
+#. text in statistics.rs
+	No completed downloads recorded yet.	No completed downloads recorded yet.
 #. text in torrent downloads
 #. an error: the app has no folder for its own data
 	no data folder	no data folder
@@ -2418,6 +2434,8 @@
 	No folders yet	No folders yet
 #. text in a dialog box
 	No goes back, to choose another folder.	No goes back, to choose another folder.
+#. text in statistics.rs
+	No host	No host
 #. tooltip (why a control is greyed) in langpick.rs
 #. tooltip of the greyed OK button in the language picker
 	No language matches the search	No language matches the search
@@ -4165,6 +4183,8 @@
 #. an error, with the reason
 #. {error} = an error message (keep the braces as they are)
 	torrents could not start: {error}	torrents could not start: {error}
+#. text in statistics.rs
+	Total size	Total size
 #. text in a download's progress window
 #. column title: a server that lists the peers
 	Tracker	Tracker
@@ -5346,6 +5366,10 @@ menu	Check for &updates...	Check for &updates...
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Clear all &filters	Clear all &filters
 #. menu command in the main window
+menu	Compact rows	Compact rows
+#. menu command in the main window
+menu	Compact workspace	Compact workspace
+#. menu command in the main window
 menu	Copy magnet link	Copy magnet link
 #. menu command in the main window
 menu	Create new queue	Create new queue
@@ -5373,6 +5397,9 @@ menu	Download &video from a page...	Download &video from a page...
 #. menu command in the main window
 #. right-click → Torrent, a choice with a check mark: download the torrent's files from their start, to watch a video while it downloads
 menu	Download in order	Download in order
+#. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Download statistics...	Download statistics...
 #. menu command in the main window
 #. View menu: submenu choosing what draws SDL's windows: OpenGL, or Direct3D, Vulkan or Metal (graphics systems)
 menu	Draw with	Draw with

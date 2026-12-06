@@ -18,6 +18,7 @@ use crate::list::Layout;
 use crate::model::{Item, Status};
 use crate::queue::Queue;
 use crate::settings::Settings;
+use crate::statistics::Statistics;
 
 #[derive(Deserialize, Default)]
 struct ListFile {
@@ -29,6 +30,8 @@ struct ListFile {
     settings: Settings,
     #[serde(default)]
     queues: Vec<Queue>,
+    #[serde(default)]
+    statistics: Statistics,
     /// The list format: 2 since queues default to 4 files at once (D-012).
     #[serde(default)]
     version: u32,
@@ -44,6 +47,7 @@ pub struct Loaded {
     pub columns: Option<Layout>,
     pub settings: Settings,
     pub queues: Vec<Queue>,
+    pub statistics: Statistics,
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -59,6 +63,7 @@ pub fn load() -> Loaded {
         columns: None,
         settings: Settings::default(),
         queues: Vec::new(),
+        statistics: Statistics::default(),
     };
     let Some(p) = path() else { return empty };
     let mut loaded = load_from(&p, empty);
@@ -181,6 +186,7 @@ fn load_from(p: &Path, empty: Loaded) -> Loaded {
                 columns: f.columns,
                 settings,
                 queues: f.queues,
+                statistics: f.statistics,
             }
         }
         None => empty,
@@ -250,10 +256,11 @@ pub fn save(
     columns: &Layout,
     settings: &Settings,
     queues: &[Queue],
+    statistics: &Statistics,
 ) -> std::io::Result<()> {
     let Some(p) = path() else { return Ok(()) };
     crate::site_grabber_jobs::save_items(items)?;
-    save_to(&p, next_id, items, columns, settings, queues)
+    save_to(&p, next_id, items, columns, settings, queues, statistics)
 }
 
 fn save_to(
@@ -263,8 +270,9 @@ fn save_to(
     columns: &Layout,
     settings: &Settings,
     queues: &[Queue],
+    statistics: &Statistics,
 ) -> std::io::Result<()> {
-    let json = encode(p, next_id, items, columns, settings, queues)?;
+    let json = encode(p, next_id, items, columns, settings, queues, statistics)?;
     write(p, &json)
 }
 
@@ -276,6 +284,7 @@ fn encode(
     columns: &Layout,
     settings: &Settings,
     queues: &[Queue],
+    statistics: &Statistics,
 ) -> std::io::Result<Vec<u8>> {
     if blocked().lock().unwrap().contains(p) {
         return Err(std::io::Error::other(
@@ -290,6 +299,7 @@ fn encode(
         columns: &'a Layout,
         settings: &'a Settings,
         queues: &'a [Queue],
+        statistics: &'a Statistics,
     }
     // The secrets as the disk keeps them: keychain references, or sealed (secrets.rs, #44).
     let settings = &settings.for_disk();
@@ -305,6 +315,7 @@ fn encode(
             columns,
             settings,
             queues,
+            statistics,
         })
     })
     .map_err(std::io::Error::other)
@@ -409,9 +420,10 @@ impl Saver {
         columns: &Layout,
         settings: &Settings,
         queues: &[Queue],
+        statistics: &Statistics,
     ) -> std::io::Result<()> {
         let Some(p) = path() else { return Ok(()) };
-        let json = encode(&p, next_id, items, columns, settings, queues)?;
+        let json = encode(&p, next_id, items, columns, settings, queues, statistics)?;
         let guarded = crate::site_grabber_jobs::encode_items(items)?;
         let (lock, cv) = &*self.shared;
         lock.lock().unwrap_or_else(|e| e.into_inner()).waiting = Some(WriteRequest {
@@ -469,6 +481,59 @@ impl Saver {
 mod tests {
     use super::*;
 
+    #[test]
+    fn statistics_survive_removing_the_completed_rows_and_reloading() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("downloads.json");
+        std::fs::write(&path, r#"{"next_id":4,"items":[]}"#).unwrap();
+        let mut loaded = load_from(&path, empty());
+        assert!(loaded.statistics.by_day.is_empty());
+
+        let mut item = Item::new(
+            1,
+            "https://files.example:8443/video.mp4?token=private-token"
+                .parse()
+                .unwrap(),
+            dir.path().join("video.mp4"),
+            crate::model::Category::Video,
+        );
+        item.status = Status::Complete;
+        let first = chrono::NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();
+        let second = first.succ_opt().unwrap();
+        item.downloaded = 4096;
+        loaded.statistics.record(&item, first);
+        item.downloaded = 1024;
+        loaded.statistics.record(&item, second);
+        item.context.private = true;
+        loaded.statistics.record(&item, second);
+
+        save_to(
+            &path,
+            loaded.next_id,
+            &[],
+            &crate::list::ListState::default().layout(),
+            &loaded.settings,
+            &[],
+            &loaded.statistics,
+        )
+        .unwrap();
+        let reloaded = load_from(&path, empty());
+        assert!(reloaded.items.is_empty());
+        let stats = reloaded.statistics;
+        assert_eq!(stats.by_day["2026-12-05"].bytes, 4096);
+        assert_eq!(stats.by_day["2026-12-06"].count, 1);
+        assert_eq!(stats.by_host["files.example"].count, 2);
+        assert_eq!(stats.by_host["files.example"].bytes, 5120);
+        assert_eq!(stats.by_category[0].category, crate::model::Category::Video);
+        assert_eq!(stats.by_category[0].totals.count, 2);
+        assert_eq!(stats.by_category[0].totals.bytes, 5120);
+        assert!(
+            !std::fs::read_to_string(path)
+                .unwrap()
+                .contains("private-token")
+        );
+    }
+
     fn empty() -> Loaded {
         Loaded {
             guarded_error: None,
@@ -477,6 +542,7 @@ mod tests {
             columns: None,
             settings: Settings::default(),
             queues: Vec::new(),
+            statistics: Statistics::default(),
         }
     }
 
@@ -531,6 +597,7 @@ mod tests {
             &crate::list::ListState::default().layout(),
             &Settings::default(),
             &[],
+            &Statistics::default(),
         )
         .unwrap();
         let parsed: ListFile = serde_json::from_slice(&bytes).unwrap();
@@ -547,7 +614,16 @@ mod tests {
         let layout = crate::list::ListState::default().layout();
         let saver = Saver::new();
         for id in [3, 5] {
-            let json = encode(&p, id, &[], &layout, &Settings::default(), &[]).unwrap();
+            let json = encode(
+                &p,
+                id,
+                &[],
+                &layout,
+                &Settings::default(),
+                &[],
+                &Statistics::default(),
+            )
+            .unwrap();
             saver.queue(p.clone(), json);
         }
         saver.flush();
@@ -594,8 +670,26 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("downloads.json");
         let layout = crate::list::ListState::default().layout();
-        save_to(&p, 7, &[], &layout, &Settings::default(), &[]).unwrap();
-        save_to(&p, 9, &[], &layout, &Settings::default(), &[]).unwrap();
+        save_to(
+            &p,
+            7,
+            &[],
+            &layout,
+            &Settings::default(),
+            &[],
+            &Statistics::default(),
+        )
+        .unwrap();
+        save_to(
+            &p,
+            9,
+            &[],
+            &layout,
+            &Settings::default(),
+            &[],
+            &Statistics::default(),
+        )
+        .unwrap();
         assert_eq!(load_from(&p, empty()).next_id, 9);
         std::fs::write(&p, b"{ not json").unwrap();
         let back = load_from(&p, empty());
@@ -637,7 +731,16 @@ mod tests {
             })
             .collect();
         let t = std::time::Instant::now();
-        let json = encode(&p, 6001, &items, &layout, &Settings::default(), &[]).unwrap();
+        let json = encode(
+            &p,
+            6001,
+            &items,
+            &layout,
+            &Settings::default(),
+            &[],
+            &Statistics::default(),
+        )
+        .unwrap();
         let encoded = t.elapsed();
         write(&p, &json).unwrap();
         let written = t.elapsed() - encoded;
@@ -661,7 +764,16 @@ mod tests {
 
     fn save_n(p: &Path, n: u64) {
         let layout = crate::list::ListState::default().layout();
-        save_to(p, n, &[], &layout, &Settings::default(), &[]).unwrap();
+        save_to(
+            p,
+            n,
+            &[],
+            &layout,
+            &Settings::default(),
+            &[],
+            &Statistics::default(),
+        )
+        .unwrap();
     }
 
     /// Pretend `.1.bak` was written `age` ago.
@@ -766,7 +878,16 @@ mod tests {
         q.files_at_once = 1;
         q.speed_limit_kib = Some(300);
         let layout = crate::list::ListState::default().layout();
-        save_to(&p, 3, &[], &layout, &Settings::default(), &[q]).unwrap();
+        save_to(
+            &p,
+            3,
+            &[],
+            &layout,
+            &Settings::default(),
+            &[q],
+            &Statistics::default(),
+        )
+        .unwrap();
         let loaded = load_from(&p, empty());
         assert_eq!(loaded.queues[0].files_at_once, 1);
         assert_eq!(loaded.queues[0].speed_limit_kib, Some(300));
@@ -780,7 +901,18 @@ mod tests {
         std::fs::create_dir(&p).unwrap();
         let _ = load_from(&p, empty());
         let layout = crate::list::ListState::default().layout();
-        assert!(save_to(&p, 5, &[], &layout, &Settings::default(), &[]).is_err());
+        assert!(
+            save_to(
+                &p,
+                5,
+                &[],
+                &layout,
+                &Settings::default(),
+                &[],
+                &Statistics::default()
+            )
+            .is_err()
+        );
         assert!(p.is_dir());
     }
 
@@ -789,10 +921,37 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("downloads.json");
         let layout = crate::list::ListState::default().layout();
-        save_to(&p, 3, &[], &layout, &Settings::default(), &[]).unwrap();
-        save_to(&p, 4, &[], &layout, &Settings::default(), &[]).unwrap();
+        save_to(
+            &p,
+            3,
+            &[],
+            &layout,
+            &Settings::default(),
+            &[],
+            &Statistics::default(),
+        )
+        .unwrap();
+        save_to(
+            &p,
+            4,
+            &[],
+            &layout,
+            &Settings::default(),
+            &[],
+            &Statistics::default(),
+        )
+        .unwrap();
         std::fs::write(&p, b"garbage").unwrap();
-        save_to(&p, 5, &[], &layout, &Settings::default(), &[]).unwrap();
+        save_to(
+            &p,
+            5,
+            &[],
+            &layout,
+            &Settings::default(),
+            &[],
+            &Statistics::default(),
+        )
+        .unwrap();
         assert_eq!(parse(&backup_path(&p)).unwrap().next_id, 3);
     }
 }

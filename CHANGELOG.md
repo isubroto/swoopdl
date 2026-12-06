@@ -9,6 +9,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 - Resume eligible on-demand HLS and DASH downloads and separate video and audio tracks with the HTTP engine. Remux the completed tracks with ffmpeg.
 - Save a selected time range from a video or remove sponsor segments reported by SponsorBlock.
 - Save creator profiles that check for new posts, filter them by text, and download each match once.
+- Use **View → Compact workspace** to hide the Categories pane and **View → Compact rows** to fit more downloads in either layout. Swoopdl remembers both choices.
+- Open **View → Download statistics** to see completed-download counts and byte totals by day, source host, and category. Totals survive restarts and removal of completed rows.
 
 ## [0.2.0] — HTTP mirror failover
 

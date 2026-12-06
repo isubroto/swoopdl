@@ -101,6 +101,9 @@ enum Cmd {
     AddToQueue(usize),
     RemoveFromQueue,
     ToggleCategories,
+    ToggleCompactWorkspace,
+    ToggleCompactRows,
+    DownloadStatistics,
     /// View → Dark Mode support.
     ToggleDarkMode,
     /// View → Always dark (#60).
@@ -644,6 +647,8 @@ pub struct App {
     /// `secrets::Vault::confirmed` when last seen.
     secrets_confirmed: u64,
     last_save: Instant,
+    statistics: crate::statistics::Statistics,
+    statistics_window: Option<crate::statistics::Group>,
     /// Writes the list off the window's thread.
     saver: store::Saver,
     /// Writes `rss.json` off the window's thread: the feeds' timer saves it by itself (#513).
@@ -1237,6 +1242,8 @@ impl App {
             dirty: theme_migrated,
             secrets_confirmed: 0,
             last_save: Instant::now(),
+            statistics: loaded.statistics,
+            statistics_window: None,
             saver: store::Saver::new(),
             rss_saver: store::Saver::writing("rss saver", crate::rss::write),
             theme_checked: None,
@@ -4328,10 +4335,11 @@ impl App {
         let Some(item) = self.item(id) else { return };
         // An explicit Start on a completed download means seed it, even when automatic
         // keep sharing is off. It remains in the session until Stop or a sharing limit.
-        let share = auto_share
-            || item
-                .size
-                .is_some_and(|size| size > 0 && item.downloaded >= size);
+        let have_all = item
+            .size
+            .is_some_and(|size| size > 0 && item.downloaded >= size);
+        let seed_only = item.status == Status::Complete || have_all;
+        let share = auto_share || have_all;
         // Its own remembered limit first, as a file download's (#39).
         let limit = item.own_limit.or(limit);
         let Some(spec) = item.torrent.clone() else {
@@ -4346,7 +4354,9 @@ impl App {
             // i18n: event log entry, past tense: the download started (just now)
             crate::i18n::t("Started")
         });
-        item.live = Some(Live::new(model::Job::Torrent(run), item.downloaded));
+        let mut live = Live::new(model::Job::Torrent(run), item.downloaded);
+        live.seed_only = seed_only;
+        item.live = Some(live);
         item.status = Status::Downloading;
         item.error = None;
         item.last_try = Some(model::now_stamp());
@@ -5616,6 +5626,9 @@ impl App {
             }
             Cmd::StopAll => self.stop_all(),
             Cmd::DeleteCompleted => self.delete_completed(),
+            Cmd::DownloadStatistics => {
+                self.statistics_window.get_or_insert_default();
+            }
             Cmd::StartQueue(q) => self.start_queue(q),
             Cmd::StopQueue(q) => self.stop_queue(q),
             Cmd::Browse(c) => {
@@ -5664,7 +5677,30 @@ impl App {
                 self.sync_active_queue_limits();
                 self.dirty = true;
             }
-            Cmd::ToggleCategories => self.show_categories = !self.show_categories,
+            Cmd::ToggleCategories => {
+                if self.settings.compact_workspace {
+                    self.settings.compact_workspace = false;
+                    self.show_categories = true;
+                    self.dirty = true;
+                    ctx.request_repaint();
+                } else {
+                    self.show_categories = !self.show_categories;
+                }
+            }
+            Cmd::ToggleCompactWorkspace => {
+                self.settings.compact_workspace = !self.settings.compact_workspace;
+                if self.settings.compact_workspace && self.tree_keys {
+                    self.tree_keys = false;
+                    self.list.set_keys(true);
+                }
+                self.dirty = true;
+                ctx.request_repaint();
+            }
+            Cmd::ToggleCompactRows => {
+                self.settings.compact_rows = !self.settings.compact_rows;
+                self.dirty = true;
+                ctx.request_repaint();
+            }
             Cmd::ChooseLanguage => {
                 if self.lang_picker.is_none() {
                     self.lang_picker = Some(crate::langpick::Picker::new(
@@ -6056,10 +6092,16 @@ impl App {
         let mut failed = Vec::new();
         let mut any_live = false;
         for i in &mut self.items {
+            let seed_only = i.live.as_ref().is_some_and(|live| live.seed_only);
             if i.poll() {
                 self.dirty = true;
                 match i.status {
-                    Status::Complete => finished.push(i.id),
+                    Status::Complete => {
+                        if !seed_only {
+                            self.statistics.record(i, chrono::Local::now().date_naive());
+                        }
+                        finished.push(i.id);
+                    }
                     Status::Error => failed.push(i.id),
                     _ => {}
                 }
@@ -6152,6 +6194,7 @@ impl App {
                 &self.list.layout(),
                 &self.settings,
                 &self.queues,
+                &self.statistics,
             ) {
                 self.report_save(Err(e.to_string()));
             }
@@ -6335,7 +6378,7 @@ impl App {
             ],
             3 => vec![
                 I(
-                    if self.show_categories {
+                    if self.show_categories && !self.settings.compact_workspace {
                         crate::i18n::mark("Hide &categories")
                     } else {
                         crate::i18n::mark("Show &categories")
@@ -6344,7 +6387,25 @@ impl App {
                     true,
                     false,
                 ),
+                I(
+                    "Compact workspace",
+                    Cmd::ToggleCompactWorkspace,
+                    true,
+                    self.settings.compact_workspace,
+                ),
+                I(
+                    "Compact rows",
+                    Cmd::ToggleCompactRows,
+                    true,
+                    self.settings.compact_rows,
+                ),
                 self.arrange_menu(),
+                I(
+                    "Download statistics...",
+                    Cmd::DownloadStatistics,
+                    true,
+                    false,
+                ),
                 // i18n: noun: the toolbar (submenu of View with its settings)
                 Sub("Toolbar", false, vec![]),
                 Sub("&Tray icon", false, vec![]),
@@ -7295,8 +7356,9 @@ impl App {
             None => {}
         }
 
+        let compact = self.settings.compact_workspace;
         // Categories pane.
-        let list_left = if self.show_categories {
+        let list_left = if self.show_categories && !compact {
             let rows = self.tree_rows();
             let tree: Vec<TreeRow<'_>> = rows.iter().map(|(r, ..)| r.clone()).collect();
             // The splitter: the 4 px gap between the pane and the list, dragged sideways.
@@ -7414,6 +7476,7 @@ impl App {
             gutter
         };
 
+        let header_height = if compact { 44.0 } else { 70.0 };
         if fluent {
             let top = o.y + chrome::menu_height() + chrome::pane_top();
             let left = o.x + list_left;
@@ -7423,7 +7486,7 @@ impl App {
             let branded = matches!(crate::theme::current().id.as_ref(), "fluent" | "mac");
             let panel = winui::rect(egui::Rect::from_min_size(
                 pos2(left, top),
-                egui::vec2(width, 70.0),
+                egui::vec2(width, header_height),
             ));
             p.rect_filled(panel, if branded { 10.0 } else { 8.0 }, c.list);
             p.rect_stroke(
@@ -7434,12 +7497,9 @@ impl App {
             );
             // Fluent header: a single small transfer glyph anchors the heading,
             // without adding buttons or changing the search/column hitboxes.
-            let heading_inset = if branded && width >= 430.0 {
-                58.0
-            } else {
-                18.0
-            };
-            if branded && width >= 430.0 {
+            let show_glyph = !compact && branded && width >= 430.0;
+            let heading_inset = if show_glyph { 58.0 } else { 18.0 };
+            if show_glyph {
                 let icon = winui::rect(egui::Rect::from_min_size(
                     pos2(left + 15.0, top + 16.0),
                     egui::vec2(31.0, 33.0),
@@ -7481,49 +7541,58 @@ impl App {
                     || crate::i18n::t("All downloads").to_owned(),
                     |(row, ..)| crate::i18n::t(&row.label).to_owned(),
                 );
-            let font = egui::FontId::proportional(20.0);
-            let shown = winui::ellipsize(
-                p,
-                &font,
-                &title,
-                (width
-                    - if width > 600.0 {
-                        390.0 + heading_inset - 18.0
-                    } else if width > 220.0 {
-                        150.0 + heading_inset - 18.0
-                    } else {
-                        36.0
-                    })
-                .max(0.0),
-            );
-            winui::text_font(p, font, left + heading_inset, top + 30.0, &shown, c.text);
-            let subtitle_font = winui::segoe();
-            let subtitle = winui::ellipsize(
-                p,
-                &subtitle_font,
-                crate::i18n::t("Manage downloaded files, queues and transfers"),
-                (width
-                    - if width > 600.0 {
-                        390.0 + heading_inset - 18.0
-                    } else if width > 220.0 {
-                        150.0 + heading_inset - 18.0
-                    } else {
-                        36.0
-                    })
-                .max(0.0),
-            );
+            let (control_top, control_height) = if compact { (8.0, 28.0) } else { (18.0, 34.0) };
+            let font = if compact {
+                winui::segoe()
+            } else {
+                egui::FontId::proportional(20.0)
+            };
+            let text_width = (width
+                - heading_inset
+                - if width > 600.0 {
+                    372.0
+                } else if width > 220.0 {
+                    132.0
+                } else {
+                    18.0
+                })
+            .max(0.0);
+            let shown = winui::ellipsize(p, &font, &title, text_width);
             winui::text_font(
                 p,
-                subtitle_font,
+                font,
                 left + heading_inset,
-                top + 52.0,
-                &subtitle,
-                c.muted,
+                top + if compact { 26.0 } else { 30.0 },
+                &shown,
+                c.text,
             );
+            if !compact {
+                let subtitle_font = winui::segoe();
+                let subtitle = winui::ellipsize(
+                    p,
+                    &subtitle_font,
+                    crate::i18n::t("Manage downloaded files, queues and transfers"),
+                    text_width,
+                );
+                winui::text_font(
+                    p,
+                    subtitle_font,
+                    left + heading_inset,
+                    top + 52.0,
+                    &subtitle,
+                    c.muted,
+                );
+            }
             if width > 220.0
                 && winui::button_light(
                     ui,
-                    winui::r(pos2(left, top), width - 108.0, 18.0, 94.0, 34.0),
+                    winui::r(
+                        pos2(left, top),
+                        width - 108.0,
+                        control_top,
+                        94.0,
+                        control_height,
+                    ),
                     "Columns",
                     winui::ButtonKind::Normal,
                     false,
@@ -7531,7 +7600,7 @@ impl App {
                 .clicked()
             {
                 let at = winui::rect(egui::Rect::from_min_size(
-                    pos2(left + width - 108.0, top + 52.0),
+                    pos2(left + width - 108.0, top + control_top + control_height),
                     egui::vec2(94.0, 1.0),
                 ))
                 .left_bottom();
@@ -7542,7 +7611,13 @@ impl App {
                     Some(list::Filter::Text(value)) => value.clone(),
                     _ => String::new(),
                 };
-                let search = winui::r(pos2(left, top), width - 356.0, 18.0, 236.0, 34.0);
+                let search = winui::r(
+                    pos2(left, top),
+                    width - 356.0,
+                    control_top,
+                    236.0,
+                    control_height,
+                );
                 let response = ui.put(
                     search,
                     egui::TextEdit::singleline(&mut query)
@@ -7570,7 +7645,9 @@ impl App {
         let outer = egui::Rect::from_min_max(
             pos2(
                 o.x + list_left,
-                o.y + chrome::menu_height() + chrome::pane_top() + if fluent { 69.0 } else { 0.0 },
+                o.y + chrome::menu_height()
+                    + chrome::pane_top()
+                    + if fluent { header_height - 1.0 } else { 0.0 },
             ),
             pos2(o.x + w - 7.0, o.y + h - strip_height() - 4.0),
         );
@@ -7596,6 +7673,7 @@ impl App {
             &selected,
             focus,
             &mut self.icons,
+            self.settings.compact_rows,
             &tip,
         );
         if self.list.has_keys() {
@@ -8885,6 +8963,11 @@ impl App {
 
     fn dialogs(&mut self, ctx: &egui::Context) {
         self.help_dialogs(ctx);
+        if let Some(group) = &mut self.statistics_window
+            && matches!(group.show(ctx, &self.statistics), Outcome::Closed)
+        {
+            self.statistics_window = None;
+        }
         if self.duplicate.is_none() {
             self.duplicate = self.duplicates_waiting.pop_front();
         }
@@ -9882,6 +9965,7 @@ impl Drop for App {
             &self.list.layout(),
             &self.settings,
             &self.queues,
+            &self.statistics,
         );
     }
 }

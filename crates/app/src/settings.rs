@@ -101,6 +101,10 @@ pub struct Settings {
     pub show_categories: bool,
     pub branches: [bool; 4],
     pub view: Option<crate::app::View>,
+    /// View → Compact workspace: give the transfer list more room.
+    pub compact_workspace: bool,
+    /// View → Compact rows: reduce the height of transfer rows.
+    pub compact_rows: bool,
     /// View → Dark Mode support (IDM 6.37): follow Windows' dark app mode; off = always light.
     pub dark_mode_support: bool,
     /// View → Always dark (#60): dark whatever the system says (a desktop that reports no
@@ -370,6 +374,8 @@ impl Default for Settings {
             show_categories: true,
             branches: [true, false, false, false],
             view: None,
+            compact_workspace: false,
+            compact_rows: false,
             dark_mode_support: true,
             always_dark: false,
             theme: "fluent".into(),
@@ -1022,6 +1028,25 @@ pub fn own_net() -> sdl_engine::Options {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+
+    #[test]
+    fn transfer_workspace_preferences_round_trip_independently() {
+        for (compact_workspace, compact_rows) in [(true, false), (false, true)] {
+            let saved = serde_json::json!({
+                "compact_workspace": compact_workspace,
+                "compact_rows": compact_rows,
+            });
+            let settings: super::Settings = serde_json::from_value(saved).unwrap();
+            let round_trip = serde_json::to_value(settings).unwrap();
+            assert_eq!(round_trip["compact_workspace"], compact_workspace);
+            assert_eq!(round_trip["compact_rows"], compact_rows);
+        }
+
+        let old: super::Settings = serde_json::from_str("{}").unwrap();
+        let round_trip = serde_json::to_value(old).unwrap();
+        assert_eq!(round_trip["compact_workspace"], false);
+        assert_eq!(round_trip["compact_rows"], false);
+    }
 
     /// #475: a folder chosen for a video is the Video category's next time; the category's own
     /// folder stays "the default", following Downloads, and other categories stay as they were.

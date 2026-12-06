@@ -1149,8 +1149,6 @@ pub struct FileInfo {
     kept: Option<sdl_engine::KeptAnswer>,
     edited: bool,
     downloads: PathBuf,
-    /// Options → Save to folders per category (label, folder).
-    dirs: Vec<(String, String)>,
     category_open: bool,
     /// Browser request context for the download this dialog adds.
     pub context: sdl_ipc::Command,
@@ -1194,7 +1192,7 @@ impl FileInfo {
         request: crate::app::RequestParts,
         route: crate::debrid::Route,
         downloads: PathBuf,
-        dirs: Vec<(String, String)>,
+        settings: &crate::settings::Settings,
         rt: &tokio::runtime::Handle,
         ctx: &egui::Context,
     ) -> Self {
@@ -1209,7 +1207,11 @@ impl FileInfo {
             .clone()
             .unwrap_or_else(|| sdl_engine::naming::file_name(None, &new.url));
         let category = Category::of(&name);
-        let folder = crate::model::category_folder(category, &downloads, &dirs);
+        let folder = context
+            .dir
+            .as_deref()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| settings.file_dir(&new.url, category, &downloads));
         let save_as = display_path(&sdl_engine::naming::destination(&folder, &name));
         let (probe, info) = match from_browser {
             Some(file_name) => (
@@ -1246,7 +1248,6 @@ impl FileInfo {
             kept: None,
             edited: false,
             downloads,
-            dirs,
             category_open: false,
             context,
             asking: None,
@@ -1290,7 +1291,7 @@ impl FileInfo {
     /// The URL box changed: a new address SDL downloads is the one to download (looked up
     /// again; its file name too, unless Save As was edited); anything else holds Start and
     /// Later back.
-    fn url_edited(&mut self, ctx: &egui::Context) {
+    fn url_edited(&mut self, ctx: &egui::Context, settings: &crate::settings::Settings) {
         match crate::model::parse_address(&self.url_text) {
             Ok(url) if sdl_engine::supported(&url) => {
                 self.url_bad = false;
@@ -1301,8 +1302,7 @@ impl FileInfo {
                 if !self.edited {
                     let name = sdl_engine::naming::file_name(None, &url);
                     self.category = Category::of(&name);
-                    let dir =
-                        crate::model::category_folder(self.category, &self.downloads, &self.dirs);
+                    let dir = self.default_folder(&url, self.category, settings);
                     self.save_as = display_path(&sdl_engine::naming::destination(&dir, &name));
                 }
                 // Another address: the browser's name, size and form are not its own, and on
@@ -1327,6 +1327,7 @@ impl FileInfo {
                     self.direct = false;
                 }
                 self.url = url;
+                settings.apply_host_transfer(&self.url, &self.context, &mut self.request.opts);
                 self.look_again(ctx);
             }
             _ => self.url_bad = true,
@@ -1345,14 +1346,23 @@ impl FileInfo {
     }
 
     /// "Remember this path for … category": the category and the folder to keep for it.
-    pub fn remembered(&self) -> Option<(Category, String)> {
-        self.remember.then(|| {
-            let dir = Path::new(&self.save_as)
-                .parent()
-                .map(|d| d.display().to_string())
-                .unwrap_or_default();
-            (self.category, dir)
-        })
+    pub fn remembered(&self, settings: &crate::settings::Settings) -> Option<(Category, String)> {
+        if !self.remember {
+            return None;
+        }
+        let folder = self.context.dir.as_deref().map(PathBuf::from).or_else(|| {
+            settings
+                .host_profile(&self.url)
+                .and_then(|profile| profile.folder(&self.downloads))
+        });
+        if folder.is_some_and(|folder| self.dest().parent() == Some(folder.as_path())) {
+            return None;
+        }
+        let dir = Path::new(&self.save_as)
+            .parent()
+            .map(|d| d.display().to_string())
+            .unwrap_or_default();
+        Some((self.category, dir))
     }
 
     /// The look's open answer, for the download of this address to start from (#28); taken
@@ -1385,13 +1395,26 @@ impl FileInfo {
         resolve_path(&self.save_as)
     }
 
-    pub(crate) fn set_category(&mut self, c: Category) {
+    fn default_folder(
+        &self,
+        url: &Url,
+        category: Category,
+        settings: &crate::settings::Settings,
+    ) -> PathBuf {
+        self.context
+            .dir
+            .as_deref()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| settings.file_dir(url, category, &self.downloads))
+    }
+
+    pub(crate) fn set_category(&mut self, c: Category, settings: &crate::settings::Settings) {
         self.category = c;
         let name = Path::new(&self.save_as)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let folder = crate::model::category_folder(c, &self.downloads, &self.dirs);
+        let folder = self.default_folder(&self.url, c, settings);
         self.save_as = display_path(&sdl_engine::naming::destination(&folder, &name));
     }
 
@@ -1400,13 +1423,14 @@ impl FileInfo {
         &mut self,
         ctx: &egui::Context,
         icons: &mut crate::chrome::ShellIcons,
+        settings: &crate::settings::Settings,
     ) -> Outcome<Start> {
+        let out = self.dialog(ctx, icons, settings);
         let folder = self
             .dest()
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default();
-        let out = self.dialog(ctx, icons);
         ensure_folder(ctx, &mut self.asking, out, &folder)
     }
 
@@ -1414,6 +1438,7 @@ impl FileInfo {
         &mut self,
         ctx: &egui::Context,
         icons: &mut crate::chrome::ShellIcons,
+        settings: &crate::settings::Settings,
     ) -> Outcome<Start> {
         if self.info.is_none()
             && let Some(res) = self.probe.lock().unwrap().take()
@@ -1424,7 +1449,7 @@ impl FileInfo {
             });
             if let (Ok(pi), false) = (&res, self.edited) {
                 self.category = Category::of(&pi.file_name);
-                let dir = crate::model::category_folder(self.category, &self.downloads, &self.dirs);
+                let dir = self.default_folder(&self.url, self.category, settings);
                 self.save_as = display_path(&sdl_engine::naming::destination(&dir, &pi.file_name));
             }
             self.info = Some(res);
@@ -1476,7 +1501,7 @@ impl FileInfo {
                 let url_box = winui::edit(ui, url_rc, &mut self.url_text, true, false);
                 // An edited address is the one downloaded (it was ignored before).
                 if url_box.changed() {
-                    self.url_edited(ui.ctx());
+                    self.url_edited(ui.ctx(), settings);
                 }
                 if self.url_bad {
                     winui::error_frame(&p, url_rc);
@@ -1627,12 +1652,8 @@ impl FileInfo {
                 );
                 let mut folder = format!(
                     "{}\\",
-                    display_path(&crate::model::category_folder(
-                        self.category,
-                        &self.downloads,
-                        &self.dirs
-                    ))
-                    .trim_end_matches('\\')
+                    display_path(&settings.category_dir(self.category, &self.downloads))
+                        .trim_end_matches('\\')
                 );
                 let folder_rc = if fluent {
                     r(o, 124.0, 145.0, 410.0, 26.0)
@@ -1913,7 +1934,7 @@ impl FileInfo {
                         &mut self.category_open,
                     ) && let Some(c) = all.get(i)
                     {
-                        self.set_category(*c);
+                        self.set_category(*c, settings);
                     }
                 }
 
@@ -3168,18 +3189,23 @@ pub struct QueuePick {
     names: Vec<String>,
     chosen: usize,
     start: bool,
+    mixed: bool,
 }
 
 impl QueuePick {
-    pub fn new(names: Vec<String>) -> Self {
+    pub fn new(mut names: Vec<String>, default: Option<usize>) -> Self {
+        let chosen = default.unwrap_or(names.len());
+        if default.is_none() {
+            names.push(crate::i18n::t("Use each download's default queue").to_owned());
+        }
         QueuePick {
             names,
-            chosen: 0,
+            chosen,
             start: false,
+            mixed: default.is_none(),
         }
     }
-
-    pub fn show(&mut self, ctx: &egui::Context) -> Outcome<(usize, bool)> {
+    pub fn show(&mut self, ctx: &egui::Context) -> Outcome<(Option<String>, bool)> {
         window(
             ctx,
             "queue-pick",
@@ -3233,7 +3259,8 @@ impl QueuePick {
                 if cancel || winui::escape_pressed(ui) {
                     Outcome::Closed
                 } else if ok || winui::enter_pressed(ui) {
-                    Outcome::Done((self.chosen, self.start))
+                    let chosen = !(self.mixed && self.chosen == self.names.len() - 1);
+                    Outcome::Done((chosen.then(|| self.names[self.chosen].clone()), self.start))
                 } else {
                     Outcome::Open
                 }

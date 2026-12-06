@@ -6,7 +6,7 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Added
 
-
+- Set per-host defaults for download folders, queues, speed limits, connection counts, retries, and proxies in **Options → Connection → Per-host download profiles**. Profiles support exact hostnames and wildcard domains.
 
 ## [0.2.1] — Native HLS and DASH downloads
 

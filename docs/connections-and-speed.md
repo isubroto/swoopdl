@@ -113,6 +113,19 @@ DNS (the default), or an encrypted one (DNS over HTTPS or TLS) such as Cloudflar
 AdGuard, NextDNS or your own. With a network adapter chosen, SDL asks it through the adapter, so
 the names stay inside your VPN too. See [Options → Connection](options.md#connection).
 
+## Per-host download profiles
+
+Open **Options → Connection → Per-host download profiles** to add or edit a profile.
+Use `files.example.com` for one host or `*.example.com` for the domain and its subdomains.
+The app uses the exact match first, then the most specific wildcard.
+
+- **Download folder** overrides the category folder. Relative paths start in Downloads.
+- **Queue** sets the default for **Download Later**. You can choose another queue when prompted.
+- **Speed limit**, **Max. connections**, and **Retry count** set the file transfer defaults. A retry count of 0 disables automatic connection retries.
+- **Proxy** applies to HTTP and HTTPS transfers. Choose the app's proxy settings, a direct connection, the system proxy, or a manual HTTP or SOCKS5 URL. A proxy supplied by the browser takes priority when browser proxy use is enabled.
+
+Blank fields inherit the usual defaults. Save the profile editor, then save Options.
+
 ## Speed Limiter
 
 The Speed Limiter keeps SDL from using all of your connection.

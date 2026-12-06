@@ -14,6 +14,7 @@ use url::Url;
 
 use crate::dialogs::{Outcome, window};
 use crate::model::{Category, category_folder};
+use crate::settings::HostProfile;
 use crate::transfer::Imported;
 use crate::winui::{self, ButtonKind, LIGHT_BG, LIGHT_TEXT, fill_l as fill, r, text};
 
@@ -165,6 +166,7 @@ pub struct Grabber {
     /// The default folders (Options → Save to), as category_folder reads them.
     downloads: PathBuf,
     dirs: Vec<(String, String)>,
+    host_profiles: Vec<HostProfile>,
     /// Extract when done, and Delete archives after extracting, for a new package (Options).
     delete_default: bool,
     /// The package the box under the list edits.
@@ -177,6 +179,7 @@ impl Grabber {
     pub fn new(
         downloads: PathBuf,
         dirs: Vec<(String, String)>,
+        host_profiles: Vec<HostProfile>,
         hide_pages: bool,
         delete_default: bool,
     ) -> Self {
@@ -188,6 +191,7 @@ impl Grabber {
             hide_pages,
             downloads,
             dirs,
+            host_profiles,
             delete_default,
             current: 0,
             editing: false,
@@ -308,20 +312,20 @@ impl Grabber {
         self.packages.len() - 1
     }
 
-    /// A package's defaults after its links changed: the folder of its files' category when
-    /// they have one; else none, each file going to its own category's folder (as Import always
-    /// did); "Extract when done" when it holds an archive.
+    /// Show a shared default folder when all links resolve to the same folder.
     fn settle(&mut self, k: usize) {
         let links: Vec<&Link> = self.links.iter().filter(|l| l.pkg == k).collect();
-        let mut cats = links.iter().map(|l| Category::of(&l.name));
-        let first = cats.next().unwrap_or(Category::General);
-        let folder = if cats.all(|c| c == first) {
-            category_folder(first, &self.downloads, &self.dirs)
-                .display()
-                .to_string()
-        } else {
-            String::new()
-        };
+        let mut folders = links.iter().map(|link| {
+            HostProfile::matching(&self.host_profiles, &link.url)
+                .and_then(|profile| profile.folder(&self.downloads))
+                .unwrap_or_else(|| {
+                    category_folder(Category::of(&link.name), &self.downloads, &self.dirs)
+                })
+        });
+        let folder = folders
+            .next()
+            .filter(|first| folders.all(|folder| folder == *first))
+            .map_or_else(String::new, |folder| folder.display().to_string());
         let archives = links.iter().any(|l| crate::extractq::archive_name(&l.name));
         let p = &mut self.packages[k];
         if !p.folder_set {
@@ -979,7 +983,7 @@ impl Grabber {
         );
         if enabled && folder.is_empty() && !typed.has_focus() {
             // i18n: Link grabber, in the empty "Save to" box: each file goes to its category's folder (Options → Save to)
-            let each = crate::i18n::t("Each file's category folder");
+            let each = crate::i18n::t("Each file's default folder");
             winui::fit(
                 ui,
                 &p,
@@ -1096,7 +1100,7 @@ mod tests {
     }
 
     fn grabber() -> Grabber {
-        Grabber::new(PathBuf::from("D:\\dl"), Vec::new(), true, false)
+        Grabber::new(PathBuf::from("D:\\dl"), Vec::new(), Vec::new(), true, false)
     }
 
     #[test]
@@ -1206,6 +1210,25 @@ mod tests {
         // One kind of file: its category's folder.
         let various = picked.iter().find(|p| p.links[0].1 == "song.mp3").unwrap();
         assert_ne!(various.folder, PathBuf::new());
+    }
+
+    #[test]
+    fn a_package_shows_its_shared_host_folder() {
+        let mut g = grabber();
+        g.host_profiles.push(HostProfile {
+            host: "files.example.org".into(),
+            folder: Some("incoming".into()),
+            ..Default::default()
+        });
+        let found = crate::transfer::import(
+            "https://files.example.org/setup.exe\nhttps://files.example.org/manual.pdf\n",
+        );
+        g.add(found, "list.txt".into(), |_| false);
+
+        let picked = g.picked();
+        assert_eq!(picked.len(), 1);
+        assert_eq!(picked[0].links.len(), 2);
+        assert_eq!(picked[0].folder, g.downloads.join("incoming"));
     }
 
     #[test]

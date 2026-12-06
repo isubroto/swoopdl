@@ -1682,7 +1682,7 @@ impl App {
     fn add(&mut self, fi: &mut FileInfo, start: Start) {
         // Only a folder other than the category's becomes its new one (an unchanged folder
         // stays "the default", following Downloads).
-        if let Some((cat, dir)) = fi.remembered() {
+        if let Some((cat, dir)) = fi.remembered(&self.settings) {
             self.settings
                 .keep_category_dir(cat, std::path::Path::new(&dir), &self.downloads);
         }
@@ -1751,7 +1751,7 @@ impl App {
 
     /// Download File Info closed with Start / Later on a download that started early.
     fn adopt_early(&mut self, fi: &FileInfo, id: u64, start: Start) {
-        if let Some((cat, dir)) = fi.remembered() {
+        if let Some((cat, dir)) = fi.remembered(&self.settings) {
             self.settings
                 .keep_category_dir(cat, std::path::Path::new(&dir), &self.downloads);
         }
@@ -1858,7 +1858,7 @@ impl App {
         }
     }
 
-    /// Downloads added with Later (or by a batch): into the main queue, or the queue chosen in
+    /// Downloads added with Later (or by a batch): into their default queues, or the queue chosen in
     /// the selection panel when `ask` (Options → Downloads).
     fn queue_later(&mut self, ids: Vec<u64>, ask: bool) {
         if ids.is_empty() {
@@ -1866,12 +1866,64 @@ impl App {
         }
         if ask && self.queue_pick.is_none() {
             let names = self.queues.iter().map(|q| q.name.clone()).collect();
-            self.queue_pick = Some((ids, dialogs::QueuePick::new(names)));
+            let first = self.default_queue_for_item(ids[0]);
+            let same = ids
+                .iter()
+                .all(|id| self.default_queue_for_item(*id) == first);
+            self.queue_pick = Some((ids, dialogs::QueuePick::new(names, same.then_some(first))));
         } else {
-            self.queues[0].items.extend(ids);
+            self.enqueue(ids, None);
             self.sync_active_queue_limits();
         }
         self.dirty = true;
+    }
+
+    fn named_queue(&self, name: &str) -> Option<usize> {
+        self.queues.iter().position(|q| q.name == name)
+    }
+
+    fn host_queue(&self, url: &url::Url) -> usize {
+        self.settings
+            .host_profile(url)
+            .and_then(|profile| profile.queue.as_deref())
+            .and_then(|name| self.named_queue(name))
+            .unwrap_or(0)
+    }
+
+    fn default_queue_for_item(&self, id: u64) -> usize {
+        self.items
+            .iter()
+            .find(|item| item.id == id)
+            .map_or(0, |item| {
+                if item.video.is_some()
+                    || item.gallery.is_some()
+                    || item.torrent.is_some()
+                    || item.remote.is_some()
+                {
+                    return 0;
+                }
+                item.context
+                    .queue
+                    .as_deref()
+                    .and_then(|name| self.named_queue(name))
+                    .unwrap_or_else(|| self.host_queue(&item.url))
+            })
+    }
+
+    fn enqueue(
+        &mut self,
+        ids: Vec<u64>,
+        queue: Option<usize>,
+    ) -> std::collections::BTreeSet<usize> {
+        ids.into_iter()
+            .map(|id| {
+                let queue = queue.unwrap_or_else(|| self.default_queue_for_item(id));
+                if !self.queues[queue].items.contains(&id) {
+                    self.queues[queue].items.push(id);
+                }
+                queue
+            })
+            .collect()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2637,13 +2689,13 @@ impl App {
             let queue = cmd
                 .queue
                 .as_deref()
-                .and_then(|n| self.queues.iter().position(|q| q.name == n))
-                .unwrap_or(0);
+                .and_then(|n| self.named_queue(n))
+                .unwrap_or_else(|| self.host_queue(&url));
             let dir = cmd
                 .dir
                 .clone()
                 .map(PathBuf::from)
-                .unwrap_or_else(|| self.settings.category_dir(category, &self.downloads));
+                .unwrap_or_else(|| self.settings.file_dir(&url, category, &self.downloads));
             let dest = sdl_engine::naming::destination(&dir, &name);
             let later = cmd.later || (skip_dialog && self.settings.only_add_to_queue);
             let source = if cmd.referer.is_some() || cmd.cookies.is_some() {
@@ -2698,9 +2750,7 @@ impl App {
             }
         }
         let ua = self.settings.user_agent.trim();
-        let opts = Options {
-            max_connections: self.settings.connections_for(url),
-            proxy: self.settings.proxy_for(context),
+        let mut opts = Options {
             dns: self.settings.dns(),
             route: self.route.clone(),
             // Through a debrid account when one takes this host (#44).
@@ -2728,6 +2778,7 @@ impl App {
             on_file_created: Some(mark_hook(url, context.referer.as_deref())),
             ..Options::default()
         };
+        self.settings.apply_host_transfer(url, context, &mut opts);
         RequestParts { headers, opts }
     }
 
@@ -2889,8 +2940,7 @@ impl App {
         }
         // Download File Info's open answer for it, if it has one (#28); used once.
         let kept = self.kept_answers.remove(&id);
-        // The file's own remembered limit, else the Speed Limiter's.
-        opts.speed_limit = own_limit.or(self.settings.speed_limit());
+        opts.speed_limit = self.settings.file_speed_limit(&url, own_limit);
         opts.queue_limit = self.queue_limiters.for_download(&self.queues, id);
         opts.checksum = checksum;
         let hub_job = self
@@ -3009,7 +3059,12 @@ impl App {
         let limit = self.settings.speed_limit();
         for i in &self.items {
             if let Some(l) = &i.live {
-                l.dl.set_speed_limit(i.own_limit.or(limit));
+                let rate = if matches!(l.dl, model::Job::File(_)) {
+                    self.settings.file_speed_limit(&i.url, i.own_limit)
+                } else {
+                    i.own_limit.or(limit)
+                };
+                l.dl.set_speed_limit(rate);
             }
         }
     }
@@ -4889,14 +4944,13 @@ impl App {
         }
     }
 
-    /// Batch download → OK: every address goes to the main download queue (IDM's default; its
-    /// queue selection panel is not built yet).
+    /// Batch download → OK: each address uses its folder and queue defaults.
     fn add_batch(&mut self, added: crate::batch::Added) {
         let mut ids = Vec::new();
         for url in added.urls {
             let name = sdl_engine::naming::file_name(None, &url);
             let category = Category::of(&name);
-            let dir = self.settings.category_dir(category, &self.downloads);
+            let dir = self.settings.file_dir(&url, category, &self.downloads);
             let dest = sdl_engine::naming::destination(&dir, &name);
             let id = self.push_item(
                 url,
@@ -5117,8 +5171,6 @@ impl App {
                 None => return fail("unknown-queue", "no such queue"),
             },
         };
-        // Later: in the queue chosen, else the main queue; else started now.
-        let queue = cmd.later.then(|| queue.unwrap_or(0));
         let text = cmd.url.clone().unwrap_or_default();
         let torrent = match cmd.torrent_file.take() {
             Some(bytes) => Some((sdl_torrent::Source::File(bytes), false)),
@@ -5144,7 +5196,7 @@ impl App {
             self.remote_torrents.push(crate::remote::Lookup {
                 slot,
                 category,
-                queue,
+                queue: cmd.later.then(|| queue.unwrap_or(0)),
                 from_magnet,
             });
             return line(&AddAnswer {
@@ -5174,8 +5226,15 @@ impl App {
         }
         let name = sdl_engine::naming::sanitize(&sdl_engine::naming::file_name(None, &url));
         let category = category.unwrap_or_else(|| Category::of(&name));
-        let dir = self.settings.category_dir(category, &self.downloads);
+        let dir = cmd
+            .dir
+            .as_deref()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.settings.file_dir(&url, category, &self.downloads));
         let dest = sdl_engine::naming::destination(&dir, &name);
+        let queue = cmd
+            .later
+            .then(|| queue.unwrap_or_else(|| self.host_queue(&url)));
         cmd.remote = false;
         let id = self.push_item(
             url,
@@ -5979,7 +6038,8 @@ impl App {
                             &self.downloads,
                             self.host_limits.learned(),
                         )
-                        .with_remote(self.remote.clone()),
+                        .with_remote(self.remote.clone())
+                        .with_queue_names(self.queues.iter().map(|q| q.name.clone()).collect()),
                     );
                 } else {
                     dialogs::raise(ctx, dialogs::dialog_viewport("options"));
@@ -7899,7 +7959,7 @@ impl App {
             request,
             self.debrid_route(),
             self.downloads.clone(),
-            self.settings.category_dirs.clone(),
+            &self.settings,
             &self.rt,
             ctx,
         );
@@ -8527,6 +8587,7 @@ impl App {
             crate::grabber::Grabber::new(
                 downloads.clone(),
                 s.category_dirs.clone(),
+                s.host_profiles.clone(),
                 s.grabber_hide_pages,
                 s.extract_delete,
             )
@@ -8560,7 +8621,7 @@ impl App {
                 };
                 let category = Category::of(&name);
                 let dir = if pk.folder.as_os_str().is_empty() {
-                    self.settings.category_dir(category, &self.downloads)
+                    self.settings.file_dir(&url, category, &self.downloads)
                 } else {
                     pk.folder.clone()
                 };
@@ -8594,14 +8655,16 @@ impl App {
                 if size.is_none() && d.metalink.is_none() {
                     self.name_guessed(id, true);
                 }
-                self.queues[0].items.push(id);
                 added.push(id);
             }
         }
         self.dirty = true;
-        // Start runs the main queue (its files at once, as Options → Queue sets).
-        if start && !added.is_empty() {
-            self.start_queue(0);
+        let queues = self.enqueue(added, None);
+        self.sync_active_queue_limits();
+        if start {
+            for queue in queues {
+                self.start_queue(queue);
+            }
         }
     }
 
@@ -9106,17 +9169,14 @@ impl App {
                 // Cancel: the downloads stay in the list, in no queue.
                 Outcome::Closed => self.queue_pick = None,
                 Outcome::Done((q, start)) => {
-                    if let Some((ids, _)) = self.queue_pick.take()
-                        && q < self.queues.len()
-                    {
-                        for id in ids {
-                            if !self.queues[q].items.contains(&id) {
-                                self.queues[q].items.push(id);
-                            }
-                        }
+                    if let Some((ids, _)) = self.queue_pick.take() {
+                        let queue = q.as_deref().and_then(|name| self.named_queue(name));
+                        let queues = self.enqueue(ids, queue);
                         self.sync_active_queue_limits();
                         if start {
-                            self.start_queue(q);
+                            for q in queues {
+                                self.start_queue(q);
+                            }
                         }
                         self.dirty = true;
                     }
@@ -9189,7 +9249,7 @@ impl App {
                     if std::mem::take(&mut self.category_for_file_info)
                         && let Some(fi) = &mut self.file_info
                     {
-                        fi.set_category(made);
+                        fi.set_category(made, &self.settings);
                     }
                     self.dirty = true;
                 }
@@ -9700,7 +9760,7 @@ impl App {
         }
         if let Some(mut fi) = self.file_info.take() {
             self.start_early(&mut fi);
-            let out = fi.show(ctx, &mut self.icons);
+            let out = fi.show(ctx, &mut self.icons, &self.settings);
             if std::mem::take(&mut fi.new_category) {
                 self.category_for_file_info = true;
                 self.run(Cmd::AddCategory, None, ctx);
@@ -10051,7 +10111,16 @@ impl App {
                 .unwrap_or_else(|| sdl_engine::naming::file_name(None, &url));
             let name = sdl_engine::naming::sanitize(&name);
             let category = Category::of(&name);
-            let dir = self.settings.category_dir(category, &self.downloads);
+            let dir = context
+                .dir
+                .as_deref()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| self.settings.file_dir(&url, category, &self.downloads));
+            let queue = context
+                .queue
+                .as_deref()
+                .and_then(|name| self.named_queue(name))
+                .unwrap_or_else(|| self.host_queue(&url));
             let dest = sdl_engine::naming::destination(&dir, &name);
             let size = context.size;
             let id = self.push_item(
@@ -10065,7 +10134,7 @@ impl App {
                 crate::i18n::mark("from the browser"),
             );
             self.name_guessed(id, guessed);
-            self.queues[0].items.push(id);
+            self.queues[queue].items.push(id);
         }
         // The channel's receiver goes with it: later commands are answered "gone".
         self.commands = std::sync::mpsc::channel().1;

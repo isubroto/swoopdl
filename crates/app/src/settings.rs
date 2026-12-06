@@ -58,9 +58,73 @@ impl DebridAccount {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HostProfile {
+    pub host: String,
+    pub folder: Option<std::path::PathBuf>,
+    pub queue: Option<String>,
+    pub speed_kib: Option<u64>,
+    pub connections: Option<u32>,
+    pub retries: Option<u32>,
+    pub proxy: HostProxy,
+}
+
+impl HostProfile {
+    pub fn matching<'a>(profiles: &'a [Self], url: &url::Url) -> Option<&'a Self> {
+        let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+        profiles
+            .iter()
+            .enumerate()
+            .filter(|(_, profile)| host_matches(&host, profile.host.trim().trim_end_matches('.')))
+            .max_by_key(|(index, profile)| {
+                let pattern = profile.host.trim();
+                (
+                    !pattern.starts_with("*."),
+                    pattern.len(),
+                    std::cmp::Reverse(*index),
+                )
+            })
+            .map(|(_, profile)| profile)
+    }
+
+    pub fn folder(&self, downloads: &std::path::Path) -> Option<std::path::PathBuf> {
+        self.folder
+            .as_ref()
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .map(|folder| downloads.join(folder))
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostProxy {
+    #[default]
+    Inherit,
+    Direct,
+    System,
+    Manual(String),
+}
+
+impl HostProxy {
+    pub fn valid_address(address: &str) -> bool {
+        url::Url::parse(address).is_ok_and(|url| {
+            matches!(url.scheme(), "http" | "https" | "socks5" | "socks5h")
+                && url.host().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && matches!(url.path(), "" | "/")
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub host_profiles: Vec<HostProfile>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub creators: Vec<crate::creators::Profile>,
     /// Hub browser preferences; never includes a token.
@@ -418,6 +482,7 @@ impl Default for Settings {
             duplicate_action: 0,
             user_agent: sdl_engine::download::DEFAULT_USER_AGENT.into(),
             conn_exceptions: Vec::new(),
+            host_profiles: Vec::new(),
             proxy_from_browser: true,
             proxy_mode: 0,
             proxy_script: String::new(),
@@ -600,6 +665,63 @@ impl Settings {
         crate::model::category_folder(cat, downloads, &self.category_dirs)
     }
 
+    pub fn host_profile(&self, url: &url::Url) -> Option<&HostProfile> {
+        HostProfile::matching(&self.host_profiles, url)
+    }
+
+    pub fn file_dir(
+        &self,
+        url: &url::Url,
+        cat: crate::model::Category,
+        downloads: &std::path::Path,
+    ) -> std::path::PathBuf {
+        self.host_profile(url)
+            .and_then(|profile| profile.folder(downloads))
+            .unwrap_or_else(|| self.category_dir(cat, downloads))
+    }
+
+    pub fn file_speed_limit(&self, url: &url::Url, own: Option<u64>) -> Option<u64> {
+        own.or_else(|| {
+            self.host_profile(url)
+                .and_then(|profile| profile.speed_kib)
+                .map(|kib| kib.max(1).saturating_mul(1024))
+        })
+        .or_else(|| self.speed_limit())
+    }
+
+    pub fn apply_host_transfer(
+        &self,
+        url: &url::Url,
+        context: &sdl_ipc::Command,
+        opts: &mut sdl_engine::Options,
+    ) {
+        use sdl_engine::Proxy;
+        let profile = self.host_profile(url);
+        opts.max_connections = self.connections_for(url);
+        opts.max_retries = profile
+            .and_then(|profile| profile.retries)
+            .unwrap_or_else(|| sdl_engine::Options::default().max_retries);
+        opts.proxy = self.proxy_for(context);
+        if let Some(profile) = profile {
+            if self.proxy_from_browser
+                && (context.proxy.is_some() || context.proxy_pac.is_some() || context.proxy_login)
+            {
+                return;
+            }
+            opts.proxy = match &profile.proxy {
+                HostProxy::Direct => Proxy::None,
+                HostProxy::System => Proxy::System,
+                HostProxy::Manual(address) => Proxy::Manual {
+                    url: address.clone(),
+                    login: None,
+                    http: true,
+                    https: true,
+                },
+                HostProxy::Inherit => return,
+            };
+        }
+    }
+
     /// Options → Proxy / Socks for the engine. An automatic configuration script (PAC) is run
     /// once it has been fetched (pacfetch.rs); until then, the system's settings.
     /// The SOCKS5 proxy torrents may use: Proxy / Socks' manual one when its address is a
@@ -746,10 +868,15 @@ impl Settings {
     /// the default; never more than `connection_limit` (a hand-edited file can hold anything).
     pub fn connections_for(&self, url: &url::Url) -> u32 {
         let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-        self.conn_exceptions
-            .iter()
-            .find(|(server, _)| host_matches(&host, server))
-            .map_or(self.max_connections, |(_, n)| *n)
+        self.host_profile(url)
+            .and_then(|profile| profile.connections)
+            .or_else(|| {
+                self.conn_exceptions
+                    .iter()
+                    .find(|(server, _)| host_matches(&host, server))
+                    .map(|(_, n)| *n)
+            })
+            .unwrap_or(self.max_connections)
             .clamp(1, self.connection_limit())
     }
 
@@ -1181,6 +1308,90 @@ mod tests {
         let listed = |name| sdl_ipc::capture::type_listed(&s.auto_types, name);
         assert!(listed("setup.EXE") && listed("a.r01") && listed("x.zip"));
         assert!(!listed("page.html") && !listed("noext"));
+    }
+
+    #[test]
+    fn host_profile_defaults_follow_the_most_specific_match() {
+        let settings = Settings {
+            host_profiles: vec![
+                HostProfile {
+                    host: "*.example.com".into(),
+                    folder: Some("downloads/example".into()),
+                    speed_kib: Some(128),
+                    retries: Some(0),
+                    proxy: HostProxy::Direct,
+                    ..Default::default()
+                },
+                HostProfile {
+                    host: "files.example.com".into(),
+                    connections: Some(2),
+                    queue: Some("Files".into()),
+                    ..Default::default()
+                },
+            ],
+            conn_exceptions: vec![("*.example.com".into(), 3)],
+            ..Default::default()
+        };
+        let url = |s| url::Url::parse(s).unwrap();
+        let exact = url("https://FILES.example.com/file");
+        let subdomain = url("https://other.example.com/file");
+        let unrelated = url("https://fakeexample.com/file");
+        let downloads = std::path::Path::new("downloads");
+        let category = crate::model::Category::General;
+        assert_eq!(settings.connections_for(&exact), 2);
+        assert_eq!(
+            settings.host_profile(&exact).unwrap().queue.as_deref(),
+            Some("Files")
+        );
+        assert_eq!(settings.connections_for(&subdomain), 3);
+        assert_eq!(
+            settings.file_dir(&subdomain, category, downloads),
+            downloads.join("downloads/example")
+        );
+        assert_eq!(
+            settings.file_dir(&exact, category, downloads),
+            settings.category_dir(category, downloads)
+        );
+        assert_eq!(
+            settings.file_speed_limit(&subdomain, None),
+            Some(128 * 1024)
+        );
+        assert_eq!(
+            settings.file_speed_limit(&subdomain, Some(1000)),
+            Some(1000)
+        );
+        assert!(settings.host_profile(&unrelated).is_none());
+        let mut opts = sdl_engine::Options::default();
+        settings.apply_host_transfer(&subdomain, &Default::default(), &mut opts);
+        assert_eq!(opts.max_retries, 0);
+        assert!(matches!(opts.proxy, sdl_engine::Proxy::None));
+        settings.apply_host_transfer(&unrelated, &Default::default(), &mut opts);
+        assert_eq!(opts.max_retries, sdl_engine::Options::default().max_retries);
+        assert!(matches!(
+            settings.host_profile(&subdomain).unwrap().proxy,
+            HostProxy::Direct
+        ));
+        let browser = sdl_ipc::Command {
+            proxy: Some("http://127.0.0.1:8080".into()),
+            ..Default::default()
+        };
+        let settings = Settings {
+            proxy_from_browser: true,
+            ..settings
+        };
+        settings.apply_host_transfer(&subdomain, &browser, &mut opts);
+        assert!(
+            matches!(opts.proxy, sdl_engine::Proxy::Manual { url, .. } if url == "http://127.0.0.1:8080")
+        );
+        let serialized = serde_json::to_string(&settings).unwrap();
+        let saved: Settings = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(saved.host_profiles, settings.host_profiles);
+        assert!(
+            serde_json::from_str::<Settings>("{}")
+                .unwrap()
+                .host_profiles
+                .is_empty()
+        );
     }
 
     #[test]

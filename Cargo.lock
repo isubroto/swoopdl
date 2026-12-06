@@ -7438,10 +7438,15 @@ version = "0.2.1"
 dependencies = [
  "flate2",
  "lzma-rust2",
+ "reqwest 0.13.5",
  "sdl-engine",
+ "sdl-labserver",
  "tar",
  "tempfile",
+ "tokio",
+ "tokio-util",
  "tracing",
+ "url",
  "zip",
 ]
 

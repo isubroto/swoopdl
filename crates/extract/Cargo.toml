@@ -17,10 +17,15 @@ flate2.workspace = true
 # The xz decoder (.xz, .tar.xz).
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std", "xz", "optimization"] }
 sdl-engine.workspace = true
+reqwest.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
+url.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+sdl-labserver.workspace = true
 
 [lints]
 workspace = true

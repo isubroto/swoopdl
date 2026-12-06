@@ -1143,6 +1143,7 @@ pub struct FileInfo {
     /// requests carry (app::RequestParts).
     rt: tokio::runtime::Handle,
     request: crate::app::RequestParts,
+    zip_preview: Option<crate::remote_zip::Preview>,
     probe: Arc<Mutex<Option<Probed>>>,
     info: Option<Result<ProbeInfo, String>>,
     /// The look's open answer, for the download to read instead of asking again (#28).
@@ -1196,7 +1197,7 @@ impl FileInfo {
         rt: &tokio::runtime::Handle,
         ctx: &egui::Context,
     ) -> Self {
-        let direct = crate::debrid::browser_started(&context);
+        let direct = crate::debrid::browser_started(&context) || context.curl_headers.is_some();
         let through = route.through(&new.url);
         let from_browser = context
             .name
@@ -1237,6 +1238,7 @@ impl FileInfo {
             focused: false,
             rt: rt.clone(),
             request,
+            zip_preview: None,
             url: new.url,
             login: new.login,
             save_as,
@@ -1308,6 +1310,11 @@ impl FileInfo {
                 // Another address: the browser's name, size and form are not its own, and on
                 // another site neither are its cookies and page (never sent there).
                 if url.origin() != self.url.origin() {
+                    if let Some(headers) = &mut self.context.curl_headers {
+                        for (name, _) in headers.drain(..) {
+                            self.request.headers.remove(name.as_str());
+                        }
+                    }
                     self.context.cookies = None;
                     self.context.referer = None;
                     self.request.headers.remove(reqwest::header::COOKIE);
@@ -1426,6 +1433,20 @@ impl FileInfo {
         settings: &crate::settings::Settings,
     ) -> Outcome<Start> {
         let out = self.dialog(ctx, icons, settings);
+        if let Some(preview) = &mut self.zip_preview {
+            let folder = resolve_path(&self.save_as)
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| self.downloads.clone());
+            if matches!(out, Outcome::Closed) {
+                return out;
+            }
+            if !matches!(preview.show(ctx, folder), Outcome::Open) {
+                self.zip_preview = None;
+                ctx.request_repaint();
+            }
+            return Outcome::Open;
+        }
         let folder = self
             .dest()
             .parent()
@@ -1483,6 +1504,9 @@ impl FileInfo {
             true,
             winui::BG(),
             |ui, o| {
+                if self.zip_preview.is_some() {
+                    ui.disable();
+                }
                 let p = ui.painter().clone();
                 // Preserve the old hitboxes on Classic; Fluent uses a larger two-column
                 // form whose labels, inputs and buttons follow the same layout offsets.
@@ -1797,23 +1821,56 @@ impl FileInfo {
                 )[..] else {
                     unreachable!("three buttons")
                 };
+                let is_zip = |name: &str| {
+                    Path::new(name)
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+                };
+                let can_preview = !self.url_bad
+                    && matches!(self.url.scheme(), "http" | "https")
+                    && self.request.opts.post.is_none()
+                    && self.request.opts.unlocker.is_none()
+                    && (is_zip(&self.save_as)
+                        || is_zip(self.url.path())
+                        || self.info.as_ref().is_some_and(|info| {
+                            info.as_ref().is_ok_and(|probe| is_zip(&probe.file_name))
+                        })
+                        || self.context.mime.as_deref().is_some_and(|mime| {
+                            matches!(mime, "application/zip" | "application/x-zip-compressed")
+                        }));
+                let preview_kind = if can_preview {
+                    ButtonKind::Normal
+                } else {
+                    ButtonKind::Disabled
+                };
                 let modern_buttons = fluent.then(|| {
+                    let mut labels = vec![
+                        ("Cancel", 78.0),
+                        ("Download Later", 116.0),
+                        ("Start Download", 119.0),
+                    ];
+                    if can_preview {
+                        labels.insert(0, ("Preview", 78.0));
+                    }
                     winui::buttons_to_right(
                         &p,
                         544.0,
                         7.0,
-                        &[
-                            ("Cancel", 78.0),
-                            ("Download Later", 116.0),
-                            ("Start Download", 119.0),
-                        ],
-                        171.0,
+                        &labels,
+                        if can_preview { 126.0 } else { 171.0 },
                     )
                 });
+                let button_shift = usize::from(can_preview);
                 let later = winui::button(
                     ui,
                     if let Some(buttons) = &modern_buttons {
-                        r(o, buttons[1].0, 244.0 + dy, buttons[1].1, 29.0)
+                        r(
+                            o,
+                            buttons[1 + button_shift].0,
+                            244.0 + dy,
+                            buttons[1 + button_shift].1,
+                            29.0,
+                        )
                     } else {
                         r(o, later_at.0, 206.0 + dy, later_at.1, 21.0)
                     },
@@ -1826,7 +1883,13 @@ impl FileInfo {
                 let start = winui::button(
                     ui,
                     if let Some(buttons) = &modern_buttons {
-                        r(o, buttons[2].0, 244.0 + dy, buttons[2].1, 29.0)
+                        r(
+                            o,
+                            buttons[2 + button_shift].0,
+                            244.0 + dy,
+                            buttons[2 + button_shift].1,
+                            29.0,
+                        )
                     } else {
                         r(o, start_at.0, 206.0 + dy, start_at.1, 21.0)
                     },
@@ -1843,7 +1906,13 @@ impl FileInfo {
                 let cancel = winui::button(
                     ui,
                     if let Some(buttons) = &modern_buttons {
-                        r(o, buttons[0].0, 244.0 + dy, buttons[0].1, 29.0)
+                        r(
+                            o,
+                            buttons[0 + button_shift].0,
+                            244.0 + dy,
+                            buttons[0 + button_shift].1,
+                            29.0,
+                        )
                     } else {
                         r(o, cancel_at.0, 206.0 + dy, cancel_at.1, 21.0)
                     },
@@ -1878,7 +1947,7 @@ impl FileInfo {
                     Some(Err(e)) => (crate::i18n::t("Error").to_owned(), Some(e.clone())),
                 };
                 let w = winui::text_width(&p, &size);
-                if fluent {
+                let preview = if fluent {
                     // File size and look-up errors remain visible and copyable in the
                     // Fluent layout, alongside the category instead of an icon column.
                     let size_line = format!("{}: {}", crate::i18n::t("File size"), size);
@@ -1895,6 +1964,19 @@ impl FileInfo {
                     } else {
                         winui::copyable(ui, rect, "file-info-size", &size_line, cut);
                     }
+                    modern_buttons
+                        .as_ref()
+                        .filter(|_| can_preview)
+                        .map(|buttons| {
+                            winui::button(
+                                ui,
+                                r(o, buttons[0].0, 244.0 + dy, buttons[0].1, 29.0),
+                                "Preview",
+                                preview_kind,
+                                false,
+                                None,
+                            )
+                        })
                 } else {
                     let at = winui::text(
                         &p,
@@ -1909,15 +1991,22 @@ impl FileInfo {
                     }
                     let (px, pw) =
                         winui::button_around(&p, "Preview", 480.0 + cx, 73.0, 470.0, 562.0 + wide);
-                    winui::button(
+                    Some(winui::button(
                         ui,
                         r(o, px, 128.0, pw, 21.0),
                         "Preview",
-                        ButtonKind::Disabled,
+                        preview_kind,
                         false,
                         None,
-                    )
-                    .on_hover_text(crate::i18n::t("Preview isn't available yet"));
+                    ))
+                };
+                if preview.is_some_and(|button| button.clicked()) {
+                    self.zip_preview = Some(crate::remote_zip::Preview::new(
+                        &self.rt,
+                        ui.ctx(),
+                        self.url.clone(),
+                        self.request.clone(),
+                    ));
                 }
 
                 // The categories in a list window of their own (the shared drop list: keys,
@@ -1939,8 +2028,12 @@ impl FileInfo {
                 }
 
                 // Escape closes an open drop list first, then the dialog.
-                let key =
-                    |k| !folders_were_open && !category_was_open && ui.input(|i| i.key_pressed(k));
+                let key = |k| {
+                    self.zip_preview.is_none()
+                        && !folders_were_open
+                        && !category_was_open
+                        && ui.input(|i| i.key_pressed(k))
+                };
                 if cancel.clicked() || key(egui::Key::Escape) {
                     Outcome::Closed
                 } else if blocked.is_some() {

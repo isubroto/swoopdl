@@ -43,12 +43,15 @@ enum Pending {
     Command(Box<ipc::Command>),
     /// From Add URL.
     Url(dialogs::NewUrl),
+    Curl(url::Url, Box<ipc::Command>),
 }
 
 /// Menu, toolbar and context-menu commands.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Cmd {
     AddUrl,
+    ImportCurl,
+    CopyCurl,
     /// Help → a page of the website (`""` = home).
     HelpPage(&'static str),
     Shortcuts,
@@ -456,6 +459,7 @@ pub struct App {
     finished_open: bool,
     queues_open: bool,
     add_url: Option<AddUrl>,
+    import_curl: Option<crate::curl::Dialog>,
     file_info: Option<FileInfo>,
     /// Addresses (and their browser context) waiting for Download File Info to close.
     file_info_waiting: std::collections::VecDeque<(dialogs::NewUrl, ipc::Command)>,
@@ -1134,6 +1138,7 @@ impl App {
             move_many_for: Vec::new(),
             list_view: view,
             add_url: None,
+            import_curl: None,
             about: None,
             updates: None,
             shortcuts: None,
@@ -2730,7 +2735,11 @@ impl App {
         context: &ipc::Command,
         direct: bool,
     ) -> RequestParts {
-        let site_login = self.settings.site_login(url);
+        let site_login = context
+            .curl_headers
+            .is_none()
+            .then(|| self.settings.site_login(url))
+            .flatten();
         let url_login = sdl_engine::ftp::is_ftp(url)
             .then(|| url_login(url))
             .flatten();
@@ -2749,6 +2758,7 @@ impl App {
                 headers.insert(name, v);
             }
         }
+        crate::curl::apply_headers(context, &mut headers);
         let ua = self.settings.user_agent.trim();
         let mut opts = Options {
             dns: self.settings.dns(),
@@ -5687,6 +5697,34 @@ impl App {
             .map(|i| i.dest.clone());
         match cmd {
             Cmd::AddUrl => self.add_url = Some(AddUrl::from_clipboard(&self.settings.url_history)),
+            Cmd::ImportCurl => {
+                self.import_curl
+                    .get_or_insert_with(crate::curl::Dialog::from_clipboard);
+            }
+            Cmd::CopyCurl => {
+                let item = target
+                    .and_then(|id| self.items.iter().find(|i| i.id == id))
+                    .filter(|i| crate::curl::can_export(i));
+                if let Some(item) = item {
+                    let mut headers = auth_headers(item.login.as_ref());
+                    let referer = item
+                        .context
+                        .referer
+                        .as_deref()
+                        .and_then(|r| sent_referrer(&item.url, r));
+                    for (name, value) in [
+                        (reqwest::header::REFERER, referer.as_deref()),
+                        (reqwest::header::COOKIE, item.context.cookies.as_deref()),
+                        (reqwest::header::USER_AGENT, item.context.user_agent.as_deref()),
+                    ] {
+                        if let Some(value) = value.and_then(|v| HeaderValue::from_str(v).ok()) {
+                            headers.insert(name, value);
+                        }
+                    }
+                    crate::curl::apply_headers(&item.context, &mut headers);
+                    crate::copy_text(ctx, crate::curl::export(&item.url, &item.file_name, &headers));
+                }
+            }
             Cmd::Exit => {
                 self.exiting = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -6320,6 +6358,7 @@ impl App {
         let mut menu = match index {
             0 => vec![
                 I("&Add new download", Cmd::AddUrl, true, false),
+                I("Import cURL...", Cmd::ImportCurl, true, false),
                 I("Open &torrent file...", Cmd::OpenTorrentFile, true, false),
                 I("Add &magnet link...", Cmd::AddMagnet, true, false),
                 I("Torrent setti&ngs...", Cmd::TorrentSettings, true, false),
@@ -6865,6 +6904,12 @@ impl App {
                 false,
             ),
             I("Verify checksum...", Cmd::VerifyChecksum, sel, false),
+            I(
+                "Copy as cURL",
+                Cmd::CopyCurl,
+                it.is_some_and(crate::curl::can_export),
+                false,
+            ),
             // i18n: verb: unpack the downloaded archive (zip, 7z, rar) into its folder
             I("Extract", Cmd::Extract, extractable, false),
             Sep,
@@ -7951,7 +7996,7 @@ impl App {
             self.file_info_waiting.push_back((new, context));
             return;
         }
-        let direct = crate::debrid::browser_started(&context);
+        let direct = crate::debrid::browser_started(&context) || context.curl_headers.is_some();
         let request = self.request_parts(&new.url, new.login.as_ref(), &context, direct);
         let mut fi = FileInfo::new(
             new,
@@ -8037,6 +8082,9 @@ impl App {
                 self.duplicate_cleared = false;
             }
             Pending::Url(new) => self.open_file_info(new, Default::default(), ctx),
+            Pending::Curl(url, request) => {
+                self.open_file_info(dialogs::NewUrl { url, login: None }, *request, ctx);
+            }
         }
     }
 
@@ -9310,6 +9358,20 @@ impl App {
                     let q = *q;
                     self.confirm_queue_delete = None;
                     self.delete_queue(q);
+                }
+            }
+        }
+        if let Some(d) = &mut self.import_curl {
+            match d.show(ctx) {
+                Outcome::Open => {}
+                Outcome::Closed => self.import_curl = None,
+                Outcome::Done((url, request)) => {
+                    self.import_curl = None;
+                    if self.duplicate_gate(&url, || {
+                        Pending::Curl(url.clone(), Box::new(request.clone()))
+                    }) {
+                        self.open_file_info(dialogs::NewUrl { url, login: None }, request, ctx);
+                    }
                 }
             }
         }

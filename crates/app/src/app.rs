@@ -81,6 +81,8 @@ enum Cmd {
         ef2: bool,
     },
     ImportMetalink,
+    BackUpSettings,
+    RestoreSettings,
     /// Download again from the start (File menu, right-click), after asking.
     Redownload,
     /// Move the file or rename it (right-click, Ctrl+M).
@@ -636,6 +638,7 @@ pub struct App {
     confirm_queue_delete: Option<(usize, dialogs::Confirm)>,
     /// Redownload, asking first: the download and the question.
     confirm_redownload: Option<(u64, dialogs::Confirm)>,
+    confirm_restore: Option<(crate::backup::Backup, dialogs::Confirm)>,
     /// A duplicate address asking what to do: the download already there, what was being added.
     duplicate: Option<(u64, Pending, dialogs::Duplicate)>,
     /// Duplicates that came while one was being asked about, next in turn.
@@ -1235,6 +1238,7 @@ impl App {
             confirm_delete: None,
             confirm_queue_delete: None,
             confirm_redownload: None,
+            confirm_restore: None,
             duplicate: None,
             duplicates_waiting: Default::default(),
             duplicate_cleared: false,
@@ -5327,6 +5331,26 @@ impl App {
         self.dirty = true;
     }
 
+    fn refresh_language(&self, ctx: &egui::Context) {
+        crate::i18n::set_lang(self.settings.language.as_deref());
+        crate::theme::language_fonts(ctx);
+        if let Some(tray) = &self.tray {
+            tray.relabel();
+        }
+        ctx.request_repaint();
+    }
+
+    fn refresh_theme(&mut self, id: &str, ctx: &egui::Context) {
+        crate::theme::select(id, ctx);
+        // Live: egui's own visuals, the glyph rendering and the captions follow at once;
+        // every painter reads the new theme from its next frame.
+        crate::theme::apply_theme(ctx);
+        crate::theme::apply_mode(ctx);
+        self.caption_set = false;
+        self.theme_checked = None;
+        ctx.request_repaint();
+    }
+
     /// Options → Sounds: play the sound for event `i` (complete, failed, queue started,
     /// queue stopped/finished) when it is on.
     fn sound(&self, i: usize) {
@@ -5712,13 +5736,8 @@ impl App {
             Cmd::Language(code) => {
                 self.settings.language = code.map(str::to_owned);
                 self.settings.language_asked = true;
-                crate::i18n::set_lang(code);
-                crate::theme::language_fonts(ctx);
-                if let Some(tray) = &self.tray {
-                    tray.relabel();
-                }
+                self.refresh_language(ctx);
                 self.dirty = true;
-                ctx.request_repaint();
             }
             Cmd::ToggleDarkMode => {
                 self.settings.dark_mode_support = !self.settings.dark_mode_support;
@@ -5733,15 +5752,8 @@ impl App {
             Cmd::Theme(id) => {
                 let id = crate::theme::preferred_id(id);
                 self.settings.theme = id.to_owned();
-                crate::theme::select(id, ctx);
-                // Live: egui's own visuals, the glyph rendering and the captions follow at once;
-                // every painter reads the new theme from its next frame.
-                crate::theme::apply_theme(ctx);
-                crate::theme::apply_mode(ctx);
-                self.caption_set = false;
-                self.theme_checked = None;
+                self.refresh_theme(id, ctx);
                 self.dirty = true;
-                ctx.request_repaint();
             }
             Cmd::OpenThemesFolder => {
                 if let Some(dir) = crate::themefile::dir() {
@@ -6018,6 +6030,8 @@ impl App {
             Cmd::Export { ef2 } => self.export(ef2),
             Cmd::Import { ef2 } => self.import(Some(ef2)),
             Cmd::ImportMetalink => self.import(None),
+            Cmd::BackUpSettings => self.pick_settings_backup(true),
+            Cmd::RestoreSettings => self.pick_settings_backup(false),
             Cmd::LinkGrabber => {
                 self.show_import(Vec::new(), String::new());
                 dialogs::raise(ctx, dialogs::dialog_viewport("grabber"));
@@ -6310,6 +6324,13 @@ impl App {
                         ),
                         I("From &Metalink file...", Cmd::ImportMetalink, true, false),
                     ],
+                ),
+                I("Back up settings...", Cmd::BackUpSettings, true, false),
+                I(
+                    "Restore settings...",
+                    Cmd::RestoreSettings,
+                    self.options.is_none() && self.scheduler.is_none(),
+                    false,
                 ),
                 Sep,
                 I("&Exit", Cmd::Exit, true, false),
@@ -8295,6 +8316,72 @@ impl App {
         });
     }
 
+    fn pick_settings_backup(&self, save: bool) {
+        let (title, key) = if save {
+            (crate::i18n::t("Back up settings"), "app-backup-settings")
+        } else {
+            (crate::i18n::t("Restore settings"), "app-restore-settings")
+        };
+        let kind = crate::i18n::t("Swoopdl settings backup");
+        winui::start_pick(&self.ui_ctx, key, move || {
+            let dialog = rfd::FileDialog::new()
+                .set_title(title)
+                .add_filter(kind, &["json"]);
+            if save {
+                dialog.set_file_name("swoopdl-settings.json").save_file()
+            } else {
+                dialog.pick_file()
+            }
+        });
+    }
+
+    fn restore_settings(&mut self, backup: crate::backup::Backup, ctx: &egui::Context) {
+        use crate::i18n::{mark, t};
+        if self.options.is_some() || self.scheduler.is_some() {
+            self.notice = Some((
+                mark("Restore settings"),
+                t("Close Options and Scheduler before restoring settings.").into(),
+            ));
+            return;
+        }
+        let mut restored = backup.restore(&self.settings, &mut self.queues);
+        let language_changed = restored.language != self.settings.language;
+        let size_changed = restored.interface_size != self.settings.interface_size;
+        let theme_changed = restored.theme != self.settings.theme;
+        let mode_changed = restored.dark_mode_support != self.settings.dark_mode_support
+            || restored.always_dark != self.settings.always_dark;
+        restored.language_asked |= language_changed;
+        self.apply_options(restored);
+        self.queue_limiters.refresh(&self.queues);
+        self.sync_active_queue_limits();
+        for item in &mut self.items {
+            if item.category.deleted() {
+                item.category = Category::General;
+            }
+        }
+        if matches!(self.view, View::Cat(c) | View::Finished(Some(c)) | View::Unfinished(Some(c)) if c.deleted())
+        {
+            self.view = View::All;
+        }
+        if language_changed {
+            self.refresh_language(ctx);
+        }
+        if size_changed {
+            crate::scale::set(ctx, self.settings.interface_size);
+        }
+        if theme_changed {
+            let theme = self.settings.theme.clone();
+            self.refresh_theme(&theme, ctx);
+        }
+        if mode_changed {
+            self.theme_checked = None;
+        }
+        self.notice = Some((
+            mark("Restore settings"),
+            t("Settings and queues restored.").into(),
+        ));
+    }
+
     /// The system dialogs opened from the main window, answered (winui::start_pick): their
     /// work goes on.
     fn poll_picks(&mut self, ctx: &egui::Context) {
@@ -8309,6 +8396,37 @@ impl App {
         }
         if let Some(path) = winui::picked(ctx, "app-import") {
             self.import_file(&path);
+        }
+        if let Some(path) = winui::picked(ctx, "app-backup-settings") {
+            use crate::i18n::{fmt, mark, t};
+            let message = match crate::backup::save(&path, &self.settings, &self.queues) {
+                Ok(()) => t("Settings backup saved.").into(),
+                Err(error) => fmt(
+                    t("The settings backup could not be saved: {error}"),
+                    &[("error", &error.to_string())],
+                ),
+            };
+            self.notice = Some((mark("Back up settings"), message));
+        }
+        if let Some(path) = winui::picked(ctx, "app-restore-settings") {
+            use crate::i18n::{fmt, mark, t};
+            match crate::backup::load(&path) {
+                Ok(backup) => {
+                    self.confirm_restore = Some((backup, dialogs::Confirm::new(
+                        mark("Restore settings"),
+                        t("Apply these preferences and update matching queues? Downloads and saved sign-ins stay on this device.").into(),
+                    )));
+                }
+                Err(error) => {
+                    self.notice = Some((
+                        mark("Restore settings"),
+                        fmt(
+                            t("The settings backup could not be opened: {error}"),
+                            &[("error", &error.to_string())],
+                        ),
+                    ));
+                }
+            }
         }
         if let Some(path) = winui::picked(ctx, "app-theme-file") {
             self.add_theme_file(&path, ctx);
@@ -9115,6 +9233,13 @@ impl App {
                     self.confirm_redownload = None;
                     self.redownload(id);
                 }
+            }
+        }
+        if let Some((backup, mut dialog)) = self.confirm_restore.take() {
+            match dialog.show(ctx) {
+                Outcome::Open => self.confirm_restore = Some((backup, dialog)),
+                Outcome::Closed => {}
+                Outcome::Done(()) => self.restore_settings(backup, ctx),
             }
         }
         if let Some((q, d)) = &mut self.confirm_queue_delete {

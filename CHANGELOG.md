@@ -2,6 +2,12 @@
 
 This log records Swoopdl application development releases. During pre-1.0 development, patch releases can include new features and fixes. A release candidate is not considered Windows-qualified until its Windows tests pass.
 
+## [Unreleased]
+
+### Added
+
+
+
 ## [0.2.1] — Native HLS and DASH downloads
 
 ### Added
@@ -11,7 +17,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 - Save creator profiles that check for new posts, filter them by text, and download each match once.
 - Use **View → Compact workspace** to hide the Categories pane and **View → Compact rows** to fit more downloads in either layout. Swoopdl remembers both choices.
 - Open **View → Download statistics** to see completed-download counts and byte totals by day, source host, and category. Totals survive restarts and removal of completed rows.
-
+- Use **Tasks → Back up settings** and **Tasks → Restore settings** to move preferences and queue definitions between installations. Saved credentials, download history, and queue membership stay on each device.
+  
 ## [0.2.0] — HTTP mirror failover
 
 ### Added

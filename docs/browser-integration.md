@@ -34,7 +34,7 @@ There are two parts: register the bundled native messaging helper, then load the
 2. On the final page, select **Set up the bundled browser extension**. You can run **Swoopdl Browser Setup** from the Start menu later.
 3. The helper chooses an installed browser and shows the local extension path. Complete the Chromium or Firefox steps below.
 
-For a per-user installation, the files are in `%LOCALAPPDATA%\Programs\Swoopdl\extension`. An all-users installation normally uses `C:\Program Files\Swoopdl\extension`.
+For a per-user installation, the files are in `%LOCALAPPDATA%\Programs\Swoopdl\extension`. An all-users installation normally uses `C:\Program Files\Subroto Saha\Swoopdl\extension`.
 
 To choose a browser explicitly, run the bundled helper from PowerShell:
 

@@ -42,8 +42,8 @@ swoopdl-cli api on
 
 | You installed | The server |
 |---|---|
-| Windows, for you only (the installer's default) | `%LOCALAPPDATA%\Programs\Swoopdl\swoopdl-mcp.exe` |
-| Windows, for everyone | `C:\Program Files\Swoopdl\swoopdl-mcp.exe` |
+| Windows, for you only | `%LOCALAPPDATA%\Programs\Swoopdl\swoopdl-mcp.exe` |
+| Windows, for everyone (the installer's default) | `C:\Program Files\Subroto Saha\Swoopdl\swoopdl-mcp.exe` |
 | Windows, a zip or [portable copy](portable.md) | `swoopdl-mcp.exe` in its folder |
 | macOS | `/Applications/Swoopdl.app/Contents/MacOS/swoopdl-mcp` |
 | Linux, the .deb or .rpm | `/usr/bin/swoopdl-mcp` |

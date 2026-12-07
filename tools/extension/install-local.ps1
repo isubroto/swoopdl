@@ -77,7 +77,7 @@ function Find-NativeHost([string]$Package, [string]$Override) {
     $dirs = @(Split-Path -Parent $Package)
     foreach ($root in @($env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
         if ($root) {
-            $dirs += (Join-Path $root 'SubrotoSaha\sdl'), (Join-Path $root 'Swoopdl')
+            $dirs += (Join-Path $root 'Subroto Saha\Swoopdl'), (Join-Path $root 'SubrotoSaha\sdl'), (Join-Path $root 'Swoopdl')
         }
     }
     if ($env:LOCALAPPDATA) { $dirs += Join-Path $env:LOCALAPPDATA 'Programs\Swoopdl' }

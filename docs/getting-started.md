@@ -83,7 +83,7 @@ For Chromium or Firefox integration, copy Swoopdl.app to Applications, then run 
 
 1. Run `Swoopdl-<version>-setup.exe`.
 2. Choose the language. Windows' display language is already selected. The setup offers every language SDL has, and SDL starts in the one you pick.
-3. Choose whether to install for you only or for everyone on the computer. For you only needs no administrator rights and goes to `%LOCALAPPDATA%\Programs\Swoopdl`. For everyone goes to `Program Files`.
+3. Setup defaults to installing for everyone in `C:\Program Files\Subroto Saha\Swoopdl`. To install without administrator rights, choose **Install for me only**. This uses `%LOCALAPPDATA%\Programs\Swoopdl`.
 4. Pick what the setup should do:
    - **Set up browser integration (Chrome, Edge, Brave, Firefox)**
    - **Open .torrent files and magnet links with Swoopdl**

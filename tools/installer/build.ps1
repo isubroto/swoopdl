@@ -5,6 +5,7 @@
 #   Swoopdl-<version>-x64.zip       the same programs, data in %APPDATA% as installed
 #   SHA256SUMS.txt
 # Needs Node.js for extension validation and Inno Setup 6 (ISCC.exe on PATH, in $env:ISCC, or in its default folders).
+# Needs the Visual Studio x64 C++ redistributable files (discovered via vswhere or VCToolsRedistDir).
 # Code signing: set $env:SDL_SIGN_COMMAND to a signtool command line with $f for the file, e.g.
 #   signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a $f
 # Inno Setup then signs the programs (in place, so the zip carries them signed too), the
@@ -54,8 +55,28 @@ $iscc = @($env:ISCC, (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
   Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) not found" }
 
+# Use the Visual Studio redistributable files for app-local deployment, including in ZIPs.
+$redistRoot = $env:VCToolsRedistDir
+if (-not $redistRoot) {
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+    $vsInstall = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
+    if ($vsInstall) {
+      $redistRoot = Get-ChildItem -LiteralPath (Join-Path $vsInstall 'VC\Redist\MSVC') -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+(\.\d+)?$' } |
+        Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
+  }
+}
+$vcRuntime = if ($redistRoot) {
+  Get-ChildItem -LiteralPath (Join-Path $redistRoot 'x64') -Directory -Filter 'Microsoft.VC14*.CRT' -ErrorAction SilentlyContinue |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'vcruntime140.dll') -PathType Leaf } |
+    Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $vcRuntime) { throw 'Visual C++ x64 runtime files not found. Install the Visual Studio C++ Redistributable component or set VCToolsRedistDir.' }
+
 New-Item -ItemType Directory -Force $dist | Out-Null
-$isccArgs = @("/Qp", "/DAppVersion=$version")
+$isccArgs = @("/Qp", "/DAppVersion=$version", "/DVcRuntimeDir=$vcRuntime")
 if ($SignCommand) {
   # Inno expands $q after parsing its arguments. Literal quotes split the /S argument.
   $innoSignCommand = $SignCommand.Replace('"', '$q')
@@ -73,6 +94,7 @@ function New-Zip([string]$name, [bool]$portable) {
   foreach ($exe in "swoopdl.exe", "swoopdl-nmhost.exe", "swoopdl-cli.exe", "swoopdl-mcp.exe") {
     Copy-Item (Join-Path $bin $exe) $stage
   }
+  Copy-Item (Join-Path $vcRuntime '*.dll') $stage
   Copy-Item (Join-Path $root "LICENSE") (Join-Path $stage "LICENSE.txt")
   Copy-Item (Join-Path $root "ATTRIBUTION.md") (Join-Path $stage "ATTRIBUTION.txt")
   Copy-Item -LiteralPath (Join-Path $bin "extension") -Destination (Join-Path $stage "extension") -Recurse

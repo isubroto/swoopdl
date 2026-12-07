@@ -28,7 +28,7 @@ dirs.workspace = true
 eframe.workspace = true
 egui.workspace = true
 egui_extras.workspace = true
-image.workspace = true
+image = { workspace = true, features = ["jpeg"] }
 craft-i18n.workspace = true
 # swoopdl-cli's commands: its launcher runs this program for them (main.rs).
 sdl-cli.workspace = true

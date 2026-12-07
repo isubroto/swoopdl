@@ -20,6 +20,12 @@ Any other page address that turns out to be a web page, not a file, is offered t
 3. ![A video's progress window while yt-dlp brings it in](images/help/video-progress.webp)
    *It downloads like any other file, in its own row and window.*
 
+## Media library and local tools
+
+Open **Tasks → Media library** to search completed image, video, and audio downloads. Select a file to open it, find it in its folder, or send it to **Local tools**. Use **Refresh** to pick up recent completions or changed files. FFmpeg supplies video thumbnails and previews for image formats Swoopdl cannot read directly.
+
+Open **Tasks → Local tools** to choose files from disk. Convert one file to MP4, MP3, or JPEG as appropriate, or use a lower-quality video or image compression preset. Conversion and compression use FFmpeg. Select one or more files to pack them into a ZIP archive. Swoopdl saves each result to a new path and keeps the source files.
+
 ## yt-dlp and ffmpeg
 
 yt-dlp selects the format. Swoopdl's HTTP engine can download direct media files, unencrypted on-demand HLS and DASH, and separate video and audio tracks. ffmpeg remuxes these streams without re-encoding.

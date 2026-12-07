@@ -5,15 +5,10 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 ## [Unreleased]
 
 ### Added
-- Configure a malware scanner under **Options → Downloads → Virus checking settings**. Scan results appear in download history and the completion dialog.
-
-- Use **Preview** in Download File Info to list a remote ZIP and save individual files with HTTP byte ranges.
-- Import browser **Copy as cURL** commands for HTTP and HTTPS GET downloads from **Tasks → Import cURL**. Right-click an eligible download and choose **Copy as cURL** to export a Bash-compatible command.
-- Set per-host defaults for download folders, queues, speed limits, connection counts, retries, and proxies in **Options → Connection → Per-host download profiles**. Profiles support exact hostnames and wildcard domains.
 
 ## [0.2.1] — Native HLS and DASH downloads
 
-### Added
+### Ad
 
 - Resume eligible on-demand HLS and DASH downloads and separate video and audio tracks with the HTTP engine. Remux the completed tracks with ffmpeg.
 - Save a selected time range from a video or remove sponsor segments reported by SponsorBlock.
@@ -21,7 +16,11 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 - Use **View → Compact workspace** to hide the Categories pane and **View → Compact rows** to fit more downloads in either layout. Swoopdl remembers both choices.
 - Open **View → Download statistics** to see completed-download counts and byte totals by day, source host, and category. Totals survive restarts and removal of completed rows.
 - Use **Tasks → Back up settings** and **Tasks → Restore settings** to move preferences and queue definitions between installations. Saved credentials, download history, and queue membership stay on each device.
-  
+- Configure a malware scanner under **Options → Downloads → Virus checking settings**. Scan results appear in download history and the completion dialog.
+- Use **Preview** in Download File Info to list a remote ZIP and save individual files with HTTP byte ranges.
+- Import browser **Copy as cURL** commands for HTTP and HTTPS GET downloads from **Tasks → Import cURL**. Right-click an eligible download and choose **Copy as cURL** to export a Bash-compatible command.
+- Set per-host defaults for download folders, queues, speed limits, connection counts, retries, and proxies in **Options → Connection → Per-host download profiles**. Profiles support exact hostnames and wildcard domains.
+
 ## [0.2.0] — HTTP mirror failover
 
 ### Added

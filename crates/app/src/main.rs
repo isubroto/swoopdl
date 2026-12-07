@@ -33,6 +33,7 @@ mod icons;
 mod langpick;
 mod launch;
 mod list;
+mod media_library;
 mod model;
 mod native;
 mod netwatch;

@@ -169,6 +169,8 @@ enum Cmd {
     /// Download rules tab.
     RssFeeds(bool),
     Creators,
+    MediaLibrary,
+    LocalTools,
     /// Right-click → Refresh download address: open the source page, edit the address.
     RefreshAddress,
     /// Right-click → Verify checksum… (beyond IDM).
@@ -536,6 +538,7 @@ pub struct App {
     video_dlg: Option<crate::videodlg::VideoDialog>,
     /// Download a gallery (#58).
     gallery_dlg: Option<crate::gallerydlg::GalleryDialog>,
+    media_library: crate::media_library::Dialog,
     torrent_dlg: Option<crate::torrentdlg::TorrentDialog>,
     /// Magnet links and .torrents handed over while Add torrent was open (#507), oldest first:
     /// each opens in Add torrent when the one before it closes.
@@ -1186,6 +1189,7 @@ impl App {
             batch: None,
             video_dlg: None,
             gallery_dlg: None,
+            media_library: Default::default(),
             torrent_dlg: None,
             torrent_waiting: Default::default(),
             torrent_closed: false,
@@ -6030,6 +6034,10 @@ impl App {
                     )
                 });
             }
+            Cmd::MediaLibrary | Cmd::LocalTools => {
+                self.media_library
+                    .open(cmd == Cmd::LocalTools, &self.items, &self.rt, ctx);
+            }
             Cmd::TorrentRecheck => {
                 if let Some(id) = target {
                     self.torrent_act(id, crate::torrents::Act::Recheck);
@@ -6430,6 +6438,8 @@ impl App {
                 // i18n: Tasks menu: the RSS feeds window (feeds of torrents, and rules that add them)
                 I("&RSS feeds...", Cmd::RssFeeds(false), true, false),
                 I("Saved &creators...", Cmd::Creators, true, false),
+                I("Media library...", Cmd::MediaLibrary, true, false),
+                I("Local tools...", Cmd::LocalTools, true, false),
                 Sep,
                 I(
                     "Show &drop target",
@@ -9778,6 +9788,7 @@ impl App {
                 }
             }
         }
+        self.media_library.show(ctx, &self.rt, &self.items);
         if let Some(dialog) = &mut self.creator_dialog {
             let busy = self.creator_check.as_ref().map(|check| check.id);
             match dialog.show(ctx, &mut self.settings.creators, busy, &self.rt) {

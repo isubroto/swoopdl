@@ -43,8 +43,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = "anefzaoui/swoopdl"
-MAINTAINER = "anefzaoui"
+REPO = "isubroto/swoopdl"
+MAINTAINER = "isubroto"
 API = "https://api.github.com"
 # The README's round avatars (`readme`), committed: GitHub can't round an image in a README.
 README_AVATARS = ROOT / "art" / "contributors"

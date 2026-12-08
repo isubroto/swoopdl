@@ -292,6 +292,8 @@ jobs:
       needs.extension.result == 'success'
     needs: [preflight, windows, extension, linux, macos]
     runs-on: ubuntu-latest
+    outputs:
+      installer_sha256: ${{ steps.release.outputs.installer_sha256 }}
     steps:
       - uses: actions/checkout@v7
 
@@ -303,6 +305,7 @@ jobs:
           merge-multiple: true
 
       - name: Publish release
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           SDL_RELEASE_KEY: ${{ secrets.SDL_RELEASE_KEY }}
@@ -332,6 +335,7 @@ jobs:
           # else GitHub's list of changes since the last tag; first, the invitation to try the
           # Apple Silicon build if present.
           $v = $env:RELEASE_TAG.TrimStart('v')
+          $installerHash = (Get-FileHash -LiteralPath "dist/Swoopdl-$v-setup.exe" -Algorithm SHA256).Hash
           $log = Get-Content CHANGELOG.md -Raw -ErrorAction SilentlyContinue
           $m = [regex]::Match("$log", "(?ms)^## \[$([regex]::Escape($v))\][^\n]*\n(.*?)(?=^## |\z)")
           $title = "Swoopdl $env:RELEASE_TAG"
@@ -364,3 +368,50 @@ jobs:
             gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --latest --title $title --notes-file notes.md --generate-notes $all
           }
           if ($LASTEXITCODE) { throw "Could not publish $env:RELEASE_TAG." }
+          "installer_sha256=$installerHash" >> $env:GITHUB_OUTPUT
+
+  winget:
+    name: Submit SubrotoSaha.sdl to WinGet
+    needs: [preflight, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Create WinGet manifests
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          INSTALLER_SHA256: ${{ needs.publish.outputs.installer_sha256 }}
+        run: |
+          ./tools/installer/winget-manifests.ps1 -Tag $env:RELEASE_TAG `
+            -Repository $env:GITHUB_REPOSITORY -InstallerSha256 $env:INSTALLER_SHA256 `
+            -OutputDirectory "$env:RUNNER_TEMP/winget-manifests"
+          if (Get-Command winget -ErrorAction SilentlyContinue) {
+            winget validate --manifest "$env:RUNNER_TEMP/winget-manifests"
+            if ($LASTEXITCODE) { throw 'WinGet manifest validation failed.' }
+          }
+      - name: Download WinGet Create
+        shell: pwsh
+        run: |
+          $tool = Join-Path $env:RUNNER_TEMP 'wingetcreate.exe'
+          Invoke-WebRequest -Uri 'https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe' -OutFile $tool
+          if ((Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash -ne '63D980BA79E97042395BD6EB5992C2DB9E01E9E7A8A22958A95C288F27310413') {
+            throw 'WinGet Create checksum mismatch.'
+          }
+      - name: Submit WinGet manifests
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) { throw 'Set the WINGET_TOKEN Actions secret to submit to microsoft/winget-pkgs.' }
+          & "$env:RUNNER_TEMP/wingetcreate.exe" submit --no-open `
+            --prtitle "Add SubrotoSaha.sdl $env:RELEASE_TAG" `
+            "$env:RUNNER_TEMP/winget-manifests"
+          if ($LASTEXITCODE) { throw 'WinGet manifest submission failed.' }

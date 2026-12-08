@@ -28,10 +28,10 @@ fn main() {
         res.set_icon("assets/icons/app/sdl.ico")
             .set("ProductName", "Swoopdl")
             .set("FileDescription", "Swoopdl")
-            .set("CompanyName", "Ahmed Nefzaoui")
+            .set("CompanyName", env!("CARGO_PKG_AUTHORS"))
             .set(
                 "LegalCopyright",
-                "Copyright (C) 2026 Ahmed Nefzaoui. GPL-3.0-or-later.",
+                "See ATTRIBUTION.md for copyright notices. GPL-3.0-or-later.",
             );
         if let Err(e) = res.compile() {
             // A missing resource compiler must not break the build; the window still sets

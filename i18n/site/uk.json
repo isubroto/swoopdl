@@ -1063,8 +1063,8 @@
    "text": "<g1>Chrome</g1><g2>Google · <g3>Додати до Chrome</g3></g2>"
   },
   "1171655e77148bd2": {
-   "source": "Every release, with its notes and files, is on <g1>GitHub Releases</g1>. The source code is at <g2>github.com/anefzaoui/swoopdl</g2> under the GNU GPL, version 3.",
-   "text": "Кожен випуск, з його примітками та файлами, знаходиться на <g1>GitHub Releases</g1>. Вихідний код доступний за адресою <g2>github.com/anefzaoui/swoopdl</g2> під ліцензією GNU GPL, версія 3."
+   "source": "Every release, with its notes and files, is on <g1>GitHub Releases</g1>. The source code is at <g2>github.com/isubroto/swoopdl</g2> under the GNU GPL, version 3.",
+   "text": "Кожен випуск, з його примітками та файлами, знаходиться на <g1>GitHub Releases</g1>. Вихідний код доступний за адресою <g2>github.com/isubroto/swoopdl</g2> під ліцензією GNU GPL, версія 3."
   },
   "1173fd2e0a9c235b": {
    "source": "The app has no accounts, telemetry or tracking",
@@ -3339,8 +3339,8 @@
    "text": "Імпорт списку завантажень з IDM"
   },
   "34100b5c1de1a9b1": {
-   "source": "SDL is made by Ahmed Nefzaoui, an independent developer, and is open to contributions from anyone on <g1>GitHub</g1>. Bug reports, translations and code are all welcome.",
-   "text": "SDL створив незалежний розробник Ahmed Nefzaoui. Будь-хто може долучитися до проєкту на <g1>GitHub</g1>. Ми раді повідомленням про помилки, перекладам і внескам у код."
+   "source": "SDL is made by Subroto Saha, an independent developer, and is open to contributions from anyone on <g1>GitHub</g1>. Bug reports, translations and code are all welcome.",
+   "text": "SDL створив незалежний розробник Subroto Saha. Будь-хто може долучитися до проєкту на <g1>GitHub</g1>. Ми раді повідомленням про помилки, перекладам і внескам у код."
   },
   "34375264f395f109": {
    "source": "Join them: the contributing guide",
@@ -3527,8 +3527,8 @@
    "text": "Регіональні параметри: формат дат і часу системи або власний формат."
   },
   "37018c365c78d873": {
-   "source": "SDL is made by Ahmed Nefzaoui, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all…",
-   "text": "SDL розроблено незалежним розробником Ahmed Nefzaoui, і він відкритий для внесків від будь-кого на GitHub. Звіти про помилки, переклади та код — усе це..."
+   "source": "SDL is made by Subroto Saha, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all…",
+   "text": "SDL розроблено незалежним розробником Subroto Saha, і він відкритий для внесків від будь-кого на GitHub. Звіти про помилки, переклади та код — усе це..."
   },
   "3713622281bf70e6": {
    "source": "<g1>SDL checks for updates every time it starts</g1> (it was once a week), and once a day while it stays open; a new version's window opens in front. <g2>Check for updates at every start</g2> in that window turns it off.",
@@ -9467,8 +9467,8 @@
    "text": "<g1>Облікові записи Debrid</g1><g2>Посилання на файлові хостинги розблоковуються через Real-Debrid, AllDebrid або Premiumize, а потім завантажуються зі швидкістю SDL та можливістю відновлення.</g2>"
   },
   "94138b99718bf4a0": {
-   "source": "Swoopdl (\"SDL\", \"the software\") and the website swoopdl.com (\"the site\") are made by Ahmed Nefzaoui and contributors (\"we\"). By using the software or the site you accept these terms. If you don't, please don't use them.",
-   "text": "Програму Swoopdl («SDL», «програмне забезпечення») та сайт swoopdl.com («сайт») створили Ahmed Nefzaoui та учасники проєкту («ми»). Використовуючи програмне забезпечення або сайт, ви погоджуєтеся з цими умовами. Якщо ви не згодні, не користуйтеся ними."
+   "source": "Swoopdl (\"SDL\", \"the software\") and the website swoopdl.com (\"the site\") are made by Subroto Saha and contributors (\"we\"). By using the software or the site you accept these terms. If you don't, please don't use them.",
+   "text": "Програму Swoopdl («SDL», «програмне забезпечення») та сайт swoopdl.com («сайт») створили Subroto Saha та учасники проєкту («ми»). Використовуючи програмне забезпечення або сайт, ви погоджуєтеся з цими умовами. Якщо ви не згодні, не користуйтеся ними."
   },
   "941ec1f268db80f9": {
    "source": "<g1>More than 32 connections per download, if you want them</g1> (<g2>#12</g2>): <g3>Options → Connection</g3> now takes any number from 1 to 32, typed or set with the arrows, and <g4>Allow more than 32 connections</g4> raises that to 128, for server exceptions too. Servers that allow fewer are still noticed and asked for fewer. The command line's <x5/> takes 1 to 128.",
@@ -10219,8 +10219,8 @@
    "text": "Ваші підключені пристрої"
   },
   "9f205a2e0f05f0f5": {
-   "source": "SDL is made by Ahmed Nefzaoui, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all welcome.",
-   "text": "SDL розроблено незалежним розробником Ahmed Nefzaoui, і він відкритий для внесків від будь-кого на GitHub. Звіти про помилки, переклади та код вітаються."
+   "source": "SDL is made by Subroto Saha, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all welcome.",
+   "text": "SDL розроблено незалежним розробником Subroto Saha, і він відкритий для внесків від будь-кого на GitHub. Звіти про помилки, переклади та код вітаються."
   },
   "9f478902968ca400": {
    "source": "Install in three steps",
@@ -15263,8 +15263,8 @@
    "text": "За замовчуванням SDL відкриває 8 підключень, і ви можете встановити від 1 до 32 у <g1>Параметри → Підключення</g1>. Коли підключення завершує свою частину, воно переймає половину найбільшої частини, що залишилася, тому робота розподіляється знову і знову, доки файл не буде завершено. Підключення, яке значно відстає від інших, розривається та відкривається знову."
   },
   "ef47e1ebbb6f563f": {
-   "source": "Swoopdl (\"SDL\") is free, open-source software made by Ahmed Nefzaoui and contributors. Because its whole source code is public at <g1>github.com/anefzaoui/swoopdl</g1>, you don't have to take this page's word for it: every network connection described here can be checked in the code.",
-   "text": "Swoopdl (\"SDL\") — це безкоштовне програмне забезпечення з відкритим кодом, створене Ahmed Nefzaoui та співавторами. Оскільки весь його вихідний код є публічним на <g1>github.com/anefzaoui/swoopdl</g1>, вам не потрібно вірити цій сторінці на слово: кожне мережеве з’єднання, описане тут, можна перевірити в коді."
+   "source": "Swoopdl (\"SDL\") is free, open-source software maintained by Subroto Saha and contributors. Because its whole source code is public at <g1>github.com/isubroto/swoopdl</g1>, you don't have to take this page's word for it: every network connection described here can be checked in the code.",
+   "text": "Swoopdl (\"SDL\") — це безкоштовне програмне забезпечення з відкритим кодом, яке підтримують Subroto Saha та співавтори. Оскільки весь його вихідний код є публічним на <g1>github.com/isubroto/swoopdl</g1>, вам не потрібно вірити цій сторінці на слово: кожне мережеве з’єднання, описане тут, можна перевірити в коді."
   },
   "ef4a27773ff3aeb9": {
    "source": "The download progress window: a file over eight connections, each one's share drawn as it fills.",

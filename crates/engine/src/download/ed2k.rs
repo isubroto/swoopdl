@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::process::Stdio;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -11,8 +11,43 @@ use tokio::time::{interval, timeout};
 
 use super::*;
 
+mod session;
+pub use session::{Ed2kNetwork, Ed2kSession, Ed2kStatus};
+
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ed2kOptions {
+    pub executable: Option<PathBuf>,
+    pub server_list: Option<PathBuf>,
+    pub node_list: Option<PathBuf>,
+    pub enable_kad: bool,
+    pub enable_upnp: bool,
+    /// Refresh managed bootstrap lists when the desktop app starts.
+    pub refresh_lists: bool,
+    /// TCP and UDP listen port. Zero lets Kelpie select a free port.
+    pub port: u16,
+    /// Upload cap per transfer in KiB/s. Zero means unlimited.
+    pub upload_kib: u32,
+    /// Continue sharing after a download finishes.
+    pub seed_after_download: bool,
+    /// Automatic sharing limits. Zero leaves that limit off.
+    pub seed_ratio_percent: u16,
+    pub seed_minutes: u32,
+}
+
+impl Ed2kOptions {
+    pub fn validate_paths(&self) -> Result<(), Error> {
+        absolute_file(self.executable.as_deref(), "Kelpie executable")?;
+        absolute_file(self.server_list.as_deref(), "server.met")?;
+        if self.enable_kad {
+            absolute_file(self.node_list.as_deref(), "nodes.dat")?;
+        }
+        Ok(())
+    }
+}
 
 fn unescape_separators(body: &str) -> std::borrow::Cow<'_, str> {
     if body.starts_with("%7C") || body.starts_with("%7c") {
@@ -119,19 +154,21 @@ pub(crate) fn discard_state(dest: &Path) {
     }
 }
 
+fn absolute_file(path: Option<&Path>, key: &str) -> Result<Option<PathBuf>, Error> {
+    path.map(|path| {
+        if path.is_absolute() && path.is_file() {
+            Ok(path.to_owned())
+        } else {
+            Err(Error::Ed2k(format!(
+                "{key} must be the absolute path to an existing file"
+            )))
+        }
+    })
+    .transpose()
+}
+
 fn absolute_env(key: &str) -> Result<Option<PathBuf>, Error> {
-    std::env::var_os(key)
-        .map(PathBuf::from)
-        .map(|path| {
-            if path.is_absolute() && path.is_file() {
-                Ok(path)
-            } else {
-                Err(Error::Ed2k(format!(
-                    "{key} must be the absolute path to an existing file"
-                )))
-            }
-        })
-        .transpose()
+    absolute_file(std::env::var_os(key).as_deref().map(Path::new), key)
 }
 
 fn check_shared_limits(opts: &Options, shared: &Shared) -> Result<(), Error> {
@@ -170,15 +207,14 @@ fn proxy_address(proxy: &Proxy) -> Result<String, Error> {
     Ok(url.into())
 }
 
-pub(super) async fn transfer(
-    url: Url,
-    dest: Destination,
-    saved: Option<ResumeState>,
-    opts: Options,
-    shared: Arc<Shared>,
-    cancel: CancellationToken,
-) -> Result<Outcome, Error> {
-    let link = FileLink::parse(&url)?;
+#[derive(Clone, PartialEq, Eq)]
+struct Network {
+    executable: PathBuf,
+    settings: Value,
+    upload: u64,
+}
+
+fn network(opts: &Options, link: &FileLink) -> Result<Network, Error> {
     if !opts.route.is_any() || !opts.dns.is_system() {
         return Err(Error::Ed2k(
             "system DNS and an unbound network adapter are required".into(),
@@ -188,16 +224,67 @@ pub(super) async fn transfer(
     if opts.capture_guard.is_some() || opts.post.is_some() || opts.unlocker.is_some() {
         return Err(Error::Ed2k("this request requires a web download".into()));
     }
-    check_shared_limits(&opts, &shared)?;
-    let executable = absolute_env("SWOOPDL_KELPIE")?
-        .ok_or_else(|| Error::Ed2k("set SWOOPDL_KELPIE to the Kelpie executable".into()))?;
-    let server_list = absolute_env("SWOOPDL_ED2K_SERVER_LIST")?;
-    if server_list.is_none() && !link.has_peer {
+    let ed2k = &opts.ed2k;
+    ed2k.validate_paths()?;
+    let executable = match &ed2k.executable {
+        Some(path) => path.clone(),
+        None => absolute_env("SWOOPDL_KELPIE")?.ok_or_else(|| {
+            Error::Ed2k("install Kelpie or set SWOOPDL_KELPIE to its executable".into())
+        })?,
+    };
+    let server_list = match &ed2k.server_list {
+        Some(path) => Some(path.clone()),
+        None => absolute_env("SWOOPDL_ED2K_SERVER_LIST")?,
+    };
+    let node_list = ed2k.node_list.as_ref().filter(|_| ed2k.enable_kad);
+    if server_list.is_none() && node_list.is_none() && !link.has_peer {
         return Err(Error::Ed2k(
-            "set SWOOPDL_ED2K_SERVER_LIST to a server.met file or use a link with a peer address"
+            "choose a server.met file, enable Kad with nodes.dat, or use a link with a peer address"
                 .into(),
         ));
     }
+    if ed2k.enable_upnp && !proxy.is_empty() {
+        return Err(Error::Ed2k(
+            "turn off eD2k port mapping when using a SOCKS5 proxy".into(),
+        ));
+    }
+    let settings = json!({
+        "port": ed2k.port, "enableKad": ed2k.enable_kad, "enableUpnp": ed2k.enable_upnp,
+        "serverLists": server_list.into_iter().collect::<Vec<_>>(),
+        "nodeLists": node_list.into_iter().collect::<Vec<_>>(), "proxy": proxy,
+    });
+    Ok(Network {
+        executable,
+        settings,
+        upload: u64::from(ed2k.upload_kib) * 1024,
+    })
+}
+
+pub(super) async fn transfer(
+    url: Url,
+    dest: Destination,
+    saved: Option<ResumeState>,
+    opts: Options,
+    shared: Arc<Shared>,
+    cancel: CancellationToken,
+) -> Result<Outcome, Error> {
+    let link = FileLink::parse(&url)?;
+    let mut net = network(&opts, &link)?;
+    let use_session = saved
+        .as_ref()
+        .map_or(opts.ed2k_session.is_some(), |state| state.shared_ed2k);
+    let session = if use_session {
+        Some(opts.ed2k_session.as_ref().ok_or_else(|| {
+            Error::Ed2k("this transfer needs its original shared Kelpie session folder".into())
+        })?)
+    } else {
+        if opts.ed2k_session.is_some() {
+            // A legacy partial has its own Kelpie state and uses a separate listener.
+            net.settings["port"] = json!(0);
+        }
+        None
+    };
+    check_shared_limits(&opts, &shared)?;
     let dest = match dest {
         Destination::File(path) => path,
         Destination::Dir(dir) => naming::destination(&dir, &link.name),
@@ -250,6 +337,7 @@ pub(super) async fn transfer(
             Validators::default(),
         );
         saved.ed2k_hash = Some(link.hash.clone());
+        saved.shared_ed2k = use_session;
         saved.checksum = checksum.cloned();
         let file = match File::create_new(&part) {
             Ok(file) => file,
@@ -271,35 +359,23 @@ pub(super) async fn transfer(
 
     downloading(&shared, &dest, Some(link.size), RANGES_YES);
     shared.limiter.set(opts.speed_limit);
-    let mut engine = Engine::spawn(&executable)?;
-    let settings = json!({
-        "port": 0, "enableKad": false, "enableUpnp": false,
-        "serverLists": server_list.into_iter().collect::<Vec<_>>(), "proxy": proxy,
-    });
+    let part_absolute = std::path::absolute(&part)?;
+    let command =
+        json!({"type": "run", "run": 1, "mode": "download", "link": url, "file": part_absolute});
+    let mut rate = shared.limiter.get().unwrap_or(0);
+    let mut engine = if let Some(session) = session {
+        Run::Shared(session.start(
+            net.clone(),
+            link.hash.clone(),
+            part_absolute.clone(),
+            command,
+            Some(shared.limiter.clone()),
+            cancel.clone(),
+        )?)
+    } else {
+        Run::local(&net, &data_folder, rate, command, &cancel).await?
+    };
     let run = async {
-        let start = async {
-            engine.send(json!({
-                "type": "hello", "protocol": 1, "dataFolder": std::path::absolute(&data_folder)?,
-                "settings": settings, "rateLimits": {"download": shared.limiter.get().unwrap_or(0), "upload": 0},
-            })).await?;
-            match engine.read().await? {
-                Message::Ready { protocol: 1 } => Ok(()),
-                Message::Failed { error } => Err(error.into()),
-                _ => Err(Error::Ed2k("Kelpie protocol 1 is required".into())),
-            }
-        };
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(Error::Cancelled),
-            ready = timeout(START_TIMEOUT, start) => ready.map_err(|_| Error::Ed2k("Kelpie did not start in time".into()))??,
-        }
-        let mut rate = shared.limiter.get().unwrap_or(0);
-        let command = json!({"type": "run", "run": 1, "mode": "download", "link": url, "file": std::path::absolute(&part)?});
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(Error::Cancelled),
-            sent = engine.send(command) => sent?,
-        }
         let mut updates = interval(Duration::from_secs(1));
         loop {
             tokio::select! {
@@ -308,13 +384,13 @@ pub(super) async fn transfer(
                 _ = updates.tick() => {
                     check_shared_limits(&opts, &shared)?;
                     let new_rate = shared.limiter.get().unwrap_or(0);
-                    if new_rate != rate {
-                        engine.send(json!({"type": "update", "settings": settings, "rateLimits": {"download": new_rate, "upload": 0}})).await?;
+                    if new_rate != rate && let Run::Local(engine) = &mut engine {
+                        engine.send(json!({"type": "update", "settings": net.settings, "rateLimits": {"download": new_rate, "upload": net.upload}})).await?;
                         rate = new_rate;
                     }
                 }
                 message = engine.read() => match message? {
-                    Message::Progress { run: 1, received, download_rate, active_peers } => {
+                    Message::Progress { received, download_rate, active_peers, .. } => {
                         let received = received.min(link.size);
                         let mut view = shared.view.lock().unwrap();
                         view.downloaded = received;
@@ -323,7 +399,7 @@ pub(super) async fn transfer(
                             status: if active_peers > 0 { ConnStatus::Receiving } else { ConnStatus::Connecting },
                         }];
                     }
-                    Message::Ended { run: 1, error } => return error.map_or(Ok(()), |error| Err(error.into())),
+                    Message::Ended { error, .. } => return error.map_or(Ok(()), |error| Err(error.into())),
                     Message::Failed { error } => return Err(error.into()),
                     _ => {}
                 },
@@ -346,11 +422,87 @@ pub(super) async fn transfer(
     verify_part(&shared, &dest, checksum).await?;
     shared.view.lock().unwrap().downloaded = link.size;
     let outcome = finish(&shared, Arc::new(file), &dest, link.size, None)?;
+    if let Some(session) = session {
+        session.forget(link.hash, part_absolute);
+    }
     discard_state(&dest);
     Ok(outcome)
 }
 
-#[derive(Deserialize)]
+pub(super) async fn seed(
+    url: Url,
+    file: PathBuf,
+    opts: Options,
+    automatic: bool,
+    shared: Arc<Shared>,
+    cancel: CancellationToken,
+) -> Result<Outcome, Error> {
+    let link = FileLink::parse(&url)?;
+    let net = network(&opts, &link)?;
+    let metadata = std::fs::metadata(&file)?;
+    if !metadata.is_file() || metadata.len() != link.size {
+        return Err(Error::Ed2k(
+            "the file size does not match the eD2k link".into(),
+        ));
+    }
+    let _reservation = naming::reserve(&file).ok_or_else(|| Error::InUse(file.clone()))?;
+    let file_absolute = std::path::absolute(&file)?;
+    let command =
+        json!({"type": "run", "run": 1, "mode": "seed", "link": url, "file": file_absolute});
+    let state;
+    let mut engine = if let Some(session) = &opts.ed2k_session {
+        Run::Shared(session.start(
+            net,
+            link.hash.clone(),
+            file_absolute,
+            command,
+            None,
+            cancel.clone(),
+        )?)
+    } else {
+        state = tempfile::tempdir()?;
+        Run::local(&net, state.path(), 0, command, &cancel).await?
+    };
+    let run = async {
+        let minutes = if automatic { opts.ed2k.seed_minutes } else { 0 };
+        let ratio = if automatic { opts.ed2k.seed_ratio_percent } else { 0 };
+        let timer = tokio::time::sleep(Duration::from_secs(u64::from(minutes) * 60));
+        tokio::pin!(timer);
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(Error::Cancelled),
+                _ = &mut timer, if minutes > 0 => return Ok(()),
+                message = engine.read() => match message? {
+                    Message::Progress { received, uploaded, .. } => {
+                        if received == link.size {
+                            downloading(&shared, &file, Some(link.size), RANGES_NO);
+                            shared.view.lock().unwrap().downloaded = link.size;
+                        }
+                        if ratio > 0 && u128::from(uploaded) * 100 >= u128::from(link.size) * u128::from(ratio) {
+                            return Ok(());
+                        }
+                    }
+                    Message::Ended { error, .. } => return error.map_or(Ok(()), |error| Err(error.into())),
+                    Message::Failed { error } => return Err(error.into()),
+                    _ => {}
+                },
+            }
+        }
+    }.await;
+    let stopped = engine.close().await;
+    if matches!(run, Err(Error::Cancelled)) {
+        return stopped.and(Err(Error::Cancelled));
+    }
+    run?;
+    stopped?;
+    Ok(Outcome {
+        path: file,
+        size: link.size,
+    })
+}
+
+#[derive(Clone, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -368,6 +520,8 @@ enum Message {
         download_rate: u64,
         #[serde(default)]
         active_peers: u32,
+        #[serde(default)]
+        uploaded: u64,
     },
     Ended {
         run: u32,
@@ -376,11 +530,15 @@ enum Message {
     Failed {
         error: EngineError,
     },
+    Network {
+        #[serde(flatten)]
+        network: Ed2kNetwork,
+    },
     #[serde(other)]
     Other,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct EngineError {
     code: String,
     message: String,
@@ -396,6 +554,55 @@ impl From<EngineError> for Error {
     }
 }
 
+enum Run {
+    Local(Engine),
+    Shared(session::SharedRun),
+}
+
+impl Run {
+    async fn local(
+        net: &Network,
+        folder: &Path,
+        download: u64,
+        command: Value,
+        cancel: &CancellationToken,
+    ) -> Result<Self, Error> {
+        let mut engine = Engine::spawn(&net.executable)?;
+        let start = async {
+            engine.hello(net, folder, download).await?;
+            engine.send(command).await
+        };
+        let result = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(Error::Cancelled),
+            ready = start => ready,
+        };
+        if let Err(error) = result {
+            let stopped = engine.close().await;
+            return if matches!(error, Error::Cancelled) {
+                stopped.and(Err(error))
+            } else {
+                Err(error)
+            };
+        }
+        Ok(Self::Local(engine))
+    }
+
+    async fn read(&mut self) -> Result<Message, Error> {
+        match self {
+            Self::Local(engine) => engine.read().await,
+            Self::Shared(run) => run.read().await,
+        }
+    }
+
+    async fn close(self) -> Result<(), Error> {
+        match self {
+            Self::Local(engine) => engine.close().await,
+            Self::Shared(run) => run.close().await,
+        }
+    }
+}
+
 struct Engine {
     child: Child,
     input: ChildStdin,
@@ -403,6 +610,23 @@ struct Engine {
 }
 
 impl Engine {
+    async fn hello(&mut self, net: &Network, folder: &Path, download: u64) -> Result<(), Error> {
+        let start = async {
+            self.send(json!({
+                "type": "hello", "protocol": 1, "dataFolder": std::path::absolute(folder)?,
+                "settings": net.settings, "rateLimits": {"download": download, "upload": net.upload},
+            })).await?;
+            match self.read().await? {
+                Message::Ready { protocol: 1 } => Ok(()),
+                Message::Failed { error } => Err(error.into()),
+                _ => Err(Error::Ed2k("Kelpie protocol 1 is required".into())),
+            }
+        };
+        timeout(START_TIMEOUT, start)
+            .await
+            .map_err(|_| Error::Ed2k("Kelpie did not start in time".into()))?
+    }
+
     fn spawn(executable: &Path) -> Result<Self, Error> {
         let mut command = Command::new(executable);
         command
@@ -478,6 +702,30 @@ mod tests {
 
     const HASH: &str = "a448017aaf21d8525fc10ae87aa6729d";
 
+    #[test]
+    fn reads_kelpie_network_status_fields() {
+        let message: Message = serde_json::from_value(json!({
+            "type": "network", "isServerConnected": true, "isHighId": true,
+            "kadNodes": 17, "isKadFirewalled": true, "isBehindCarrierNat": true,
+            "proxyIssue": "noUdp",
+        }))
+        .unwrap();
+        let Message::Network { network } = message else {
+            panic!("expected network status")
+        };
+        assert_eq!(
+            network,
+            Ed2kNetwork {
+                is_server_connected: true,
+                is_high_id: true,
+                kad_nodes: 17,
+                is_kad_firewalled: true,
+                is_behind_carrier_nat: true,
+                proxy_issue: "noUdp".into(),
+            }
+        );
+    }
+
     #[tokio::test]
     async fn reads_file_metadata_without_starting_kelpie() {
         let url = parse_url(&format!(
@@ -527,9 +775,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let seed = dir.path().join("seed.txt");
         std::fs::write(&seed, b"abc").unwrap();
-        let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = socket.local_addr().unwrap();
-        drop(socket);
+        let address = test_listen_address();
 
         let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let proxy_url = format!("socks5://{}", proxy.local_addr().unwrap());
@@ -537,7 +783,7 @@ mod tests {
         // documentation address in this link to the loopback seeder.
         let proxy_task = tokio::spawn(async move {
             while let Ok((stream, _)) = proxy.accept().await {
-                tokio::spawn(relay_to_seeder(stream, address));
+                tokio::spawn(relay_to_seeders(stream, [address]));
             }
         });
         let url = parse_url(&format!(
@@ -582,32 +828,28 @@ mod tests {
         assert!(state_dir(&dest).join("state.json").is_file());
         assert!(!dest.exists());
 
-        let mut seeder = Engine::spawn(&absolute_env("SWOOPDL_KELPIE").unwrap().unwrap()).unwrap();
-        seeder
-            .send(json!({
-                "type": "hello", "protocol": 1, "dataFolder": dir.path().join("seeder"),
-                "settings": {"port": address.port()},
-            }))
-            .await
-            .unwrap();
-        let ready = timeout(START_TIMEOUT, seeder.read())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(matches!(ready, Message::Ready { protocol: 1 }));
-        seeder
-            .send(json!({"type": "run", "run": 1, "mode": "seed", "link": url, "file": seed}))
-            .await
-            .unwrap();
+        let seeder = Download::seed_ed2k(
+            url,
+            seed,
+            Options {
+                ed2k: Ed2kOptions {
+                    port: address.port(),
+                    upload_kib: 64,
+                    seed_ratio_percent: 100,
+                    ..Ed2kOptions::default()
+                },
+                ..Options::default()
+            },
+            true,
+        );
         timeout(Duration::from_secs(10), async {
             loop {
-                match seeder.read().await.unwrap() {
-                    Message::Progress { received: 3, .. } => break,
-                    Message::Ended {
-                        error: Some(error), ..
-                    } => panic!("{}", error.message),
-                    _ => {}
+                let snapshot = seeder.snapshot();
+                assert!(snapshot.failure.is_none(), "{:?}", snapshot.failure);
+                if snapshot.downloaded == 3 {
+                    break;
                 }
+                tokio::time::sleep(Duration::from_millis(30)).await;
             }
         })
         .await
@@ -617,7 +859,11 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        seeder.close().await.unwrap();
+        let shared = timeout(Duration::from_secs(10), seeder.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(shared.size, 3);
         proxy_task.abort();
         assert_eq!(result.size, 3);
         assert_eq!(std::fs::read(&result.path).unwrap(), b"abc");
@@ -626,19 +872,28 @@ mod tests {
         assert!(!naming::part_path(&dest).exists());
     }
 
-    async fn relay_to_seeder(mut stream: TcpStream, address: SocketAddr) -> io::Result<()> {
+    async fn relay_to_seeders<const N: usize>(
+        mut stream: TcpStream,
+        addresses: [SocketAddr; N],
+    ) -> io::Result<()> {
         let mut greeting = [0; 3];
         stream.read_exact(&mut greeting).await?;
         assert_eq!(greeting, [5, 1, 0]);
         stream.write_all(&[5, 0]).await?;
         let mut request = [0; 10];
         stream.read_exact(&mut request).await?;
-        if request[..8] != [5, 1, 0, 1, 192, 0, 2, 1]
-            || request[8..] != address.port().to_be_bytes()
-        {
+        let address = addresses
+            .into_iter()
+            .enumerate()
+            .find_map(|(index, address)| {
+                (request[..8] == [5, 1, 0, 1, 192, 0, 2, (index + 1) as u8]
+                    && request[8..] == address.port().to_be_bytes())
+                .then_some(address)
+            });
+        let Some(address) = address else {
             stream.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
             return Ok(());
-        }
+        };
         let mut seed = match TcpStream::connect(address).await {
             Ok(seed) => seed,
             Err(_) => {
@@ -649,5 +904,210 @@ mod tests {
         stream.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0]).await?;
         tokio::io::copy_bidirectional(&mut stream, &mut seed).await?;
         Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires SWOOPDL_KELPIE set to a local Kelpie executable"]
+    async fn shares_one_listener_and_resumes_both_links_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("client");
+        let rt = tokio::runtime::Handle::current();
+        let session = Ed2kSession::new(folder.clone(), &rt);
+        let client_address = test_listen_address();
+        let seed_addresses = [test_listen_address(), test_listen_address()];
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_url = format!("socks5://{}", proxy.local_addr().unwrap());
+        let proxy_task = tokio::spawn(async move {
+            while let Ok((stream, _)) = proxy.accept().await {
+                tokio::spawn(relay_to_seeders(stream, seed_addresses));
+            }
+        });
+        let mut opts = Options {
+            ed2k_session: Some(session.clone()),
+            ed2k: Ed2kOptions {
+                port: client_address.port(),
+                ..Default::default()
+            },
+            proxy: Proxy::Manual {
+                url: proxy_url,
+                login: None,
+                http: true,
+                https: true,
+            },
+            ..Default::default()
+        };
+        let payloads: [(&str, &[u8], &str); 2] = [
+            ("first.txt", b"abc", HASH),
+            ("second.txt", b"a", "bde52cb31de33e46245e05fbdbd6fb24"),
+        ];
+        let files: Vec<_> = payloads
+            .into_iter()
+            .enumerate()
+            .map(|(index, (name, bytes, hash))| {
+                let url = parse_url(&format!(
+                    "ed2k://|file|{name}|{}|{hash}|/|sources,192.0.2.{}:{}|/",
+                    bytes.len(),
+                    index + 1,
+                    seed_addresses[index].port()
+                ))
+                .unwrap();
+                let dest = dir.path().join(name);
+                let seed = dir.path().join(format!("seed-{name}"));
+                std::fs::write(&seed, bytes).unwrap();
+                (url, dest, seed, bytes)
+            })
+            .collect();
+        let start = |(url, dest, _, _): &(Url, PathBuf, PathBuf, &[u8])| {
+            Download::start(
+                Request {
+                    url: url.clone(),
+                    headers: HeaderMap::new(),
+                    dest: Destination::File(dest.clone()),
+                },
+                opts.clone(),
+            )
+        };
+        let first = start(&files[0]);
+        let second = start(&files[1]);
+        wait_for_session(&session, 2).await;
+        drop(
+            timeout(Duration::from_secs(2), TcpStream::connect(client_address))
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+        let competing = Ed2kSession::new(folder.clone(), &rt);
+        let attempt = Download::start(
+            Request {
+                url: files[0].0.clone(),
+                headers: HeaderMap::new(),
+                dest: Destination::File(dir.path().join("competing.txt")),
+            },
+            Options {
+                ed2k_session: Some(competing.clone()),
+                ..opts.clone()
+            },
+        );
+        let error = attempt.wait().await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("could not lock the shared Kelpie session")
+        );
+        competing.shutdown().await;
+        first.cancel();
+        assert!(matches!(first.wait().await, Err(Error::Cancelled)));
+        wait_for_session(&session, 1).await;
+        assert!(second.snapshot().failure.is_none());
+        second.cancel();
+        assert!(matches!(second.wait().await, Err(Error::Cancelled)));
+        session.shutdown().await;
+        assert_eq!(session.status(), Ed2kStatus::Offline);
+        assert_eq!(session::saved_files(&folder).unwrap().len(), 2);
+
+        let seeds: Vec<_> = files
+            .iter()
+            .enumerate()
+            .map(|(index, (url, _, seed, bytes))| {
+                let session = Ed2kSession::new(dir.path().join(format!("seeder-{index}")), &rt);
+                let options = Options {
+                    ed2k_session: Some(session.clone()),
+                    ed2k: Ed2kOptions {
+                        port: seed_addresses[index].port(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let run = Download::seed_ed2k(url.clone(), seed.clone(), options, false);
+                (run, session, bytes.len() as u64)
+            })
+            .collect();
+        for (seed, _, size) in &seeds {
+            timeout(Duration::from_secs(10), async {
+                loop {
+                    let snapshot = seed.snapshot();
+                    assert!(snapshot.failure.is_none(), "{snapshot:?}");
+                    if snapshot.downloaded == *size {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+        let resumed = Ed2kSession::new(folder, &rt);
+        opts.ed2k_session = Some(resumed.clone());
+        let resume = |dest: &Path| {
+            let state = state_path(dest);
+            assert!(ResumeState::load(&state).unwrap().uses_shared_ed2k());
+            Download::resume(state, HeaderMap::new(), opts.clone()).unwrap()
+        };
+        let first = resume(&files[0].1);
+        let second = resume(&files[1].1);
+        let finished = timeout(Duration::from_secs(20), async {
+            loop {
+                let a = first.snapshot();
+                let b = second.snapshot();
+                assert!(a.failure.is_none() && b.failure.is_none(), "{a:?} {b:?}");
+                if a.state == State::Done && b.state == State::Done {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        assert!(
+            finished.is_ok(),
+            "{:?} {:?}",
+            first.snapshot(),
+            second.snapshot()
+        );
+        let (first, second) = timeout(Duration::from_secs(45), async {
+            tokio::join!(first.wait(), second.wait())
+        })
+        .await
+        .unwrap();
+        first.unwrap();
+        second.unwrap();
+        for (_, dest, _, bytes) in files {
+            assert_eq!(std::fs::read(dest).unwrap(), bytes);
+        }
+        for (seed, session, _) in seeds {
+            seed.cancel();
+            assert!(matches!(seed.wait().await, Err(Error::Cancelled)));
+            session.shutdown().await;
+        }
+        resumed.shutdown().await;
+        proxy_task.abort();
+    }
+
+    async fn wait_for_session(session: &Ed2kSession, expected: usize) {
+        timeout(Duration::from_secs(10), async {
+            loop {
+                match session.status() {
+                    Ed2kStatus::Online {
+                        active,
+                        network: Some(_),
+                        ..
+                    } if active == expected => return,
+                    Ed2kStatus::Failed(error) => panic!("{error}"),
+                    _ => tokio::time::sleep(Duration::from_millis(30)).await,
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    fn test_listen_address() -> SocketAddr {
+        loop {
+            // Windows can reserve UDP ranges that remain valid for TCP.
+            let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            let address = udp.local_addr().unwrap();
+            if std::net::TcpListener::bind(address).is_ok() {
+                return address;
+            }
+        }
     }
 }

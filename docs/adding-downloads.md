@@ -53,20 +53,21 @@ Swoopdl**, or copy it and use **Add URL**.
 
 ## eD2k file links
 
-1. Download the Kelpie v0.2.0 executable for your operating system and architecture. Set `SWOOPDL_KELPIE` to its absolute path. [Kelpie releases](https://github.com/XiaoYouChR/Kelpie/releases/tag/v0.2.0)
-2. Set `SWOOPDL_ED2K_SERVER_LIST` to the absolute path of a `server.met` file for peer discovery. A file link that contains an IP address and port for a peer can also run without a server list.
-3. Launch Swoopdl with those environment variables set. Paste the `ed2k://` file link into **Add URL**. For the CLI, pass the quoted link to `swoopdl-cli get`.
+1. Open **Options → Connection → eD2k settings** and choose **Install Kelpie**. Swoopdl verifies the Kelpie v0.2.0 binary against a pinned SHA-256 digest. Use **Browse** if you already have a Kelpie protocol 1 executable.
+2. Choose **Refresh server list** to fetch `server.met`, or enable **Kad** and choose **Refresh Kad list** to fetch `nodes.dat`. You can also browse to local lists. A file link with a direct peer address can run without either list.
+3. Confirm both dialogs and paste the `ed2k://` file link into **Add URL**.
 
-Example PowerShell setup for the current terminal session:
+Enable **Refresh stale lists on startup** to refresh managed lists older than one day. Local list selections take precedence over managed lists.
 
-```powershell
-$env:SWOOPDL_KELPIE = 'C:\Tools\Kelpie\kelpie.exe'
-$env:SWOOPDL_ED2K_SERVER_LIST = 'C:\Tools\Kelpie\server.met'
-```
+Desktop eD2k downloads and seeds share one Kelpie session and one TCP and UDP listen port. Set **Listen port** to **0** to let Kelpie pick the port. **Map ports on the router** requests automatic forwarding on direct connections. Network settings that differ from the current session take effect when it has no active transfers. The session closes after one idle minute.
 
-Transfers use system DNS with an unbound network adapter. In the desktop app, configure an explicit SOCKS5 proxy or choose **No proxy / socks** and clear **Use proxy/socks from browser's request**. A per-file speed limit works with eD2k. Shared queue and global speed limits must be off for these transfers.
+Transfers use system DNS with an unbound network adapter. Configure an explicit SOCKS5 proxy or choose **No proxy / socks** and clear **Use proxy/socks from browser's request**. Kelpie still listens for inbound TCP when using SOCKS5. The eD2k settings dialog shows the server connection and ID, Kad node count and firewall status, and any detected SOCKS5 or carrier-grade NAT issues.
 
-Kelpie checks the file's eD2k hash and can upload verified parts to peers during the download. Swoopdl stops the helper on pause or completion. To resume later, keep the `.sdl.part` and `.sdl.json` files and the `.sdl.ed2k` directory beside the destination. CLI users can pass the `.sdl.json` file to `swoopdl-cli resume`.
+**Upload limit** caps combined eD2k uploads in KiB/s. The lowest active per-file download limit caps combined eD2k downloads. Shared queue and global download speed limits must be off.
+
+Kelpie checks the file's eD2k hash and can upload verified parts during the download. To keep sharing after completion, enable **Seed after download** and set an optional time or ratio limit. Right-click a completed download and choose **Seed eD2k file** to seed until you choose **Stop Download**.
+
+To resume a paused download, keep the `.sdl.part` and `.sdl.json` files, the `.sdl.ed2k` directory beside the destination, and the `ed2k/state.json` file in Swoopdl’s data folder. Keep the original download path. Standalone and older transfers with their own state inside `.sdl.ed2k` still resume with a separate Kelpie process. [CLI setup and resume](command-line.md#ed2k)
 
 ## Google Drive links
 

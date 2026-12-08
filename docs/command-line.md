@@ -69,7 +69,18 @@ swoopdl-cli video-get "https://www.youtube.com/watch?v=aqz-KE-bpKQ" -f "b[height
 swoopdl-cli torrent-get "magnet:?xt=urn:btih:…" --files 0
 ```
 
-Pass a quoted eD2k file link to `get`. The CLI uses the same Kelpie setup and resume files as the desktop app. [eD2k setup](adding-downloads.md#ed2k-file-links)
+### eD2k
+
+```text
+swoopdl-cli install-kelpie
+swoopdl-cli refresh-ed2k-lists
+swoopdl-cli get "ed2k://|file|…|/" --ed2k-kad
+swoopdl-cli resume "file.sdl.json" --ed2k-kad
+```
+
+The CLI shares the desktop app's managed helper and bootstrap files. Use `SWOOPDL_KELPIE` and `SWOOPDL_ED2K_SERVER_LIST` to point to existing files. Pass the same eD2k options on `get` and `resume`. See `get --help` for the listen port, port mapping, upload cap, and local list options. [Desktop setup](adding-downloads.md#ed2k-file-links)
+
+To resume a desktop eD2k download from the CLI, use the same Swoopdl data folder. Close the desktop app or wait for its Kelpie session to go idle and close. Only one process can use the saved session at a time.
 
 ### JSON for scripts and programs
 

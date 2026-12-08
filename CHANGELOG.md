@@ -2,13 +2,9 @@
 
 This log records Swoopdl application development releases. During pre-1.0 development, patch releases can include new features and fixes. A release candidate is not considered Windows-qualified until its Windows tests pass.
 
-## [Unreleased]
-
-### Added
-
 ## [0.2.1] — Native HLS and DASH downloads
 
-### Ad
+### Added
 
 - Resume eligible on-demand HLS and DASH downloads and separate video and audio tracks with the HTTP engine. Remux the completed tracks with ffmpeg.
 - Save a selected time range from a video or remove sponsor segments reported by SponsorBlock.

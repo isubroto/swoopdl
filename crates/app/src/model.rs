@@ -760,6 +760,17 @@ impl Item {
             return false;
         };
         let s = live.dl.snapshot(scan_files.as_deref_mut());
+        if live.seed_only && self.url.scheme() == "ed2k" {
+            if matches!(s.state, State::Done | State::Cancelled | State::Failed) {
+                self.live = None;
+                self.note(s.failure.as_ref().map_or_else(
+                    || crate::i18n::t("eD2k seeding stopped").to_owned(),
+                    crate::errors::describe,
+                ));
+                return true;
+            }
+            return false;
+        }
         // A seed request may find missing files and turn into a download.
         if live.seed_only
             && s.state == State::Downloading
@@ -905,6 +916,14 @@ impl Item {
             ) || (self.status == Status::Complete && self.gallery.is_some()))
     }
 
+    pub fn can_seed_ed2k(&self) -> bool {
+        self.url.scheme() == "ed2k"
+            && self.status == Status::Complete
+            && self.live.is_none()
+            && self.scan_pending.is_none()
+            && self.dest.is_file()
+    }
+
     pub fn rate(&self) -> f64 {
         self.live.as_ref().map_or(0.0, |l| l.rate)
     }
@@ -973,6 +992,9 @@ impl Item {
     }
 
     pub fn status_text(&self) -> String {
+        if self.url.scheme() == "ed2k" && self.live.as_ref().is_some_and(|live| live.seed_only) {
+            return crate::i18n::t("Seeding").into();
+        }
         if self.scan_pending.is_some() {
             return crate::i18n::t("Scanning for malware...").into();
         }

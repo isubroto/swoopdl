@@ -67,6 +67,7 @@ enum Cmd {
     /// Shift+Delete: Remove with "Also delete the files from disk" ticked.
     RemoveWithFiles,
     Resume,
+    SeedEd2k,
     StopAll,
     DeleteCompleted,
     /// Start / stop a queue (index into `App::queues`).
@@ -584,6 +585,7 @@ pub struct App {
     torrents_started: bool,
     /// The torrent session, started on first use (D-014).
     torrent_host: crate::torrents::Host,
+    ed2k_session: Option<sdl_engine::Ed2kSession>,
     /// The remote control (#141): paired phones and computers on the local network.
     pub remote: Option<sdl_remote::Remote>,
     /// Torrents a paired device sent, their files being looked up (`remote::poll_torrents`).
@@ -1123,9 +1125,12 @@ impl App {
         let mut site_grabber = crate::site_grabber::SiteGrabber::new(&rt);
         let huggingface =
             crate::huggingface::Browser::new(settings.huggingface.clone(), &downloads, &rt);
+        settings.refresh_ed2k_lists(&rt);
         if let Some(error) = loaded.guarded_error {
             site_grabber.set_error(error);
         }
+        let ed2k_session = sdl_tools::kelpie::session_dir()
+            .map(|dir| sdl_engine::Ed2kSession::new(dir, &rt));
         App {
             rt,
             items,
@@ -1216,6 +1221,7 @@ impl App {
             blocklist_busy: Default::default(),
             torrents_started: false,
             torrent_host: crate::torrents::Host::new(),
+            ed2k_session,
             remote,
             remote_torrents: Vec::new(),
             free_space: Default::default(),
@@ -1791,6 +1797,9 @@ impl App {
                     (i.live.is_some(), i.status == Status::Complete)
                 });
             if complete {
+                if self.settings.ed2k.seed_after_download {
+                    self.seed_ed2k(id, true);
+                }
                 // It finished behind the dialog: its box now.
                 if self.settings.show_complete
                     && let Some(i) = self.items.iter().find(|i| i.id == id)
@@ -2086,6 +2095,9 @@ impl App {
         // The torrent session's sockets were bound as things were.
         if !before.is_any() || !self.route.is_any() {
             self.torrent_host.stop_now(&self.rt);
+            if let Some(session) = &self.ed2k_session {
+                session.disconnect();
+            }
         }
         self.dirty = true;
     }
@@ -2773,6 +2785,16 @@ impl App {
         crate::curl::apply_headers(context, &mut headers);
         let ua = self.settings.user_agent.trim();
         let mut opts = Options {
+            ed2k_session: if url.scheme() == "ed2k" {
+                self.ed2k_session.clone()
+            } else {
+                None
+            },
+            ed2k: if url.scheme() == "ed2k" {
+                sdl_tools::kelpie::with_managed(self.settings.ed2k.clone())
+            } else {
+                Default::default()
+            },
             dns: self.settings.dns(),
             route: self.route.clone(),
             // Through a debrid account when one takes this host (#44).
@@ -3110,6 +3132,33 @@ impl App {
         if let Some(l) = self.item(id).and_then(|i| i.live.as_ref()) {
             l.dl.cancel();
         }
+    }
+
+    fn seed_ed2k(&mut self, id: u64, automatic: bool) {
+        let Some(item) = self.items.iter().find(|i| i.id == id && i.can_seed_ed2k()) else {
+            return;
+        };
+        if let Some(why) = self.settings.browser_proxy_refused(&item.context) {
+            if let Some(item) = self.item(id) {
+                item.note(why);
+            }
+            self.dirty = true;
+            return;
+        }
+        let opts = self.request_parts(&item.url, None, &item.context, true).opts;
+        let url = item.url.clone();
+        let file = item.dest.clone();
+        let dl = {
+            let _runtime = self.rt.enter();
+            Download::seed_ed2k(url, file, opts, automatic)
+        };
+        if let Some(item) = self.item(id) {
+            let mut live = Live::new(model::Job::File(dl), item.downloaded);
+            live.seed_only = true;
+            item.live = Some(live);
+            item.note(crate::i18n::t("Started eD2k seeding"));
+        }
+        self.dirty = true;
     }
 
     /// The user's Stop (or Pause): it stays stopped, even in a queue that is running (#341).
@@ -5395,6 +5444,9 @@ impl App {
     /// Options → OK: keep the new settings and act on what changed.
     fn apply_options(&mut self, new: Settings) {
         new.publish_categories();
+        if new.ed2k != self.settings.ed2k {
+            new.refresh_ed2k_lists(&self.rt);
+        }
         // Portable mode writes nothing outside its folder (the option is off there).
         if new.launch_on_startup != self.settings.launch_on_startup
             && sdl_ipc::portable_dir().is_none()
@@ -5769,6 +5821,11 @@ impl App {
                     if self.item(id).is_some_and(|i| i.can_start()) {
                         self.start(id, true);
                     }
+                }
+            }
+            Cmd::SeedEd2k => {
+                for id in many {
+                    self.seed_ed2k(id, false);
                 }
             }
             Cmd::StopAll => self.stop_all(),
@@ -6257,6 +6314,9 @@ impl App {
             let scan = !seed_only && !scanner_program.is_empty();
             if i.poll(scan.then_some(&mut files)) {
                 self.dirty = true;
+                if seed_only && i.url.scheme() == "ed2k" {
+                    continue;
+                }
                 match i.status {
                     Status::Complete => {
                         if !seed_only {
@@ -6322,6 +6382,11 @@ impl App {
             self.progress.retain(|p| p.id != id);
             if Some(id) == early {
                 continue;
+            }
+            if self.settings.ed2k.seed_after_download
+                && !self.after_stop.iter().any(|(pending, _)| *pending == id)
+            {
+                self.seed_ed2k(id, true);
             }
             if self.settings.show_complete
                 && this_file
@@ -7013,6 +7078,19 @@ impl App {
             // i18n: noun: opens the download's Properties window
             I("Properties", Cmd::Properties, sel, false),
         ];
+        if chosen.iter().any(|i| i.url.scheme() == "ed2k")
+            && let Some(at) = entries.iter().position(|e| matches!(e, I(_, Cmd::Stop, _, _)))
+        {
+            entries.insert(
+                at,
+                I(
+                    "Seed eD2k file",
+                    Cmd::SeedEd2k,
+                    chosen.iter().any(|i| i.can_seed_ed2k()),
+                    false,
+                ),
+            );
+        }
         // A torrent's own actions (#39), after Verify checksum.
         if let Some((i, spec)) = torrent {
             let busy = self.torrent_host.busy(&spec.hash);
@@ -9938,7 +10016,7 @@ impl App {
             }
         }
         if let Some(d) = &mut self.options {
-            match d.show(ctx, &self.downloads) {
+            match d.show(ctx, &self.downloads, &self.rt, self.ed2k_session.as_ref()) {
                 Outcome::Open => {}
                 Outcome::Closed => {
                     // Cancel: categories the dialog added, changed or restored are undone, and
@@ -10375,6 +10453,9 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        if let Some(session) = &self.ed2k_session {
+            self.rt.block_on(session.shutdown());
+        }
         self.creator_check = None;
         // An archive being extracted stops; its staging folder goes with it.
         self.extracts.stop();

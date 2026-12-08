@@ -50,6 +50,9 @@ pub struct ResumeState {
     /// Hash tied to the eD2k backend's partial file and state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) ed2k_hash: Option<String>,
+    /// Kelpie stores this task's partial block map in the shared session.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) shared_ed2k: bool,
 }
 
 impl ResumeState {
@@ -68,7 +71,12 @@ impl ResumeState {
             asked_as_sdl: false,
             final_get: false,
             ed2k_hash: None,
+            shared_ed2k: false,
         }
+    }
+
+    pub fn uses_shared_ed2k(&self) -> bool {
+        self.shared_ed2k
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {

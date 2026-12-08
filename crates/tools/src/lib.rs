@@ -7,6 +7,7 @@
 pub mod chosen;
 pub mod ffmpeg;
 pub mod gallery;
+pub mod kelpie;
 pub mod local_media;
 mod macos;
 mod openpgp;

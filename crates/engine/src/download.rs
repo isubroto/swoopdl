@@ -67,6 +67,10 @@ pub const MAX_CONNECTIONS_UNLOCKED: u32 = 128;
 
 #[derive(Clone, Debug)]
 pub struct Options {
+    /// Kelpie setup for eD2k transfers.
+    pub ed2k: Ed2kOptions,
+    /// The desktop's shared Kelpie process. Standalone transfers can omit it.
+    pub ed2k_session: Option<Ed2kSession>,
     /// Max simultaneous connections. IDM's default is 8 (notes/ENGINE.md §4). Read through
     /// [`Options::connections`], which keeps it in `1..=MAX_CONNECTIONS_UNLOCKED`.
     pub max_connections: u32,
@@ -225,6 +229,8 @@ pub const DEFAULT_USER_AGENT: &str =
 impl Default for Options {
     fn default() -> Self {
         Options {
+            ed2k: Ed2kOptions::default(),
+            ed2k_session: None,
             max_connections: 8,
             min_split: 12 * 1024,
             connect_timeout: Duration::from_secs(30),
@@ -1000,6 +1006,16 @@ pub struct Download {
 }
 
 impl Download {
+    /// Share a completed local file with Kelpie. Must be called inside a Tokio runtime.
+    pub fn seed_ed2k(url: Url, file: PathBuf, opts: Options, automatic: bool) -> Download {
+        Download::spawn(url.clone(), None, move |shared, cancel| {
+            run(
+                ed2k::seed(url, file, opts, automatic, shared.clone(), cancel),
+                shared,
+            )
+        })
+    }
+
     /// Start downloading in the background. Must be called inside a Tokio runtime.
     pub fn start(req: Request, opts: Options) -> Download {
         Download::start_with(req, opts, None)
@@ -1715,6 +1731,7 @@ async fn run(
 }
 
 pub(crate) mod ed2k;
+pub use ed2k::{Ed2kNetwork, Ed2kOptions, Ed2kSession, Ed2kStatus};
 mod mirrors;
 use mirrors::MirrorFallback;
 pub use mirrors::{is_mirror_checksum, is_mirror_url};

@@ -123,6 +123,8 @@ impl HostProxy {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    #[serde(skip_serializing_if = "ed2k_defaults")]
+    pub ed2k: sdl_engine::Ed2kOptions,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub host_profiles: Vec<HostProfile>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -406,6 +408,33 @@ pub const BROWSERS: [&str; 12] = [
 ];
 
 impl Settings {
+    pub fn refresh_ed2k_lists(&self, rt: &tokio::runtime::Handle) {
+        if !self.ed2k.refresh_lists {
+            return;
+        }
+        let Some(dir) = sdl_tools::tools_dir() else {
+            return;
+        };
+        let mut net = sdl_tools::net(self.proxy());
+        net.dns = self.dns();
+        if !self.net_adapter.trim().is_empty() {
+            net.route = sdl_engine::net::route_for(&self.net_adapter, &sdl_engine::net::adapters());
+        }
+        let managed_servers =
+            self.ed2k.server_list.is_none() && std::env::var_os("SWOOPDL_ED2K_SERVER_LIST").is_none();
+        let managed_nodes = self.ed2k.enable_kad && self.ed2k.node_list.is_none();
+        for (kad, managed) in [(false, managed_servers), (true, managed_nodes)] {
+            if managed {
+                let (dir, net) = (dir.clone(), net.clone());
+                rt.spawn(async move {
+                    if let Err(error) = sdl_tools::kelpie::refresh_stale_list(&dir, &net, kad).await {
+                        tracing::warn!("eD2k bootstrap list refresh failed: {error}");
+                    }
+                });
+            }
+        }
+    }
+
     /// A list saved before a browser was known gets it, captured (as an unlisted browser
     /// already is, capture::CaptureRules::captures), so Options shows it.
     pub fn list_known_browsers(&mut self) {
@@ -420,6 +449,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            ed2k: Default::default(),
             creators: Vec::new(),
             huggingface: Default::default(),
             speed_limit_on: false,
@@ -546,6 +576,10 @@ impl Default for Settings {
             grabber_hide_pages: true,
         }
     }
+}
+
+fn ed2k_defaults(options: &sdl_engine::Ed2kOptions) -> bool {
+    *options == sdl_engine::Ed2kOptions::default()
 }
 
 impl Settings {

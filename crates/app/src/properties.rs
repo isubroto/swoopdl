@@ -89,7 +89,7 @@ impl Properties {
         );
         match outcome {
             Outcome::Done(()) => {
-                let address = url::Url::parse(self.address.trim())
+                let address = sdl_engine::parse_url(self.address.trim())
                     .ok()
                     .filter(|u| *u != item.url);
                 let referer = self.referer.trim();
@@ -500,7 +500,9 @@ impl Properties {
             );
         }
         let address_ok = !editable
-            || url::Url::parse(self.address.trim()).is_ok_and(|u| sdl_engine::supported(&u));
+            || sdl_engine::parse_url(self.address.trim()).is_ok_and(|u| {
+                sdl_engine::supported(&u) && (u.scheme() == "ed2k") == (item.url.scheme() == "ed2k")
+            });
         if winui::escape_pressed(ui) {
             Outcome::Closed
         } else if ok || (!editing_mirrors && winui::enter_pressed(ui)) {

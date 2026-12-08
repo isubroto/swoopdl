@@ -36,7 +36,8 @@ struct Cli {
 enum Cmd {
     /// Download a URL. Ctrl+C pauses; continue later with `resume`.
     Get {
-        /// The address to download (http or https).
+        /// HTTP, FTP, or eD2k file URL.
+        #[arg(value_parser = sdl_engine::parse_url)]
         url: url::Url,
         /// Folder to save into (name from the server), or a file path ending in a name.
         #[arg(short, long, default_value = ".")]

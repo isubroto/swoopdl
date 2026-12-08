@@ -47,6 +47,9 @@ pub struct ResumeState {
     /// a GET (301, 302, 303): `final_url` is asked with GET.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub final_get: bool,
+    /// Hash tied to the eD2k backend's partial file and state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) ed2k_hash: Option<String>,
 }
 
 impl ResumeState {
@@ -64,6 +67,7 @@ impl ResumeState {
             checksum: None,
             asked_as_sdl: false,
             final_get: false,
+            ed2k_hash: None,
         }
     }
 
@@ -195,6 +199,17 @@ pub fn state_path(dest: &Path) -> PathBuf {
     let mut s = dest.as_os_str().to_owned();
     s.push(".sdl.json");
     PathBuf::from(s)
+}
+
+/// Remove the files used to resume a download at this destination.
+pub fn discard_partial(dest: &Path) {
+    let state = state_path(dest);
+    if ResumeState::load(&state).is_ok_and(|saved| saved.ed2k_hash.is_some() && saved.dest == dest)
+    {
+        crate::download::ed2k::discard_state(dest);
+    }
+    let _ = std::fs::remove_file(state);
+    let _ = std::fs::remove_file(crate::naming::part_path(dest));
 }
 
 /// Downloads started under the app's former codename keep `<dest>.idmnext.json` and

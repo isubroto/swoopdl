@@ -12,7 +12,7 @@ There are several ways to give SDL something to download. Most of them end in th
 4. If the server needs a user name and password, tick **Use authorization** and type them.
 5. Click **Download**.
 
-SDL takes `http://`, `https://`, `ftp://`, `ftps://`, `ftpes://` and `magnet:` addresses. Anything else gets **Invalid address**.
+SDL takes `http://`, `https://`, `ftp://`, `ftps://`, `ftpes://`, `ed2k://` and `magnet:` addresses. Anything else gets **Invalid address**.
 
 ![Enter new address to download, with the Address box, Use authorization and Download](images/help/add-url.webp)
 *The numbers are the steps above: 3 the address, 4 a login if the server needs one, 5 Download.*
@@ -50,6 +50,23 @@ server directly, not through the HTTP proxy.
 
 Browsers no longer download `ftp://` links themselves. Right-click one and choose **Download with
 Swoopdl**, or copy it and use **Add URL**.
+
+## eD2k file links
+
+1. Download the Kelpie v0.2.0 executable for your operating system and architecture. Set `SWOOPDL_KELPIE` to its absolute path. [Kelpie releases](https://github.com/XiaoYouChR/Kelpie/releases/tag/v0.2.0)
+2. Set `SWOOPDL_ED2K_SERVER_LIST` to the absolute path of a `server.met` file for peer discovery. A file link that contains an IP address and port for a peer can also run without a server list.
+3. Launch Swoopdl with those environment variables set. Paste the `ed2k://` file link into **Add URL**. For the CLI, pass the quoted link to `swoopdl-cli get`.
+
+Example PowerShell setup for the current terminal session:
+
+```powershell
+$env:SWOOPDL_KELPIE = 'C:\Tools\Kelpie\kelpie.exe'
+$env:SWOOPDL_ED2K_SERVER_LIST = 'C:\Tools\Kelpie\server.met'
+```
+
+Transfers use system DNS with an unbound network adapter. In the desktop app, configure an explicit SOCKS5 proxy or choose **No proxy / socks** and clear **Use proxy/socks from browser's request**. A per-file speed limit works with eD2k. Shared queue and global speed limits must be off for these transfers.
+
+Kelpie checks the file's eD2k hash and can upload verified parts to peers during the download. Swoopdl stops the helper on pause or completion. To resume later, keep the `.sdl.part` and `.sdl.json` files and the `.sdl.ed2k` directory beside the destination. CLI users can pass the `.sdl.json` file to `swoopdl-cli resume`.
 
 ## Google Drive links
 

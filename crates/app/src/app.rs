@@ -891,8 +891,7 @@ impl ClipRead {
 /// A stopped download's files: its state and part files, and its finished file when it was
 /// complete (a Stop-then-remove of a download that finished meanwhile).
 fn remove_files_of(dest: &std::path::Path, complete: bool) {
-    let _ = std::fs::remove_file(state_path(dest));
-    let _ = std::fs::remove_file(sdl_engine::naming::part_path(dest));
+    sdl_engine::state::discard_partial(dest);
     if complete {
         let _ = std::fs::remove_file(dest);
     }
@@ -2657,7 +2656,7 @@ impl App {
         let url = cmd
             .url
             .as_deref()
-            .and_then(|u| url::Url::parse(u.trim()).ok())
+            .and_then(|u| sdl_engine::parse_url(u.trim()).ok())
             .filter(sdl_engine::supported);
         let Some(url) = url else {
             if !cmd.start_queue {
@@ -3177,8 +3176,7 @@ impl App {
                         ),
                     );
                 }
-                let _ = std::fs::remove_file(sdl_engine::naming::part_path(&i.dest));
-                let _ = std::fs::remove_file(state_path(&i.dest));
+                sdl_engine::state::discard_partial(&i.dest);
                 if let Some(video) = &i.video {
                     let (dest, url, selector) =
                         (i.dest.clone(), i.url.clone(), video.selector.clone());
@@ -3653,7 +3651,7 @@ impl App {
         let Some(text) = text.filter(|t| Some(t) != before.as_ref()) else {
             return;
         };
-        let Ok(url) = url::Url::parse(&text) else {
+        let Ok(url) = sdl_engine::parse_url(&text) else {
             return;
         };
         let name = sdl_engine::naming::file_name(None, &url);
@@ -3753,7 +3751,7 @@ impl App {
             return;
         }
         if item.status != Status::Complete {
-            if item.downloaded == 0 {
+            if item.downloaded == 0 && (item.url.scheme() != "ed2k" || !item.owns_resume_state()) {
                 take_place(item, target);
                 self.dirty = true;
             }
@@ -5233,7 +5231,7 @@ impl App {
                 pending: true,
             });
         }
-        let Some(url) = url::Url::parse(text.trim())
+        let Some(url) = sdl_engine::parse_url(text.trim())
             .ok()
             .filter(sdl_engine::supported)
         else {
@@ -8173,8 +8171,7 @@ impl App {
         if item.status == Status::Complete {
             let _ = std::fs::remove_file(&dest);
         }
-        let _ = std::fs::remove_file(state_path(&dest));
-        let _ = std::fs::remove_file(sdl_engine::naming::part_path(&dest));
+        sdl_engine::state::discard_partial(&dest);
         self.delete(id);
     }
 
@@ -8425,9 +8422,9 @@ impl App {
         for file in lists {
             self.import_file(std::path::Path::new(&file));
         }
-        let (links, other): (Vec<String>, Vec<String>) = items
-            .into_iter()
-            .partition(|s| url::Url::parse(s.trim()).is_ok_and(|u| sdl_engine::supported(&u)));
+        let (links, other): (Vec<String>, Vec<String>) = items.into_iter().partition(|s| {
+            sdl_engine::parse_url(s.trim()).is_ok_and(|u| sdl_engine::supported(&u))
+        });
         if links.len() > 1 {
             self.show_window(ctx);
             let found = links
@@ -8739,7 +8736,7 @@ impl App {
                 password: pk.password.clone(),
             };
             for (d, name, size) in pk.links {
-                let Ok(url) = url::Url::parse(&d.url) else {
+                let Ok(url) = sdl_engine::parse_url(&d.url) else {
                     continue;
                 };
                 let category = Category::of(&name);
@@ -9002,8 +8999,7 @@ impl App {
         if let Some(refresh) = &mut item.file_refresh {
             *refresh = Default::default();
         }
-        let _ = std::fs::remove_file(state_path(&item.dest));
-        let _ = std::fs::remove_file(sdl_engine::naming::part_path(&item.dest));
+        sdl_engine::state::discard_partial(&item.dest);
         item.downloaded = 0;
         item.status = Status::Stopped;
         item.error = None;

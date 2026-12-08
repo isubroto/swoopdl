@@ -1353,7 +1353,7 @@ mod stamp_tests {
 /// https; anything else as written.
 pub fn parse_address(typed: &str) -> Result<url::Url, url::ParseError> {
     let typed = typed.trim();
-    match url::Url::parse(typed) {
+    match sdl_engine::parse_url(typed) {
         Err(url::ParseError::RelativeUrlWithoutBase)
             if !typed.contains(char::is_whitespace)
                 && typed

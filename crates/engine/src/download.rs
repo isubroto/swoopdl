@@ -200,10 +200,22 @@ pub enum Proxy {
     Pac { script: Arc<str> },
 }
 
-/// Whether the engine can download `url`: http, https, ftp, ftps (implicit TLS) and ftpes
-/// (explicit TLS). Magnet links are the torrent engine's.
+/// Whether the engine handles this scheme. Magnet links are the torrent engine's.
 pub fn supported(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https") || crate::ftp::is_ftp(url)
+    matches!(url.scheme(), "http" | "https" | "ed2k") || crate::ftp::is_ftp(url)
+}
+
+/// Parse download addresses, including eD2k extensions containing colon-separated hashes.
+pub fn parse_url(text: &str) -> Result<Url, url::ParseError> {
+    let result = Url::parse(text);
+    if result.is_ok()
+        || !text
+            .get(..7)
+            .is_some_and(|s| s.eq_ignore_ascii_case("ed2k://"))
+    {
+        return result;
+    }
+    ed2k::parse_link_url(&text[7..])
 }
 
 /// IDM 6.42 sends this browser-style User-Agent (lab S1, D-007).
@@ -309,6 +321,8 @@ pub enum Error {
     TooBigForDrive { size: u64, file_system: String },
     #[error("cancelled")]
     Cancelled,
+    #[error("eD2k: {0}")]
+    Ed2k(String),
     /// The chosen network adapter is down, or can't reach this server (#35).
     #[error(transparent)]
     Adapter(#[from] crate::net::NetError),
@@ -808,6 +822,18 @@ pub async fn probe_kept(
     if let Some(guard) = &opts.capture_guard {
         guard.0.check_url(&url).map_err(Error::BadState)?;
     }
+    if url.scheme() == "ed2k" {
+        let link = ed2k::FileLink::parse(&url)?;
+        return Ok((
+            ProbeInfo {
+                final_url: url,
+                size: Some(link.size),
+                file_name: link.name,
+                server: None,
+            },
+            None,
+        ));
+    }
     if crate::ftp::is_ftp(&url) {
         let site = crate::ftp::Site::new(&url, &headers, opts)?;
         let facts = site.check().await?;
@@ -989,7 +1015,9 @@ impl Download {
                 .store(opts.capture_guard.is_some(), Ordering::SeqCst);
             let sh = shared.clone();
             let body = async move {
-                if crate::ftp::is_ftp(&req.url) && opts.capture_guard.is_none() {
+                if req.url.scheme() == "ed2k" {
+                    ed2k::transfer(req.url, req.dest, None, opts, sh, cancel).await
+                } else if crate::ftp::is_ftp(&req.url) && opts.capture_guard.is_none() {
                     run_fresh_ftp(req, opts, sh, cancel).await
                 } else {
                     let fallback = match &req.dest {
@@ -1032,6 +1060,20 @@ impl Download {
                     .store(opts.capture_guard.is_some(), Ordering::SeqCst);
                 let sh = shared.clone();
                 let body = async move {
+                    if saved.url.scheme() == "ed2k" || saved.ed2k_hash.is_some() {
+                        if state_file != state_path(&saved.dest) {
+                            return Err(Error::BadState("unexpected eD2k state path".into()));
+                        }
+                        return ed2k::transfer(
+                            saved.url.clone(),
+                            Destination::File(saved.dest.clone()),
+                            Some(saved),
+                            opts,
+                            sh,
+                            cancel,
+                        )
+                        .await;
+                    }
                     let fallback = MirrorFallback::new(&saved.url, &saved.dest, &opts);
                     let result =
                         run_resume(saved, state_file, headers, opts, sh.clone(), cancel.clone())
@@ -1672,6 +1714,7 @@ async fn run(
     result
 }
 
+pub(crate) mod ed2k;
 mod mirrors;
 use mirrors::MirrorFallback;
 pub use mirrors::{is_mirror_checksum, is_mirror_url};

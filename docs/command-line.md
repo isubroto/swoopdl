@@ -69,6 +69,8 @@ swoopdl-cli video-get "https://www.youtube.com/watch?v=aqz-KE-bpKQ" -f "b[height
 swoopdl-cli torrent-get "magnet:?xt=urn:btih:…" --files 0
 ```
 
+Pass a quoted eD2k file link to `get`. The CLI uses the same Kelpie setup and resume files as the desktop app. [eD2k setup](adding-downloads.md#ed2k-file-links)
+
 ### JSON for scripts and programs
 
 With `--json` (before or after the command), every command prints JSON instead of text, one object per line, for scripts and AI agents to read:

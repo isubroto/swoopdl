@@ -35,9 +35,9 @@ AppSupportURL={#SDLSupportURL}
 AppUpdatesURL={#SDLUpdatesURL}
 #endif
 AppCopyright=Copyright (C) 2026 Ahmed Nefzaoui
-DefaultDirName={autopf}\{#AppName}
+DefaultDirName={code:DefaultInstallDir}
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 ; The Run entry is the installing user's, also when installing for everyone.
 UsedUserAreasWarning=no
@@ -93,6 +93,7 @@ Source: "{#Bin}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion {#SignFlag}
 Source: "{#Bin}\{#HostExe}"; DestDir: "{app}"; Flags: ignoreversion {#SignFlag}
 Source: "{#Bin}\swoopdl-cli.exe"; DestDir: "{app}"; Flags: ignoreversion {#SignFlag}
 Source: "{#Bin}\swoopdl-mcp.exe"; DestDir: "{app}"; Flags: ignoreversion {#SignFlag}
+Source: "{#VcRuntimeDir}\*.dll"; DestDir: "{app}"
 Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\ATTRIBUTION.md"; DestDir: "{app}"; DestName: "ATTRIBUTION.txt"; Flags: ignoreversion
 Source: "{#Bin}\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
@@ -146,6 +147,14 @@ Type: files; Name: "{app}\com.swoopdl.host*.json"
 [Code]
 const
   RunningMutex = 'Swoopdl.Running';
+
+function DefaultInstallDir(Param: String): String;
+begin
+  if IsAdminInstallMode then
+    Result := ExpandConstant('{autopf}\Subroto Saha\{#AppName}')
+  else
+    Result := ExpandConstant('{autopf}\{#AppName}');
+end;
 
 { /relaunch=1 on the command line (SDL's Update now): start SDL again after installing. }
 function Relaunch: Boolean;

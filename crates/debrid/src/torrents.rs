@@ -189,6 +189,7 @@ struct Shared {
     total: Option<u64>,
     current: Option<Download>,
     folder: Option<PathBuf>,
+    saved: Vec<PathBuf>,
 }
 
 /// A torrent going through the service, then its files downloading: what the list shows as one
@@ -351,7 +352,9 @@ impl RemoteTorrent {
                 && !sdl_engine::state::state_path(&dest).exists()
             {
                 // Done in an earlier run.
-                self.shared.lock().unwrap().done += f.size;
+                let mut sh = self.shared.lock().unwrap();
+                sh.done += f.size;
+                sh.saved.push(dest);
                 continue;
             }
             let opts = sdl_engine::Options {
@@ -408,8 +411,9 @@ impl RemoteTorrent {
             sh.done += out.size;
             // One file: the download is that file.
             if files.len() == 1 {
-                sh.folder = Some(out.path);
+                sh.folder = Some(out.path.clone());
             }
+            sh.saved.push(out.path);
         }
         // Everything is here: the torrent goes from the account's list (Premiumize: the record
         // only; the files stay in the user's cloud).
@@ -428,6 +432,10 @@ impl RemoteTorrent {
     }
 
     /// Its id at the service, once sent (the app keeps it, to continue after a restart).
+    pub fn saved_files(&self) -> Vec<PathBuf> {
+        self.shared.lock().unwrap().saved.clone()
+    }
+
     pub fn transfer(&self) -> Option<String> {
         self.shared.lock().unwrap().transfer.clone()
     }

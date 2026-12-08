@@ -11,7 +11,7 @@ The setup helpers detect Chrome, Edge, Brave, and Firefox. Chromium-family brows
 ### Offline packages
 
 - **Chromium:** Extract `sdl-chromium.zip` and use **Load unpacked** in Chrome, Edge, Brave, or another compatible Chromium browser. The ZIP and the unpacked directory share one stable extension ID. If upgrading an unpacked copy from 0.1.8, remove the old browser entry and load the 0.1.9 folder after updating Swoopdl.
-- **Firefox:** Open the bundled `sdl-firefox.xpi` using the [Firefox steps](#firefox). A Mozilla-signed copy installs permanently. The unsigned development copy loads temporarily.
+- **Firefox:** Load the bundled `sdl-firefox.xpi` as a temporary add-on using the [Firefox steps](#firefox).
 - **Safari:** `sdl-safari.zip` contains the web assets. The macOS app build packages them with the native relay in `Swoopdl.app`.
 - **Combined:** `sdl-local.zip` contains the unpacked Chromium, Firefox, and Safari folders, browser archives, and setup scripts. After the native build finishes, each platform's packaging script stages those files and `sdl-local.zip` in the `extension` folder beside its release binaries. The Windows installer and ZIPs copy that folder beside `swoopdl.exe`. Linux installs it under `/usr/share/swoopdl`, and macOS includes it in `Swoopdl.app/Contents/Resources`. A build with the project signing key includes the Chromium CRX.
 
@@ -34,7 +34,7 @@ There are two parts: register the bundled native messaging helper, then load the
 2. On the final page, select **Set up the bundled browser extension**. You can run **Swoopdl Browser Setup** from the Start menu later.
 3. The helper chooses an installed browser and shows the local extension path. Complete the Chromium or Firefox steps below.
 
-For a per-user installation, the files are in `%LOCALAPPDATA%\Programs\Swoopdl\extension`. An all-users installation normally uses `C:\Program Files\Swoopdl\extension`.
+For a per-user installation, the files are in `%LOCALAPPDATA%\Programs\Swoopdl\extension`. An all-users installation normally uses `C:\Program Files\Subroto Saha\Swoopdl\extension`.
 
 To choose a browser explicitly, run the bundled helper from PowerShell:
 
@@ -75,15 +75,13 @@ The files are inside `Swoopdl.app/Contents/Resources/extension`. The same setup 
 
 ### Firefox
 
-For a permanent install, open `about:addons`, choose **Install Add-on From File** from the gear menu, and select the Mozilla-signed `sdl-firefox.xpi` from your package or a signed XPI supplied with the release. Approve the prompt, restart Firefox, then reopen the Swoopdl toolbar popup to confirm it still connects.
-
-If you have the unsigned development bundle:
+Use Firefox 140 or later and the unsigned XPI bundled with Swoopdl.
 
 1. Open `about:debugging#/runtime/this-firefox` in Firefox.
 2. Choose **Load Temporary Add-on** and select the bundled `sdl-firefox.xpi`.
 3. Check the extension is enabled, then try a download.
 
-Firefox removes temporary add-ons when it closes. To switch to a signed copy, restart Firefox first to clear the temporary one. For upgrades, install the newer signed XPI from the same menu.
+Firefox removes temporary add-ons when it closes. Load the XPI again after restarting Firefox.
 
 ### Chrome, Edge, Brave, Opera and Vivaldi
 
@@ -93,15 +91,6 @@ Firefox removes temporary add-ons when it closes. To switch to a signed copy, re
 4. Keep **Swoopdl** enabled. Pin its toolbar button if you want quick access to connection status.
 
 The setup helper prints the correct local folder. On Windows, it is the `extension\chromium` folder inside your installation. On Linux or macOS, use the `chromium` folder next to the setup helper. Organization policies may prevent developer extensions; ask your administrator rather than changing browser policies.
-
-### Firefox signing for maintainers
-
-1. Build the unsigned submission file with `pwsh -File tools/extension/pack.ps1`. Use `target/extension/sdl-firefox.xpi`.
-2. Sign in to Mozilla Add-ons, upload the XPI for self-distribution (**On your own**), and download the signed XPI after Mozilla processes the submission. Submit later versions under the same add-on. Keep Gecko ID `integration@swoopdl.example` to preserve native messaging and installed upgrades. [Mozilla signing guide](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/)
-3. Keep the downloaded file outside `target/extension`. To embed it, set `SDL_FIREFOX_SIGNED_XPI` to its absolute path before running the platform package builder. For a standalone offline bundle, pass `-FirefoxSignedXpi <path>` to `tools/extension/pack.ps1`. The packer checks the version, add-on ID, native messaging permission, and presence of signature files. It copies the returned XPI byte for byte into the bundle. Firefox verifies the signature during installation.
-4. Test the signed build in standard Firefox with a fresh profile. Register the bundled native host, install and restart Firefox, and check for a connection in the toolbar popup. Then install a newer signed XPI with the same ID over the previous one, restart, and check that the version changed and the connection still works.
-
-Chrome Web Store publication is deferred while its developer registration fee is outside the publishing budget. [Chrome Web Store registration](https://developer.chrome.com/docs/webstore/register)
 
 ### Safari (macOS)
 
@@ -117,7 +106,7 @@ The application's integration diagnostic still flags portable mode. Manual host 
 
 ### Updating the extension
 
-Install the matching Swoopdl package and use its bundled extension files. Reload the unpacked Chromium extension from the browser's extensions page after updating. For an unsigned Firefox package, load the matching XPI again after restarting Firefox. Bundled extensions do not receive automatic browser-store updates.
+Update Swoopdl and reload the unpacked Chromium extension from your browser's extensions page. In Firefox, load the updated XPI through **Load Temporary Add-on**.
 
 ## What it takes
 

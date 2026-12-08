@@ -42,6 +42,9 @@ pub struct Command {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cookie_jar: Vec<BrowserCookie>,
     pub user_agent: Option<String>,
+    /// Headers imported by the desktop cURL dialog. Kept in memory like browser cookies.
+    #[serde(skip)]
+    pub curl_headers: Option<Vec<(String, String)>>,
     /// From the browser: where its redirects from `url` ended (`url` stays the address asked
     /// for, so an expired signed link can be renewed from it).
     pub final_url: Option<String>,

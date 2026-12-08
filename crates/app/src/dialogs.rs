@@ -1143,14 +1143,13 @@ pub struct FileInfo {
     /// requests carry (app::RequestParts).
     rt: tokio::runtime::Handle,
     request: crate::app::RequestParts,
+    zip_preview: Option<crate::remote_zip::Preview>,
     probe: Arc<Mutex<Option<Probed>>>,
     info: Option<Result<ProbeInfo, String>>,
     /// The look's open answer, for the download to read instead of asking again (#28).
     kept: Option<sdl_engine::KeptAnswer>,
     edited: bool,
     downloads: PathBuf,
-    /// Options → Save to folders per category (label, folder).
-    dirs: Vec<(String, String)>,
     category_open: bool,
     /// Browser request context for the download this dialog adds.
     pub context: sdl_ipc::Command,
@@ -1194,11 +1193,11 @@ impl FileInfo {
         request: crate::app::RequestParts,
         route: crate::debrid::Route,
         downloads: PathBuf,
-        dirs: Vec<(String, String)>,
+        settings: &crate::settings::Settings,
         rt: &tokio::runtime::Handle,
         ctx: &egui::Context,
     ) -> Self {
-        let direct = crate::debrid::browser_started(&context);
+        let direct = crate::debrid::browser_started(&context) || context.curl_headers.is_some();
         let through = route.through(&new.url);
         let from_browser = context
             .name
@@ -1209,7 +1208,11 @@ impl FileInfo {
             .clone()
             .unwrap_or_else(|| sdl_engine::naming::file_name(None, &new.url));
         let category = Category::of(&name);
-        let folder = crate::model::category_folder(category, &downloads, &dirs);
+        let folder = context
+            .dir
+            .as_deref()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| settings.file_dir(&new.url, category, &downloads));
         let save_as = display_path(&sdl_engine::naming::destination(&folder, &name));
         let (probe, info) = match from_browser {
             Some(file_name) => (
@@ -1235,6 +1238,7 @@ impl FileInfo {
             focused: false,
             rt: rt.clone(),
             request,
+            zip_preview: None,
             url: new.url,
             login: new.login,
             save_as,
@@ -1246,7 +1250,6 @@ impl FileInfo {
             kept: None,
             edited: false,
             downloads,
-            dirs,
             category_open: false,
             context,
             asking: None,
@@ -1290,7 +1293,7 @@ impl FileInfo {
     /// The URL box changed: a new address SDL downloads is the one to download (looked up
     /// again; its file name too, unless Save As was edited); anything else holds Start and
     /// Later back.
-    fn url_edited(&mut self, ctx: &egui::Context) {
+    fn url_edited(&mut self, ctx: &egui::Context, settings: &crate::settings::Settings) {
         match crate::model::parse_address(&self.url_text) {
             Ok(url) if sdl_engine::supported(&url) => {
                 self.url_bad = false;
@@ -1301,13 +1304,17 @@ impl FileInfo {
                 if !self.edited {
                     let name = sdl_engine::naming::file_name(None, &url);
                     self.category = Category::of(&name);
-                    let dir =
-                        crate::model::category_folder(self.category, &self.downloads, &self.dirs);
+                    let dir = self.default_folder(&url, self.category, settings);
                     self.save_as = display_path(&sdl_engine::naming::destination(&dir, &name));
                 }
                 // Another address: the browser's name, size and form are not its own, and on
                 // another site neither are its cookies and page (never sent there).
                 if url.origin() != self.url.origin() {
+                    if let Some(headers) = &mut self.context.curl_headers {
+                        for (name, _) in headers.drain(..) {
+                            self.request.headers.remove(name.as_str());
+                        }
+                    }
                     self.context.cookies = None;
                     self.context.referer = None;
                     self.request.headers.remove(reqwest::header::COOKIE);
@@ -1327,6 +1334,7 @@ impl FileInfo {
                     self.direct = false;
                 }
                 self.url = url;
+                settings.apply_host_transfer(&self.url, &self.context, &mut self.request.opts);
                 self.look_again(ctx);
             }
             _ => self.url_bad = true,
@@ -1345,14 +1353,23 @@ impl FileInfo {
     }
 
     /// "Remember this path for … category": the category and the folder to keep for it.
-    pub fn remembered(&self) -> Option<(Category, String)> {
-        self.remember.then(|| {
-            let dir = Path::new(&self.save_as)
-                .parent()
-                .map(|d| d.display().to_string())
-                .unwrap_or_default();
-            (self.category, dir)
-        })
+    pub fn remembered(&self, settings: &crate::settings::Settings) -> Option<(Category, String)> {
+        if !self.remember {
+            return None;
+        }
+        let folder = self.context.dir.as_deref().map(PathBuf::from).or_else(|| {
+            settings
+                .host_profile(&self.url)
+                .and_then(|profile| profile.folder(&self.downloads))
+        });
+        if folder.is_some_and(|folder| self.dest().parent() == Some(folder.as_path())) {
+            return None;
+        }
+        let dir = Path::new(&self.save_as)
+            .parent()
+            .map(|d| d.display().to_string())
+            .unwrap_or_default();
+        Some((self.category, dir))
     }
 
     /// The look's open answer, for the download of this address to start from (#28); taken
@@ -1385,13 +1402,26 @@ impl FileInfo {
         resolve_path(&self.save_as)
     }
 
-    pub(crate) fn set_category(&mut self, c: Category) {
+    fn default_folder(
+        &self,
+        url: &Url,
+        category: Category,
+        settings: &crate::settings::Settings,
+    ) -> PathBuf {
+        self.context
+            .dir
+            .as_deref()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| settings.file_dir(url, category, &self.downloads))
+    }
+
+    pub(crate) fn set_category(&mut self, c: Category, settings: &crate::settings::Settings) {
         self.category = c;
         let name = Path::new(&self.save_as)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let folder = crate::model::category_folder(c, &self.downloads, &self.dirs);
+        let folder = self.default_folder(&self.url, c, settings);
         self.save_as = display_path(&sdl_engine::naming::destination(&folder, &name));
     }
 
@@ -1400,13 +1430,28 @@ impl FileInfo {
         &mut self,
         ctx: &egui::Context,
         icons: &mut crate::chrome::ShellIcons,
+        settings: &crate::settings::Settings,
     ) -> Outcome<Start> {
+        let out = self.dialog(ctx, icons, settings);
+        if let Some(preview) = &mut self.zip_preview {
+            let folder = resolve_path(&self.save_as)
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| self.downloads.clone());
+            if matches!(out, Outcome::Closed) {
+                return out;
+            }
+            if !matches!(preview.show(ctx, folder), Outcome::Open) {
+                self.zip_preview = None;
+                ctx.request_repaint();
+            }
+            return Outcome::Open;
+        }
         let folder = self
             .dest()
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default();
-        let out = self.dialog(ctx, icons);
         ensure_folder(ctx, &mut self.asking, out, &folder)
     }
 
@@ -1414,6 +1459,7 @@ impl FileInfo {
         &mut self,
         ctx: &egui::Context,
         icons: &mut crate::chrome::ShellIcons,
+        settings: &crate::settings::Settings,
     ) -> Outcome<Start> {
         if self.info.is_none()
             && let Some(res) = self.probe.lock().unwrap().take()
@@ -1424,7 +1470,7 @@ impl FileInfo {
             });
             if let (Ok(pi), false) = (&res, self.edited) {
                 self.category = Category::of(&pi.file_name);
-                let dir = crate::model::category_folder(self.category, &self.downloads, &self.dirs);
+                let dir = self.default_folder(&self.url, self.category, settings);
                 self.save_as = display_path(&sdl_engine::naming::destination(&dir, &pi.file_name));
             }
             self.info = Some(res);
@@ -1458,6 +1504,9 @@ impl FileInfo {
             true,
             winui::BG(),
             |ui, o| {
+                if self.zip_preview.is_some() {
+                    ui.disable();
+                }
                 let p = ui.painter().clone();
                 // Preserve the old hitboxes on Classic; Fluent uses a larger two-column
                 // form whose labels, inputs and buttons follow the same layout offsets.
@@ -1476,7 +1525,7 @@ impl FileInfo {
                 let url_box = winui::edit(ui, url_rc, &mut self.url_text, true, false);
                 // An edited address is the one downloaded (it was ignored before).
                 if url_box.changed() {
-                    self.url_edited(ui.ctx());
+                    self.url_edited(ui.ctx(), settings);
                 }
                 if self.url_bad {
                     winui::error_frame(&p, url_rc);
@@ -1627,12 +1676,8 @@ impl FileInfo {
                 );
                 let mut folder = format!(
                     "{}\\",
-                    display_path(&crate::model::category_folder(
-                        self.category,
-                        &self.downloads,
-                        &self.dirs
-                    ))
-                    .trim_end_matches('\\')
+                    display_path(&settings.category_dir(self.category, &self.downloads))
+                        .trim_end_matches('\\')
                 );
                 let folder_rc = if fluent {
                     r(o, 124.0, 145.0, 410.0, 26.0)
@@ -1776,23 +1821,56 @@ impl FileInfo {
                 )[..] else {
                     unreachable!("three buttons")
                 };
+                let is_zip = |name: &str| {
+                    Path::new(name)
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+                };
+                let can_preview = !self.url_bad
+                    && matches!(self.url.scheme(), "http" | "https")
+                    && self.request.opts.post.is_none()
+                    && self.request.opts.unlocker.is_none()
+                    && (is_zip(&self.save_as)
+                        || is_zip(self.url.path())
+                        || self.info.as_ref().is_some_and(|info| {
+                            info.as_ref().is_ok_and(|probe| is_zip(&probe.file_name))
+                        })
+                        || self.context.mime.as_deref().is_some_and(|mime| {
+                            matches!(mime, "application/zip" | "application/x-zip-compressed")
+                        }));
+                let preview_kind = if can_preview {
+                    ButtonKind::Normal
+                } else {
+                    ButtonKind::Disabled
+                };
                 let modern_buttons = fluent.then(|| {
+                    let mut labels = vec![
+                        ("Cancel", 78.0),
+                        ("Download Later", 116.0),
+                        ("Start Download", 119.0),
+                    ];
+                    if can_preview {
+                        labels.insert(0, ("Preview", 78.0));
+                    }
                     winui::buttons_to_right(
                         &p,
                         544.0,
                         7.0,
-                        &[
-                            ("Cancel", 78.0),
-                            ("Download Later", 116.0),
-                            ("Start Download", 119.0),
-                        ],
-                        171.0,
+                        &labels,
+                        if can_preview { 126.0 } else { 171.0 },
                     )
                 });
+                let button_shift = usize::from(can_preview);
                 let later = winui::button(
                     ui,
                     if let Some(buttons) = &modern_buttons {
-                        r(o, buttons[1].0, 244.0 + dy, buttons[1].1, 29.0)
+                        r(
+                            o,
+                            buttons[1 + button_shift].0,
+                            244.0 + dy,
+                            buttons[1 + button_shift].1,
+                            29.0,
+                        )
                     } else {
                         r(o, later_at.0, 206.0 + dy, later_at.1, 21.0)
                     },
@@ -1805,7 +1883,13 @@ impl FileInfo {
                 let start = winui::button(
                     ui,
                     if let Some(buttons) = &modern_buttons {
-                        r(o, buttons[2].0, 244.0 + dy, buttons[2].1, 29.0)
+                        r(
+                            o,
+                            buttons[2 + button_shift].0,
+                            244.0 + dy,
+                            buttons[2 + button_shift].1,
+                            29.0,
+                        )
                     } else {
                         r(o, start_at.0, 206.0 + dy, start_at.1, 21.0)
                     },
@@ -1822,7 +1906,13 @@ impl FileInfo {
                 let cancel = winui::button(
                     ui,
                     if let Some(buttons) = &modern_buttons {
-                        r(o, buttons[0].0, 244.0 + dy, buttons[0].1, 29.0)
+                        r(
+                            o,
+                            buttons[button_shift].0,
+                            244.0 + dy,
+                            buttons[button_shift].1,
+                            29.0,
+                        )
                     } else {
                         r(o, cancel_at.0, 206.0 + dy, cancel_at.1, 21.0)
                     },
@@ -1857,7 +1947,7 @@ impl FileInfo {
                     Some(Err(e)) => (crate::i18n::t("Error").to_owned(), Some(e.clone())),
                 };
                 let w = winui::text_width(&p, &size);
-                if fluent {
+                let preview = if fluent {
                     // File size and look-up errors remain visible and copyable in the
                     // Fluent layout, alongside the category instead of an icon column.
                     let size_line = format!("{}: {}", crate::i18n::t("File size"), size);
@@ -1874,6 +1964,19 @@ impl FileInfo {
                     } else {
                         winui::copyable(ui, rect, "file-info-size", &size_line, cut);
                     }
+                    modern_buttons
+                        .as_ref()
+                        .filter(|_| can_preview)
+                        .map(|buttons| {
+                            winui::button(
+                                ui,
+                                r(o, buttons[0].0, 244.0 + dy, buttons[0].1, 29.0),
+                                "Preview",
+                                preview_kind,
+                                false,
+                                None,
+                            )
+                        })
                 } else {
                     let at = winui::text(
                         &p,
@@ -1888,15 +1991,22 @@ impl FileInfo {
                     }
                     let (px, pw) =
                         winui::button_around(&p, "Preview", 480.0 + cx, 73.0, 470.0, 562.0 + wide);
-                    winui::button(
+                    Some(winui::button(
                         ui,
                         r(o, px, 128.0, pw, 21.0),
                         "Preview",
-                        ButtonKind::Disabled,
+                        preview_kind,
                         false,
                         None,
-                    )
-                    .on_hover_text(crate::i18n::t("Preview isn't available yet"));
+                    ))
+                };
+                if preview.is_some_and(|button| button.clicked()) {
+                    self.zip_preview = Some(crate::remote_zip::Preview::new(
+                        &self.rt,
+                        ui.ctx(),
+                        self.url.clone(),
+                        self.request.clone(),
+                    ));
                 }
 
                 // The categories in a list window of their own (the shared drop list: keys,
@@ -1913,13 +2023,17 @@ impl FileInfo {
                         &mut self.category_open,
                     ) && let Some(c) = all.get(i)
                     {
-                        self.set_category(*c);
+                        self.set_category(*c, settings);
                     }
                 }
 
                 // Escape closes an open drop list first, then the dialog.
-                let key =
-                    |k| !folders_were_open && !category_was_open && ui.input(|i| i.key_pressed(k));
+                let key = |k| {
+                    self.zip_preview.is_none()
+                        && !folders_were_open
+                        && !category_was_open
+                        && ui.input(|i| i.key_pressed(k))
+                };
                 if cancel.clicked() || key(egui::Key::Escape) {
                     Outcome::Closed
                 } else if blocked.is_some() {
@@ -3168,18 +3282,23 @@ pub struct QueuePick {
     names: Vec<String>,
     chosen: usize,
     start: bool,
+    mixed: bool,
 }
 
 impl QueuePick {
-    pub fn new(names: Vec<String>) -> Self {
+    pub fn new(mut names: Vec<String>, default: Option<usize>) -> Self {
+        let chosen = default.unwrap_or(names.len());
+        if default.is_none() {
+            names.push(crate::i18n::t("Use each download's default queue").to_owned());
+        }
         QueuePick {
             names,
-            chosen: 0,
+            chosen,
             start: false,
+            mixed: default.is_none(),
         }
     }
-
-    pub fn show(&mut self, ctx: &egui::Context) -> Outcome<(usize, bool)> {
+    pub fn show(&mut self, ctx: &egui::Context) -> Outcome<(Option<String>, bool)> {
         window(
             ctx,
             "queue-pick",
@@ -3233,7 +3352,8 @@ impl QueuePick {
                 if cancel || winui::escape_pressed(ui) {
                     Outcome::Closed
                 } else if ok || winui::enter_pressed(ui) {
-                    Outcome::Done((self.chosen, self.start))
+                    let chosen = !(self.mixed && self.chosen == self.names.len() - 1);
+                    Outcome::Done((chosen.then(|| self.names[self.chosen].clone()), self.start))
                 } else {
                     Outcome::Open
                 }

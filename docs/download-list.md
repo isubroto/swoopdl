@@ -12,6 +12,17 @@ is empty it says why: nothing in this category or queue, or the column filters h
 SDL opens where you left it: the window's place and size, the Categories pane, its open
 branches and the category or queue you were looking at.
 
+**View → Compact workspace** hides the Categories pane and shortens the transfer header in themes
+that show one. Choose **View → Show categories** to reopen the pane and leave the compact workspace.
+**View → Compact rows** fits more transfers in either workspace. SDL remembers both choices.
+
+## Download statistics
+
+Open **View → Download statistics** for completed-download counts and sizes by local completion
+day, source host, or category. Totals survive restarts and removing completed rows. Each successful
+redownload adds another completion. Tracking starts with new completions and excludes downloads
+from private browser windows. Custom categories use their name at completion.
+
 ## Columns
 
 ![The download list with its columns: Source, File Name, Q, Size, Status, Time left, Transfer rate and more](images/help/list-columns.webp)
@@ -111,6 +122,17 @@ The right-click menu has everything you can do with a download: **Open**, **Open
 *File Properties: change the address or the folder of a download.*
 
 **Move/Rename** (**Ctrl+M**) moves or renames the file of a finished download, or of one that hasn't started yet. With several downloads selected it asks for a folder and moves them all there, each under its own name.
+
+## Automatic file refresh
+
+Select one or more completed HTTP or HTTPS downloads, then right-click and choose
+**Refresh file automatically (daily)**. Swoopdl checks the files when enabled
+and every 24 hours while it is running. Choose the same option again to turn it off.
+
+Swoopdl uses HTTP validators when available and compares file contents when the
+server sends a full response. It replaces the existing file after the new copy
+passes any saved checksum and configured malware scan. Failed checks leave the
+existing file in place and appear in the download's event log.
 
 ## Verify checksum
 

@@ -16,6 +16,8 @@ use crate::winui::{
     self, ButtonKind, LIGHT_BG, LIGHT_DISABLED, LIGHT_PAGE, LIGHT_TEXT, fill_l as fill, r, text,
 };
 
+mod host_profiles;
+
 pub const DUPLICATE: [&str; 4] = [
     crate::i18n::mark("Show a dialog and ask what to do."),
     crate::i18n::mark("Add the duplicate with a numbered file name"),
@@ -37,6 +39,8 @@ enum Sub {
     Login(Option<usize>, String, String, String),
     /// Connection → New / Edit exception: (row, server, number).
     Exception(Option<usize>, String, String),
+    HostProfiles(host_profiles::Edit),
+    Scanner(String),
     /// General → Download panels → Edit...: (the button over videos on, the sites it stays off).
     Panels(bool, String, String),
     /// General → Keys...: (also take the files the browser would open).
@@ -207,6 +211,7 @@ pub struct OptionsDialog {
     restore_ask: Option<crate::dialogs::Confirm>,
     /// Connection caps the engine learned, shown as "(auto)" rows under Exceptions.
     learned: Vec<(String, u32)>,
+    queue_names: Vec<String>,
     /// 7-Zip's program (Archives: RAR goes through it), looked for when the window opens.
     seven_zip: Option<std::path::PathBuf>,
     /// Proxy / Socks → Network adapter (#35): the computer's adapters, read again every 2 s.
@@ -234,6 +239,11 @@ impl OptionsDialog {
     /// With the app's remote control (Remote: its state, devices and pairing).
     pub fn with_remote(mut self, remote: Option<sdl_remote::Remote>) -> Self {
         self.remote = remote;
+        self
+    }
+
+    pub fn with_queue_names(mut self, names: Vec<String>) -> Self {
+        self.queue_names = names;
         self
     }
 
@@ -291,6 +301,7 @@ impl OptionsDialog {
             cat_edit: None,
             restore_ask: None,
             learned,
+            queue_names: Vec::new(),
             seven_zip: crate::extractq::seven_zip(),
             adapters: None,
             remote: None,
@@ -1680,15 +1691,19 @@ impl OptionsDialog {
             o.x + 32.0,
             o.y + 976.0,
             crate::i18n::t("Virus checking settings"),
-            LIGHT_DISABLED(),
+            LIGHT_TEXT(),
         );
-        winui::button_light(
+        if winui::button_light(
             ui,
             r(o, 548.0, 956.0, 112.0, 34.0),
             "Edit...",
-            ButtonKind::Disabled,
+            ButtonKind::Normal,
             false,
-        );
+        )
+        .clicked()
+        {
+            self.sub = Some(Sub::Scanner(s.scanner_program.clone()));
+        }
     }
 
     fn downloads(&mut self, ui: &mut Ui, o: Pos2) {
@@ -1824,16 +1839,20 @@ impl OptionsDialog {
             o.x + edit_x - 17.0,
             o.y + 451.0,
             crate::i18n::t("Virus checking settings"),
-            LIGHT_DISABLED(),
+            LIGHT_TEXT(),
         );
-        winui::button_light(
+        if winui::button_light(
             ui,
             r(o, edit_x, 436.0, edit_w, 21.0),
             // i18n: verb: edit the item
             "Edit...",
-            ButtonKind::Disabled,
+            ButtonKind::Normal,
             false,
-        );
+        )
+        .clicked()
+        {
+            self.sub = Some(Sub::Scanner(s.scanner_program.clone()));
+        }
     }
 
     fn connection(&mut self, ui: &mut Ui, o: Pos2) {
@@ -2093,6 +2112,24 @@ impl OptionsDialog {
         {
             self.sub = Some(Sub::Dns(DnsEdit::from(&self.s)));
         }
+        self.profile_button(ui, settings_form_rect(o, 21.0, 438.0, 226.0, 24.0));
+    }
+
+    /// Opens the profile editor on either Connection layout.
+    fn profile_button(&mut self, ui: &mut Ui, rect: Rect) {
+        if winui::button_light(
+            ui,
+            rect,
+            "Per-host download profiles",
+            ButtonKind::Normal,
+            false,
+        )
+        .clicked()
+        {
+            self.sub = Some(Sub::HostProfiles(host_profiles::Edit::new(
+                &self.s.host_profiles,
+            )));
+        }
     }
 
     /// Win and Fluent share a dedicated, full-width Connection layout while retaining
@@ -2297,6 +2334,7 @@ impl OptionsDialog {
         {
             self.sub = Some(Sub::Dns(DnsEdit::from(&self.s)));
         }
+        self.profile_button(ui, r(o, 32.0, 808.0, 245.0, 36.0));
     }
 
     /// Win/Fluent-specific layout for Proxy / Socks. Keep all Settings fields and
@@ -5459,6 +5497,77 @@ impl OptionsDialog {
     fn sub_dialog(&mut self, ctx: &egui::Context) {
         let Some(sub) = self.sub.take() else { return };
         match sub {
+            Sub::Scanner(mut program) => {
+                match window(
+                    ctx,
+                    "opt-scanner",
+                    "Virus checking settings",
+                    [460.0, 154.0],
+                    false,
+                    LIGHT_BG(),
+                    |ui, o| {
+                        let p = ui.painter().clone();
+                        text(
+                            &p,
+                            o.x + 16.0,
+                            o.y + 27.0,
+                            crate::i18n::t("Scanner executable (absolute path)"),
+                            LIGHT_TEXT(),
+                        );
+                        winui::edit_light(
+                            ui,
+                            r(o, 16.0, 35.0, 340.0, 24.0),
+                            &mut program,
+                            true,
+                            false,
+                        );
+                        if winui::button_light(
+                            ui,
+                            r(o, 367.0, 35.0, 77.0, 24.0),
+                            "Browse...",
+                            ButtonKind::Normal,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            winui::start_pick(ui.ctx(), "opt-scanner-program", || {
+                                rfd::FileDialog::new().pick_file()
+                            });
+                        }
+                        if let Some(path) = winui::picked(ui.ctx(), "opt-scanner-program") {
+                            program = path.display().to_string();
+                        }
+                        for (y, label) in [
+                            (79.0, "Leave blank to turn off post-download scanning."),
+                            (
+                                101.0,
+                                "Exit codes: 0 clean, 1 threat detected, other scan failed.",
+                            ),
+                        ] {
+                            text(&p, o.x + 16.0, o.y + y, crate::i18n::t(label), LIGHT_TEXT());
+                        }
+                        let path = program.trim();
+                        ok_cancel(
+                            ui,
+                            o,
+                            290.0,
+                            118.0,
+                            path.is_empty() || crate::scanner::valid_program(path.as_ref()),
+                        )
+                    },
+                ) {
+                    Outcome::Open => self.sub = Some(Sub::Scanner(program)),
+                    Outcome::Done(()) => self.s.scanner_program = program.trim().to_owned(),
+                    Outcome::Closed => {}
+                }
+            }
+            Sub::HostProfiles(mut edit) => {
+                match edit.show(ctx, &self.queue_names, self.s.connection_limit()) {
+                    Outcome::Open => self.sub = Some(Sub::HostProfiles(edit)),
+                    Outcome::Done(profiles) => self.s.host_profiles = profiles,
+                    Outcome::Closed => {}
+                }
+            }
             Sub::Pair => {
                 if self.pair_window(ctx) {
                     self.sub = Some(Sub::Pair);

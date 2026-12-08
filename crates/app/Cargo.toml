@@ -28,7 +28,7 @@ dirs.workspace = true
 eframe.workspace = true
 egui.workspace = true
 egui_extras.workspace = true
-image.workspace = true
+image = { workspace = true, features = ["jpeg"] }
 craft-i18n.workspace = true
 # swoopdl-cli's commands: its launcher runs this program for them (main.rs).
 sdl-cli.workspace = true
@@ -46,6 +46,7 @@ open.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 toml.workspace = true
 tokio.workspace = true
 url.workspace = true
@@ -133,7 +134,6 @@ brotli = "9.1.1"
 winresource = "0.1"
 
 [dev-dependencies]
-tempfile.workspace = true
 # secrets.rs's test that no secret reaches the log.
 tracing-subscriber.workspace = true
 # The command line's tests (tests/cli_*.rs) download from it.

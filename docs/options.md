@@ -58,6 +58,11 @@ SDL doesn't use a temporary folder: every connection writes straight into the fi
 - **Ignore file modification time changes when resuming a download** — for servers that report a new date for the same file each time. Without it, such a server makes every resume start over.
 - **If a duplicate download link is added** — ask, add it with a numbered name, overwrite the old one, or open the finished one / resume the unfinished one.
 - **User-Agent for manually added downloads** — how SDL names itself to servers for downloads you add yourself. Downloads from the browser use the browser's own User-Agent.
+- **Virus checking settings → Edit...** — choose the absolute path to a trusted scanner executable. On Windows, choose an `.exe`. Leave the field blank to disable scanning. Save both dialogs with **OK**.
+
+Swoopdl calls the scanner with one absolute file path per invocation when a desktop download finishes. Use a scanner that returns **0** for no threats reported, **1** for a threat, and another code for an error. Swoopdl allows up to five minutes per file. A missing file, a scanner startup error, or a timeout reports a failed scan.
+
+The download list, **File Properties**, and the **Download complete** dialog show the result. Automatic archive extraction waits for the scan and requires a clean result for every scanned volume. Swoopdl records the result and leaves quarantine decisions to the scanner.
 
 ## Connection
 
@@ -67,6 +72,7 @@ SDL doesn't use a temporary folder: every connection writes straight into the fi
 - **Default max. conn. number** — how many connections each download may use, from 1 to 32 (8 by default). Type the number or use the arrows.
 - **Allow more than 32 connections** — raises the most to 128, for the number above and for the exceptions. Most servers allow far fewer from one address; SDL notices and asks those for fewer. Turned off again, any higher number comes back to 32.
 - **Exceptions** — a different number for some servers. **New** adds one (the server's name and the number of connections); **Edit** and **Delete** change or remove the selected one. Rows marked **(auto)** are limits SDL learned by itself from servers that refused more connections. They can't be edited and fade away by themselves.
+- **Per-host download profiles** sets folder, queue, speed, connections, retry count, and proxy defaults for a host. See [Per-host download profiles](connections-and-speed.md#per-host-download-profiles).
 - **Download limits** — download no more than a set amount every few hours. The same setting is in the Scheduler; see [Queues and the Scheduler](queues-and-scheduler.md#download-limits).
 - **DNS** — which DNS turns the servers' names into addresses for SDL's downloads, its own downloads (helpers, updates) and FTP. **The system's DNS** is the default (on Windows 11 it can already be encrypted, in Windows' own network settings). Or pick **Cloudflare**, **Google**, **Quad9**, **AdGuard** or **NextDNS**, or **Another DNS...** to type your own; **Settings...** chooses how it's asked:
   - **DNS over HTTPS** (the default) or **DNS over TLS**: encrypted, so nobody on the way sees or changes the names you look up.

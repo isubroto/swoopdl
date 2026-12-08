@@ -12,6 +12,7 @@
 //! Portable, no unsafe, no UI and no words: errors are an enum the app words.
 
 mod external;
+pub mod remote_zip;
 pub mod safe;
 mod single;
 mod tar_fmt;

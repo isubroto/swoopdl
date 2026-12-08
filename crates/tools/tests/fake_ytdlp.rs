@@ -24,7 +24,8 @@ fn main() -> ExitCode {
     if std::env::var_os("SDL_SUBS_RETRY_SECS").is_some() {
         checks(&me);
         job_checks(&me);
-        unavailable_sponsorblock_keeps_the_video(&me);
+        unavailable_sponsorblock_keeps_the_video(&me, false);
+        unavailable_sponsorblock_keeps_the_video(&me, true);
         native_failure_falls_back_to_ytdlp(&me);
         list_checks(&me);
         println!("fake_ytdlp: ok");
@@ -133,13 +134,19 @@ fn fake_ytdlp() -> ExitCode {
         .unwrap_or(0);
     std::fs::write(&tries, (tried + 1).to_string()).unwrap();
     let format = after("-f").unwrap_or_default();
-    if mode == "sponsorblock-offline" {
+    if mode.starts_with("sponsorblock-offline") {
         assert!(has("--embed-chapters"));
-        if has("--sponsorblock-mark") {
+        let action = if mode.ends_with("-remove") {
+            "--sponsorblock-remove"
+        } else {
+            "--sponsorblock-mark"
+        };
+        if tried == 0 {
+            assert_eq!(after(action).as_deref(), Some("sponsor"));
             eprintln!("ERROR: Unable to communicate with SponsorBlock API: HTTP Error 503");
             return ExitCode::FAILURE;
         }
-        assert!(tried > 0, "must try SponsorBlock first");
+        assert!(!has(action));
     }
     // #94: the chosen height isn't offered (the reroute left it out); a fallback is.
     if mode == "unavailable" && format.contains("[height=") {
@@ -369,10 +376,17 @@ fn log_of(p: &sdl_tools::video::Progress) -> Vec<String> {
     p.events.iter().map(|(_, t)| t.clone()).collect()
 }
 
-fn unavailable_sponsorblock_keeps_the_video(me: &Path) {
+fn unavailable_sponsorblock_keeps_the_video(me: &Path, remove: bool) {
     let tools = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
-    std::fs::write(out.path().join("mode.txt"), "sponsorblock-offline").unwrap();
+    let probe = format!("ffprobe{}", std::env::consts::EXE_SUFFIX);
+    std::fs::write(tools.path().join(probe), []).unwrap();
+    let mode = if remove {
+        "sponsorblock-offline-remove"
+    } else {
+        "sponsorblock-offline"
+    };
+    std::fs::write(out.path().join("mode.txt"), mode).unwrap();
     let exe = fake_in(me, tools.path());
     let job = VideoJob::start_with_chapters(
         &exe,
@@ -387,7 +401,9 @@ fn unavailable_sponsorblock_keeps_the_video(me: &Path) {
         &Subs::default(),
         ChapterOptions {
             embed: true,
-            sponsorblock: true,
+            sponsorblock: !remove,
+            remove_sponsors: remove,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -400,7 +416,11 @@ fn unavailable_sponsorblock_keeps_the_video(me: &Path) {
                 assert!(
                     log_of(&progress)
                         .iter()
-                        .any(|entry| entry.contains("SponsorBlock"))
+                        .any(|entry| entry.contains(if remove {
+                            "sponsor segments intact"
+                        } else {
+                            "original chapters"
+                        }))
                 );
                 break;
             }

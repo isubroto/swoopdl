@@ -353,6 +353,8 @@ pub struct Item {
     pub size: Option<u64>,
     pub downloaded: u64,
     pub status: Status,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_refresh: Option<crate::file_refresh::State>,
     pub category: Category,
     pub description: String,
     pub last_try: Option<String>,
@@ -361,6 +363,10 @@ pub struct Item {
     /// The hash the finished file must have (Verify checksum…; beyond IDM, D-015).
     #[serde(default)]
     pub checksum: Option<sdl_engine::verify::Hash>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan_result: Option<crate::scanner::ScanResult>,
+    #[serde(skip)]
+    pub scan_pending: Option<crate::scanner::Pending>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirrors: Vec<Url>,
     /// When the download was added ("Added" column), as `Last Try Date` is written. Downloads
@@ -475,6 +481,8 @@ pub struct GallerySpec {
     /// At most this many files (the first the site lists, on most the newest); none: all.
     #[serde(default)]
     pub limit: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_browser_login: bool,
 }
 
 /// A helper's progress (yt-dlp's, gallery-dl's) as the engine's view: one segment when its size
@@ -524,10 +532,10 @@ fn tool_snapshot(p: sdl_tools::video::Progress, url: &Url) -> sdl_engine::Snapsh
 
 impl Job {
     /// The engine's view, or one made from yt-dlp's progress (one segment, no connections).
-    pub fn snapshot(&self) -> sdl_engine::Snapshot {
+    fn snapshot(&self, scan_files: Option<&mut Vec<PathBuf>>) -> sdl_engine::Snapshot {
         match self {
             Job::File(d) => d.snapshot(),
-            Job::Torrent(t) => t.snapshot(),
+            Job::Torrent(t) => t.snapshot(scan_files),
             Job::Remote(r) => r.snapshot(),
             Job::Video { job, url } => tool_snapshot(job.progress(), url),
             Job::Gallery { job, url } => tool_snapshot(job.progress(), url),
@@ -609,6 +617,8 @@ pub struct VideoSpec {
 pub struct Live {
     pub dl: Job,
     pub rate: f64,
+    /// An already complete torrent can run again just to seed.
+    pub seed_only: bool,
     sample: (Instant, u64),
     /// The engine's last event already copied into the item's log.
     seen: u64,
@@ -618,6 +628,7 @@ impl Live {
     pub fn new(dl: Job, downloaded: u64) -> Self {
         Live {
             dl,
+            seed_only: false,
             seen: 0,
             rate: 0.0,
             sample: (Instant::now(), downloaded),
@@ -695,12 +706,15 @@ impl Item {
             size: None,
             downloaded: 0,
             status: Status::Queued,
+            file_refresh: None,
             category,
             description: String::new(),
             last_try: None,
             error: None,
             resumable: None,
             checksum: None,
+            scan_result: None,
+            scan_pending: None,
             mirrors: Vec::new(),
             added: Some(now_stamp()),
             own_limit: None,
@@ -741,11 +755,18 @@ impl Item {
     }
 
     /// Pull the engine's snapshot into the row. Returns true when the download just ended.
-    pub fn poll(&mut self) -> bool {
+    pub fn poll(&mut self, mut scan_files: Option<&mut Vec<PathBuf>>) -> bool {
         let Some(live) = &mut self.live else {
             return false;
         };
-        let s = live.dl.snapshot();
+        let s = live.dl.snapshot(scan_files.as_deref_mut());
+        // A seed request may find missing files and turn into a download.
+        if live.seed_only
+            && s.state == State::Downloading
+            && s.size.is_some_and(|size| s.downloaded < size)
+        {
+            live.seed_only = false;
+        }
         // The service's id for a torrent sent to it (#44), kept to continue after a restart.
         if let (Job::Remote(r), Some(spec)) = (&live.dl, self.remote.as_mut())
             && spec.transfer.is_none()
@@ -807,6 +828,21 @@ impl Item {
                 self.error = s.failure.as_ref().map(crate::errors::describe).or(s.error);
                 if status == Status::Complete {
                     self.downloaded = self.size.unwrap_or(self.downloaded);
+                    if !live.seed_only {
+                        self.scan_result = None;
+                        if let Some(files) = scan_files {
+                            match &live.dl {
+                                Job::File(_) => files.push(self.dest.clone()),
+                                Job::Video { job, .. } => {
+                                    files.push(self.dest.clone());
+                                    files.extend(job.progress().side_files);
+                                }
+                                Job::Gallery { job, .. } => files.extend(job.saved()),
+                                Job::Remote(job) => files.extend(job.saved_files()),
+                                Job::Torrent(_) => {} // Collected before the run leaves its session.
+                            }
+                        }
+                    }
                 }
                 // A video and its subtitles (#68), marked as downloaded from the web once
                 // yt-dlp has saved them, as the engine's files are as they are created.
@@ -862,6 +898,7 @@ impl Item {
     /// may start again: it fetches the files not there yet, #58).
     pub fn can_start(&self) -> bool {
         self.live.is_none()
+            && self.scan_pending.is_none()
             && (matches!(
                 self.status,
                 Status::Queued | Status::Stopped | Status::Error
@@ -936,6 +973,14 @@ impl Item {
     }
 
     pub fn status_text(&self) -> String {
+        if self.scan_pending.is_some() {
+            return crate::i18n::t("Scanning for malware...").into();
+        }
+        if self.status == Status::Complete
+            && let Some(result) = self.scan_result
+        {
+            return result.text().into();
+        }
         if let Some(at) = self.at_service() {
             return at;
         }
@@ -968,6 +1013,19 @@ impl Item {
                 _ => String::new(),
             },
         }
+    }
+
+    pub fn set_scan_result(&mut self, result: crate::scanner::ScanResult) {
+        self.scan_result = Some(result);
+        self.note(result.text());
+    }
+
+    pub fn completion_notices(&self) -> Vec<String> {
+        let mut notices = self.notices.clone();
+        if let Some(result) = self.scan_result {
+            notices.insert(0, result.text().into());
+        }
+        notices
     }
 
     pub fn time_left(&self) -> String {
@@ -1172,6 +1230,16 @@ mod tests {
         assert_eq!(spec.chapters, Default::default());
         spec.chapters.embed = true;
         spec.chapters.sponsorblock = true;
+        let json = serde_json::to_string(&spec).unwrap();
+        assert_eq!(serde_json::from_str::<VideoSpec>(&json).unwrap(), spec);
+        spec.chapters.remove_sponsors = true;
+        spec.chapters.sponsorblock = false;
+        let json = serde_json::to_string(&spec).unwrap();
+        assert_eq!(serde_json::from_str::<VideoSpec>(&json).unwrap(), spec);
+        spec.chapters = sdl_tools::video::ChapterOptions {
+            section: sdl_tools::video::VideoSection::parse("1:30", "1:45.500"),
+            ..Default::default()
+        };
         let json = serde_json::to_string(&spec).unwrap();
         assert_eq!(serde_json::from_str::<VideoSpec>(&json).unwrap(), spec);
     }

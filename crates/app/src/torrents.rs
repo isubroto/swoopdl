@@ -693,6 +693,7 @@ impl Host {
 
 enum RunState {
     Starting,
+    Stopped,
     Ready(Arc<Torrents>),
     Failed(String),
 }
@@ -784,6 +785,8 @@ impl Run {
         keep_sharing: bool,
     ) -> Run {
         let state = Arc::new(Mutex::new(RunState::Starting));
+        let stopped = Arc::new(Mutex::new(false));
+        let stop = stopped.clone();
         let own = Arc::new(Mutex::new((limit, spec.upload_limit)));
         let order = Arc::new(Mutex::new(spec.order()));
         let busy = host.busy.clone();
@@ -791,7 +794,13 @@ impl Run {
         let order2 = order.clone();
         rt.spawn(async move {
             let res = async {
+                if *stop.lock().unwrap() {
+                    return Ok(None);
+                }
                 let t = host.session(known).await?;
+                if *stop.lock().unwrap() {
+                    return Ok(None);
+                }
                 if t.has(&spec2.hash) {
                     // Its order before it asks any peer for a piece.
                     let _ = t.set_order(&spec2.hash, *order2.lock().unwrap());
@@ -814,22 +823,48 @@ impl Run {
                     .await
                     .map_err(|e| crate::errors::torrent(&e))?;
                 }
-                Ok::<_, String>(t)
+                Ok::<_, String>(Some(t))
             }
             .await;
             match res {
-                Ok(t) => {
+                Ok(Some(t)) => {
                     // Under the limit's lock, so a change made meanwhile (set_speed_limit) is
                     // either seen here or applied there once it is Ready. librqbit keeps a
                     // torrent's limits only while the session runs: set them each start.
-                    let own = own2.lock().unwrap();
-                    let order = order2.lock().unwrap();
-                    *out.lock().unwrap() = RunState::Ready(t.clone());
-                    let _ = t.set_torrent_limits(&spec2.hash, own.0, own.1);
-                    // Added just now: still checking its files, no piece asked for yet.
-                    let _ = t.set_order(&spec2.hash, *order);
+                    {
+                        let own = own2.lock().unwrap();
+                        let order = order2.lock().unwrap();
+                        let stopped = stop.lock().unwrap();
+                        if !*stopped {
+                            let _ = t.set_torrent_limits(&spec2.hash, own.0, own.1);
+                            // Added just now: still checking its files, no piece asked for yet.
+                            let _ = t.set_order(&spec2.hash, *order);
+                            *out.lock().unwrap() = RunState::Ready(t.clone());
+                            return;
+                        }
+                    }
+                    let result = if t
+                        .stats(&spec2.hash)
+                        .is_ok_and(|s| s.phase == Phase::Finished)
+                    {
+                        t.remove(&spec2.hash, false).await
+                    } else {
+                        t.pause(&spec2.hash).await
+                    };
+                    *out.lock().unwrap() = match result {
+                        Ok(()) => RunState::Stopped,
+                        Err(error) => RunState::Failed(crate::errors::torrent(&error)),
+                    };
                 }
-                Err(e) => *out.lock().unwrap() = RunState::Failed(e),
+                Ok(None) => *out.lock().unwrap() = RunState::Stopped,
+                Err(error) => {
+                    let stopped = stop.lock().unwrap();
+                    *out.lock().unwrap() = if *stopped {
+                        RunState::Stopped
+                    } else {
+                        RunState::Failed(error)
+                    };
+                }
             }
         });
         Run {
@@ -837,7 +872,7 @@ impl Run {
             rt: rt.clone(),
             hash: spec.hash.clone(),
             url,
-            stopped: Arc::new(Mutex::new(false)),
+            stopped,
             keep_sharing,
             folder: spec.folder.clone(),
             marked: Arc::new(std::sync::atomic::AtomicU8::new(0)),
@@ -875,7 +910,7 @@ impl Run {
         }
     }
 
-    pub fn snapshot(&self) -> Snapshot {
+    pub fn snapshot(&self, scan_files: Option<&mut Vec<PathBuf>>) -> Snapshot {
         let mut s = Snapshot {
             state: State::Probing,
             url: self.url.clone(),
@@ -892,6 +927,18 @@ impl Run {
             server: None,
         };
         if *self.stopped.lock().unwrap() {
+            {
+                let state = self.state.lock().unwrap();
+                match &*state {
+                    RunState::Starting => return s,
+                    RunState::Failed(error) => {
+                        s.state = State::Failed;
+                        s.error = Some(error.clone());
+                        return s;
+                    }
+                    _ => {}
+                }
+            }
             s.state = State::Cancelled;
             if let Some(st) = self.session().and_then(|t| t.stats(&self.hash).ok()) {
                 s.downloaded = st.done;
@@ -906,6 +953,10 @@ impl Run {
         }
         let t = match &*self.state.lock().unwrap() {
             RunState::Starting => return s,
+            RunState::Stopped => {
+                s.state = State::Cancelled;
+                return s;
+            }
             RunState::Failed(e) => {
                 s.state = State::Failed;
                 s.error = Some(e.clone());
@@ -938,6 +989,20 @@ impl Run {
         };
         s.error = st.error;
         self.mark_when(&t, st.phase);
+        if s.state == State::Done
+            && let Some(scan_files) = scan_files
+            && let Some((entries, chosen, _)) = t.files(&self.hash)
+        {
+            scan_files.extend(
+                entries
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(i, entry)| {
+                        !entry.padding && chosen.as_ref().is_none_or(|files| files.contains(i))
+                    })
+                    .map(|(_, entry)| self.folder.join(entry.path)),
+            );
+        }
         // Done: it stops sharing (a download manager finishes downloads; D-018), unless the
         // person chose to keep sharing.
         if s.state == State::Done && !self.keep_sharing {
@@ -1078,6 +1143,33 @@ pub fn dest_for(meta: &sdl_torrent::Meta, dir: &Path, files: Option<&[usize]>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stopping_before_start_skips_session_and_never_reports_failure() {
+        let host = Host::new();
+        let run = Run::start(
+            &host,
+            &tokio::runtime::Handle::current(),
+            &a_spec(),
+            "magnet:?xt=urn:btih:0000000000000000000000000000000000000000"
+                .parse()
+                .unwrap(),
+            HashSet::new(),
+            None,
+            false,
+        );
+        run.cancel();
+        assert_eq!(run.snapshot(None).state, State::Probing);
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while run.snapshot(None).state == State::Probing {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(run.snapshot(None).state, State::Cancelled);
+        assert!(host.cell.lock().await.is_none());
+    }
 
     fn a_spec() -> TorrentSpec {
         TorrentSpec {

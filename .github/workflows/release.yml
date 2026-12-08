@@ -260,10 +260,17 @@ jobs:
           key: release-${{ runner.os }}-arm64-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: release-${{ runner.os }}-arm64-cargo-
 
-      - name: Experimental Apple Silicon .dmg
+      - name: Verify Apple Silicon runner
+        run: test "$(uname -m)" = arm64
+      - name: Build and verify experimental Apple Silicon .dmg
         env:
           GH_TOKEN: ${{ github.token }} # downloads the build's helpers signed in (fetch_release.py)
         run: bash tools/installer/build-macos.sh
+
+      - name: Verify update asset selection and Safari native messaging
+        run: |
+          cargo test --locked -p sdl-tools --lib update::tests
+          bash tools/safari/selftest.sh target/aarch64-apple-darwin/release/swoopdl-nmhost
 
       - uses: actions/upload-artifact@v7
         with:
@@ -277,7 +284,6 @@ jobs:
   publish:
     permissions:
       contents: write # the release
-      actions: write # rebuilding the website
       issues: read # the release notes' Thanks to (tools/contributors.py)
       pull-requests: read
     if: >-
@@ -358,6 +364,3 @@ jobs:
             gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --latest --title $title --notes-file notes.md --generate-notes $all
           }
           if ($LASTEXITCODE) { throw "Could not publish $env:RELEASE_TAG." }
-          # The website links to the latest published release: rebuild it now that the files are
-          # there (a release made with this token starts no workflow by itself).
-          gh workflow run pages.yml --ref main

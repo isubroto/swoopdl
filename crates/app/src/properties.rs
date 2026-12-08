@@ -227,7 +227,8 @@ impl Properties {
             &dest.display().to_string(),
         );
         // Moving: a finished file is moved; one that hasn't started gets a new destination.
-        let movable = !running && (complete || item.downloaded == 0);
+        let scanning = item.scan_pending.is_some();
+        let movable = !running && !scanning && (complete || item.downloaded == 0);
         let pick = winui::button_light(
             ui,
             r(o, 393.0, 141.0, 73.0, 21.0),
@@ -243,7 +244,9 @@ impl Properties {
         let pick = winui::why_disabled(
             pick,
             !movable,
-            if running {
+            if scanning {
+                crate::i18n::mark("Wait for the malware scan to finish")
+            } else if running {
                 // i18n: tooltip of the greyed Move button in File Properties
                 crate::i18n::mark("Pause the download first")
             } else {

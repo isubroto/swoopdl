@@ -543,7 +543,10 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             }
             let name = sdl_tools::gallery::name_of(&url::Url::parse(&url)?);
             let folder = output.join(name);
-            let ask = sdl_tools::gallery::Ask { limit, rate: None };
+            let ask = sdl_tools::gallery::Ask {
+                limit,
+                ..Default::default()
+            };
             let job = sdl_tools::gallery::GalleryJob::start(
                 &tool,
                 &url,
@@ -727,7 +730,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "video".into());
-                let job = sdl_tools::video::VideoJob::start(
+                let job = sdl_tools::video::VideoJob::start_with_native(
                     &tool.exe,
                     &e.url,
                     &format,
@@ -738,6 +741,8 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                     None,
                     &Default::default(),
                     &Default::default(),
+                    Default::default(),
+                    Some(video_engine()),
                 )?;
                 let state = loop {
                     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -924,7 +929,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "video".into());
             let ffmpeg = sdl_tools::ffmpeg::installed(&dir).map(|f| f.exe);
-            let job = sdl_tools::video::VideoJob::start(
+            let job = sdl_tools::video::VideoJob::start_with_native(
                 &tool.exe,
                 &url,
                 &format,
@@ -936,6 +941,8 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                 None,
                 &Default::default(),
                 &subs,
+                Default::default(),
+                Some(video_engine()),
             )?;
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -1069,6 +1076,17 @@ fn opts(connections: u32) -> Options {
         max_connections: connections,
         ..Options::default()
     }
+}
+
+fn video_engine() -> (tokio::runtime::Handle, Options) {
+    (
+        tokio::runtime::Handle::current(),
+        Options {
+            route: sdl_tools::proc::route(),
+            proxy: sdl_engine::Proxy::System,
+            ..Options::default()
+        },
+    )
 }
 
 /// `--dns`: see [`Cmd::Get`].

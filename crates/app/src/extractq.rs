@@ -128,6 +128,11 @@ impl Extracts {
         // Every volume downloaded, numbered from 1 with none missing in between (a later one
         // may still be to come: the extractor says so then).
         if set.iter().any(|(_, i)| i.status != Status::Complete)
+            || (!by_hand
+                && set.iter().any(|(_, i)| {
+                    i.scan_result
+                        .is_some_and(|result| result != crate::scanner::ScanResult::Clean)
+                }))
             || set.iter().enumerate().any(|(k, (n, _))| *n != k as u32 + 1)
         {
             return;

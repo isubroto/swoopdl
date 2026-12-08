@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Builds the experimental Apple Silicon release in target/dist/:
 #   Swoopdl-<version>-macos-arm64-experimental.dmg
-# The app is ad-hoc signed by default. Without an
-# Apple Developer ID, macOS asks before the first start (right-click the app -> Open).
+# The app is ad-hoc signed by default. macOS may block it at first launch.
 # Chromium and Firefox extensions are bundled with local setup instructions, and Safari runs
 # the native app extension embedded in Swoopdl.app.
 # Needs: macOS with Xcode command line tools, rustup, PowerShell, Node.js, and signing tools.
@@ -22,7 +21,7 @@ if [ "${1:-}" != "--no-build" ]; then
   rustup target add "$target"
   # The build machine's paths out of the programs (#25), as build-linux.sh does.
   CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"$'\x1f'"--remap-path-prefix=$root=sdl" \
-    cargo build --release --target "$target" -p sdl-app -p sdl-nmhost -p sdl-cli -p sdl-mcp
+    cargo build --locked --release --target "$target" -p sdl-app -p sdl-nmhost -p sdl-cli -p sdl-mcp
 fi
 pwsh -NoLogo -NoProfile -File "$root/tools/extension/pack.ps1"
 pwsh -NoLogo -NoProfile -File "$root/tools/extension/stage-release.ps1" -Target "$target"
@@ -117,6 +116,7 @@ if [ -n "${SDL_NOTARY_PROFILE:-}" ]; then
   xcrun notarytool submit "$dist/$name.dmg" --keychain-profile "$SDL_NOTARY_PROFILE" --wait
   xcrun stapler staple "$dist/$name.dmg"
 fi
+bash "$root/tools/installer/check-macos.sh" "$dist/$name.dmg" "$version"
 rm -rf "$stage"
 (cd "$dist" && shasum -a 256 "$name.dmg" > SHA256SUMS-macos.txt)
 ls -l "$dist"

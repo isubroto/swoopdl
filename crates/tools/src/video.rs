@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use crate::proc::{self, ProcError};
 use crate::servers;
 
+mod adaptive;
 mod native;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -385,14 +386,20 @@ fn supervise(
             Attempt::Failed { error, rerouted } => {
                 end(child);
                 if error.contains("Unable to communicate with SponsorBlock API")
-                    && let Some(mark) = ours.iter().position(|arg| arg == "--sponsorblock-mark")
+                    && let Some(mark) = ours.iter().position(|arg| {
+                        matches!(
+                            arg.as_str(),
+                            "--sponsorblock-mark" | "--sponsorblock-remove"
+                        )
+                    })
                 {
-                    ours.drain(mark..mark + 2);
-                    note(
-                        progress,
+                    let message = if ours[mark] == "--sponsorblock-remove" {
+                        "SponsorBlock is unavailable. Saving the video with sponsor segments intact."
+                    } else {
                         "SponsorBlock is unavailable. Saving the video with its original chapters."
-                            .into(),
-                    );
+                    };
+                    ours.drain(mark..mark + 2);
+                    note(progress, message.into());
                     tries -= 1;
                     continue;
                 }
@@ -862,28 +869,125 @@ const FINAL: &str = "after_move:SDLF %(filepath)s";
 /// it when it isn't the one asked for, #94).
 const QUALITY: &str = "video:SDLQ %(format_id)s %(resolution)s";
 
-/// Optional chapter markers for a video saved with FFmpeg.
+/// A section of the original video timeline, stored in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct VideoSection {
+    start_ms: u32,
+    end_ms: u32,
+}
+
+impl VideoSection {
+    pub fn parse(start: &str, end: &str) -> Option<Self> {
+        let start_ms = timestamp_ms(start.trim())?;
+        let end_ms = timestamp_ms(end.trim())?;
+        (start_ms < end_ms).then_some(Self { start_ms, end_ms })
+    }
+
+    pub fn end_seconds(self) -> f64 {
+        f64::from(self.end_ms) / 1000.0
+    }
+
+    fn args(self) -> [String; 3] {
+        let time = |ms| format!("{}.{:03}", ms / 1000, ms % 1000);
+        [
+            "--download-sections".into(),
+            format!("*{}-{}", time(self.start_ms), time(self.end_ms)),
+            "--force-keyframes-at-cuts".into(),
+        ]
+    }
+}
+
+fn timestamp_ms(value: &str) -> Option<u32> {
+    let number = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| s.parse::<u32>().ok())
+            .flatten()
+    };
+    let mut fields = value.rsplit(':');
+    let last = fields.next()?;
+    let (seconds, millis) = match last.split_once('.') {
+        Some((whole, part)) if part.len() <= 3 => {
+            (whole, number(part)? * 10_u32.pow(3 - part.len() as u32))
+        }
+        Some(_) => return None,
+        None => (last, 0),
+    };
+    let seconds = number(seconds)?;
+    let minutes = fields.next().map_or(Some(0), number)?;
+    let hours = fields.next();
+    if value.contains(':') && seconds >= 60 || hours.is_some() && minutes >= 60 {
+        return None;
+    }
+    let hours = hours.map_or(Some(0), number)?;
+    if fields.next().is_some() {
+        return None;
+    }
+    hours
+        .checked_mul(3600)?
+        .checked_add(minutes.checked_mul(60)?)?
+        .checked_add(seconds)?
+        .checked_mul(1000)?
+        .checked_add(millis)
+}
+
+/// Optional section, chapter markers and sponsor removal for a video saved with FFmpeg.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ChapterOptions {
     pub embed: bool,
     pub sponsorblock: bool,
+    pub remove_sponsors: bool,
+    pub section: Option<VideoSection>,
 }
 
 impl ChapterOptions {
     fn args(self, ffmpeg: bool, video: bool) -> Vec<String> {
+        if !ffmpeg || !video {
+            return Vec::new();
+        }
+        if let Some(section) = self.section {
+            return Vec::from(section.args());
+        }
         let mut args = Vec::new();
-        if ffmpeg && video && (self.embed || self.sponsorblock) {
+        if self.embed || self.sponsorblock && !self.remove_sponsors {
             args.push("--embed-chapters".into());
-            if self.sponsorblock {
-                args.extend(["--sponsorblock-mark".into(), "sponsor".into()]);
-            }
+        }
+        if self.remove_sponsors {
+            args.extend([
+                "--sponsorblock-remove".into(),
+                "sponsor".into(),
+                "--force-keyframes-at-cuts".into(),
+            ]);
+        } else if self.sponsorblock {
+            args.extend(["--sponsorblock-mark".into(), "sponsor".into()]);
         }
         args
     }
 }
 
 impl VideoJob {
+    /// Whether this output has a native media checkpoint from an earlier attempt.
+    pub fn has_native_resume(dest: &Path, page: &str, selector: &str) -> bool {
+        Self::native_cache(dest, page, selector).is_some_and(|cache| cache.is_dir())
+    }
+
+    /// Delete the partial native transfer after its worker has stopped.
+    pub fn discard_native_resume(dest: &Path, page: &str, selector: &str) {
+        if let Some(cache) = Self::native_cache(dest, page, selector) {
+            adaptive::discard(&cache);
+        }
+    }
+
+    fn native_cache(dest: &Path, page: &str, selector: &str) -> Option<PathBuf> {
+        let dir = dest.parent()?;
+        let stem = dest
+            .file_stem()
+            .map(|s| s.to_string_lossy())
+            .unwrap_or("video".into());
+        Some(adaptive::cache_path(dir, &stem, page, selector))
+    }
+
     /// Download `url` in format `selector` to `dir/<stem>.<ext>`, at most `rate` bytes/s;
     /// `ffmpeg` (its exe) merges separate video and audio into an MP4. `expected`: the size the
     /// choice was shown with (every stream), so the progress starts from the whole. `browser`:
@@ -958,9 +1062,41 @@ impl VideoJob {
         // An MP3, Opus or FLAC choice (#32, #70): the best sound, converted by ffmpeg.
         let convert = crate::resolve::audio_conversion(selector);
         let format = if convert.is_some() { "ba/b" } else { selector };
+        let video = convert.is_none() && selector != "ba";
+        let cuts_timeline = chapters.section.is_some() || chapters.remove_sponsors;
+        if cuts_timeline && (!video || ffmpeg.is_none()) {
+            return Err(ProcError::Failed {
+                tool: "Video download".into(),
+                message: "Saving a section or removing sponsors requires a video format and ffmpeg"
+                    .into(),
+            });
+        }
+        if chapters.section.is_none()
+            && chapters.remove_sponsors
+            && !ffmpeg.is_some_and(crate::ffmpeg::has_probe)
+        {
+            return Err(ProcError::Failed {
+                tool: "Video download".into(),
+                message: "Sponsor removal requires ffprobe beside ffmpeg".into(),
+            });
+        }
+        if chapters
+            .section
+            .is_some_and(|section| section.start_ms >= section.end_ms)
+        {
+            return Err(ProcError::BadArgument);
+        }
+        // yt-dlp leaves subtitle timestamps on the original timeline for section downloads.
+        // A separate subtitle retry would also lose the cut times after SponsorBlock removal.
+        let no_subs = Subs::default();
+        let subs = if cuts_timeline { &no_subs } else { subs };
         // What comes down is the sound as the site has it, not the file the choice's size
         // estimated: the progress follows yt-dlp's own total.
-        let expected = if convert.is_some() { None } else { expected };
+        let expected = if convert.is_some() || chapters.section.is_some() {
+            None
+        } else {
+            expected
+        };
         // Subtitles go with a picture only (none for a sound).
         let with_subs = convert.is_none() && !subs.langs.is_empty();
         let native = native.filter(|_| {
@@ -968,6 +1104,7 @@ impl VideoJob {
                 && subs.langs.is_empty()
                 && !chapters.embed
                 && !chapters.sponsorblock
+                && !cuts_timeline
                 && browser.cookies.is_none()
                 && browser.jar.is_empty()
                 && proc::browser_cookies().is_none()
@@ -999,7 +1136,7 @@ impl VideoJob {
             output.to_string_lossy().into_owned(),
             "--no-playlist".into(),
         ];
-        ours.extend(chapters.args(ffmpeg.is_some(), convert.is_none() && selector != "ba"));
+        ours.extend(chapters.args(ffmpeg.is_some(), video));
         match convert {
             Some(a) => {
                 ours.extend(["-x".into(), "--audio-format".into(), a.format.into()]);
@@ -1062,12 +1199,14 @@ impl VideoJob {
             let (progress, child) = (progress.clone(), child.clone());
             let (exe, url) = (exe.to_owned(), url.to_owned());
             let (dir, stem) = (dir.to_owned(), stem.to_owned());
+            let ffmpeg = ffmpeg.map(Path::to_owned);
             std::thread::spawn(move || {
                 // The cookie file lives as long as the run.
                 let _cookies = cookies;
                 // A panic in here must not leave the download "running" forever.
                 let run = std::panic::AssertUnwindSafe(|| {
                     let mut selected = None;
+                    let mut media_cache = None;
                     if let Some((rt, options)) = native
                         && !native::stopped(&progress)
                         && let Some(selector) = selector_of(&ours)
@@ -1083,6 +1222,16 @@ impl VideoJob {
                             {
                                 return;
                             }
+                        } else if let Some(ffmpeg) = &ffmpeg
+                            && let Some(media) = adaptive::selection(&info.0)
+                        {
+                            let cache = adaptive::cache_path(&dir, &stem, &url, selector);
+                            if rt.block_on(adaptive::transfer(
+                                media, ffmpeg, &dir, &stem, &cache, options, &progress,
+                            )) {
+                                return;
+                            }
+                            media_cache = Some(cache);
                         }
                         selected = Some(info);
                     }
@@ -1099,7 +1248,12 @@ impl VideoJob {
                         expected,
                         retry.as_ref(),
                         selected,
-                    )
+                    );
+                    if matches!(progress.lock().unwrap().state, State::Done(_))
+                        && let Some(cache) = media_cache
+                    {
+                        adaptive::discard(&cache);
+                    }
                 });
                 if std::panic::catch_unwind(run).is_err() {
                     // Given up: nothing may go on downloading unseen (#79).
@@ -1494,10 +1648,125 @@ fn chapter_options_are_opt_in_and_require_ffmpeg_and_video() {
     let chapters = ChapterOptions {
         embed: true,
         sponsorblock: true,
+        ..Default::default()
     };
     let args = chapters.args(true, true);
     assert_eq!(args, ["--embed-chapters", "--sponsorblock-mark", "sponsor"]);
     assert!(chapters.args(false, true).is_empty());
     assert!(chapters.args(true, false).is_empty());
     assert!(ChapterOptions::default().args(true, true).is_empty());
+}
+
+#[test]
+fn section_times_and_sponsor_removal_use_explicit_arguments() {
+    let section = VideoSection::parse("1:02", "1:03.500").unwrap();
+    assert_eq!(
+        section.args(),
+        [
+            "--download-sections",
+            "*62.000-63.500",
+            "--force-keyframes-at-cuts"
+        ]
+    );
+    assert!(VideoSection::parse("1:60", "2:01").is_none());
+    assert!(VideoSection::parse("12", "12").is_none());
+    assert!(VideoSection::parse("-1", "12").is_none());
+    let options = ChapterOptions {
+        remove_sponsors: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        options.args(true, true),
+        [
+            "--sponsorblock-remove",
+            "sponsor",
+            "--force-keyframes-at-cuts"
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires SDL_LIVE_YTDLP and SDL_LIVE_FFMPEG"]
+async fn saves_only_the_requested_video_section() {
+    use std::process::Command;
+    use std::time::Duration;
+
+    let yt_dlp = PathBuf::from(std::env::var_os("SDL_LIVE_YTDLP").unwrap());
+    let ffmpeg = PathBuf::from(std::env::var_os("SDL_LIVE_FFMPEG").unwrap());
+    let files = tempfile::tempdir().unwrap();
+    let output = tempfile::tempdir().unwrap();
+    assert!(
+        Command::new(&ffmpeg)
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=duration=6:size=128x96:rate=10",
+                "-c:v",
+                "libx264"
+            ])
+            .arg(files.path().join("original.mp4"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let server = sdl_labserver::LabServer::start(sdl_labserver::Config {
+        files: Some(files.path().to_owned()),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let job = VideoJob::start_with_native(
+        &yt_dlp,
+        &server.url("/files/original.mp4"),
+        "b",
+        output.path(),
+        "section",
+        None,
+        Some(&ffmpeg),
+        None,
+        &Default::default(),
+        &Default::default(),
+        ChapterOptions {
+            section: VideoSection::parse("1.500", "3.500"),
+            ..Default::default()
+        },
+        Some((
+            tokio::runtime::Handle::current(),
+            sdl_engine::Options::default(),
+        )),
+    )
+    .unwrap();
+    let final_progress = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let progress = job.progress();
+            if progress.state != State::Running {
+                break progress;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let State::Done(file) = final_progress.state else {
+        panic!("{final_progress:?}")
+    };
+    let decoded = Command::new(&ffmpeg)
+        .args(["-v", "error", "-i"])
+        .arg(file)
+        .args(["-progress", "pipe:1", "-f", "null", "-"])
+        .output()
+        .unwrap();
+    assert!(decoded.status.success());
+    let stats = String::from_utf8(decoded.stdout).unwrap();
+    assert_eq!(
+        stats
+            .lines()
+            .filter_map(|line| line.strip_prefix("out_time_us="))
+            .next_back(),
+        Some("2000000"),
+        "{stats}"
+    );
 }

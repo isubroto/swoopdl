@@ -20,9 +20,17 @@ Any other page address that turns out to be a web page, not a file, is offered t
 3. ![A video's progress window while yt-dlp brings it in](images/help/video-progress.webp)
    *It downloads like any other file, in its own row and window.*
 
+## Media library and local tools
+
+Open **Tasks → Media library** to search completed image, video, and audio downloads. Select a file to open it, find it in its folder, or send it to **Local tools**. Use **Refresh** to pick up recent completions or changed files. FFmpeg supplies video thumbnails and previews for image formats Swoopdl cannot read directly.
+
+Open **Tasks → Local tools** to choose files from disk. Convert one file to MP4, MP3, or JPEG as appropriate, or use a lower-quality video or image compression preset. Conversion and compression use FFmpeg. Select one or more files to pack them into a ZIP archive. Swoopdl saves each result to a new path and keeps the source files.
+
 ## yt-dlp and ffmpeg
 
-For eligible direct HTTP(S) video or audio files, yt-dlp selects the format and Swoopdl transfers it with its segmented engine. If the transfer fails, yt-dlp takes over. yt-dlp also handles HLS/DASH, separate audio and video tracks, authenticated streams, and requests for subtitles or chapters. A stopped native transfer starts over.
+yt-dlp selects the format. Swoopdl's HTTP engine can download direct media files, unencrypted on-demand HLS and DASH, and separate video and audio tracks. ffmpeg remuxes these streams without re-encoding.
+
+When you resume a stopped HLS, DASH, or separate-track download, Swoopdl reuses completed segments and tracks if the selected sources are still the same. yt-dlp handles unsupported streams, including live or authenticated streams and byte-range HLS playlists. It also handles subtitle and chapter requests and takes over if a native transfer fails.
 
 SDL offers its two helpers on its first start, and again the first time they are needed. It
 downloads them from their official releases with its own downloader, so a cut connection
@@ -54,12 +62,24 @@ Already have yt-dlp or ffmpeg for another program? Use those instead of a second
 4. Choose **Subtitles** if you want them (see below).
 5. Click **Download Now**, or **Later** to add it to the list without starting.
 
-The video then downloads like any other file, with its own row in the list and its progress window. yt-dlp brings it in over one stream of its own, so the window's connections table stays empty.
+The video gets its own row in the list and progress window. The window shows the combined progress of the selected tracks.
 
-## Chapters
+## Saved creators
+
+Open **Tasks → Saved creators**. Enter a video channel, playlist, or Instagram or X profile. Choose the media type, destination folder, and check interval. Video profiles use yt-dlp. Instagram and X profiles use gallery-dl. If a gallery profile needs sign-in, select a browser under **Options → Sites Logins** and enable that browser login for the profile.
+
+The first successful check records the posts already listed. Later checks send unseen posts to the **Creator downloads** queue. Optional include and exclude fields match literal text in video titles or post captions, ignoring case. A post skipped by a filter stays in the profile's history.
+
+Checks run while Swoopdl is open, including in the tray. Each check examines the first 50 video entries or 100 gallery files. Use **Check now** to run a check early, or **Pause** to stop future checks. Removing a profile clears its history and leaves its downloads in place.
+
+## Sections and chapters
+
+To save part of a single video, select **Save a section** and enter the start and end times. Use seconds, `M:SS`, or `H:MM:SS`. Add up to three decimal places for finer cuts. The end must follow the start and stay within the video when its duration is known. Sections require FFmpeg. Subtitle downloads, chapter embedding, and SponsorBlock edits are unavailable for sections.
 
 For a single video, **Embed chapters** saves chapter markers when the site provides them.
 **Mark sponsors with SponsorBlock** optionally looks up sponsor timestamps and adds them as chapter markers. It preserves the full video and its timing. Both options need FFmpeg and a video format that supports chapters.
+
+**Remove sponsors with SponsorBlock** cuts the reported sponsor segments from a supported video. This requires FFmpeg with ffprobe. Subtitle downloads are unavailable with sponsor removal. If SponsorBlock is unavailable, Swoopdl keeps the sponsor segments and records the failure in the download log.
 
 ## Subtitles
 

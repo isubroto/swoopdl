@@ -167,6 +167,8 @@
 #. text in the settings
 #. Options → DNS: the NextDNS configuration ID typed isn't one
 	A NextDNS configuration ID is six letters and digits (0-9, a-f).	A NextDNS configuration ID is six letters and digits (0-9, a-f).
+#. text in options/host_profiles.rs
+	A profile already exists for this host.	A profile already exists for this host.
 #. text in the Options window
 #. Options → Sites Logins → Cookies for video sites: the tooltip of the profile box
 	A profile's name or its folder. Empty: the profile used last. For a browser built on Chromium that isn't listed (Helium, Thorium...), choose Chromium and its profile's folder.	A profile's name or its folder. Empty: the profile used last. For a browser built on Chromium that isn't listed (Helium, Thorium...), choose Chromium and its profile's folder.
@@ -206,7 +208,7 @@
 	Accounts	Accounts
 #. text in the Options window
 	Accounts are checked in list order. Select one to remove or change its priority.	Accounts are checked in list order. Select one to remove or change its priority.
-#. text in remote.rs
+#. button in options/host_profiles.rs; text in remote.rs
 #. remote control page (on a phone): button: add the download
 	Add	Add
 #. text in a dialog box
@@ -409,8 +411,12 @@
 	Any (the system chooses)	Any (the system chooses)
 #. text in the Scheduler window
 	Applies to HTTP, HTTPS and FTP file downloads.	Applies to HTTP, HTTPS and FTP file downloads.
+#. message or event log entry in the main window
+	Apply these preferences and update matching queues? Downloads and saved sign-ins stay on this device.	Apply these preferences and update matching queues? Downloads and saved sign-ins stay on this device.
 #. text in the Scheduler window
 	April	April
+#. text in media_library.rs
+	archive	archive
 #. window title in extracting archives (a download's log, the Archive password window); text in extracting archives (a download's log, the Archive password window); text in the Link grabber window
 #. what a screen reader calls the Archive password window's box
 #. what a screen reader calls Link grabber's password box
@@ -487,6 +493,9 @@
 	Automatic browser download capture is on	Automatic browser download capture is on
 #. text in the Options window
 	Automatic configuration script	Automatic configuration script
+#. message or event log entry in the main window
+#. {error} = an error message (keep the braces as they are)
+	Automatic file refresh failed: {error}	Automatic file refresh failed: {error}
 #. text in site_grabber/view.rs
 	Automatically download newly matched files	Automatically download newly matched files
 #. text in the Options window
@@ -501,6 +510,8 @@
 	Azerbaijan	Azerbaijan
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Back	Back
+#. message or event log entry in the main window
+	Back up settings	Back up settings
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Bahamas	Bahamas
@@ -538,6 +549,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Bhutan	Bhutan
+#. text in options/host_profiles.rs
+	Blank fields use defaults. Relative folders use the Downloads folder.	Blank fields use defaults. Relative folders use the Downloads folder.
 #. text in the Add torrent window
 #. Torrent settings: the address of an IP blocklist (empty: none)
 	Block the addresses in this list (P2P or eMule format):	Block the addresses in this list (P2P or eMule format):
@@ -599,6 +612,12 @@
 	Busy, try later	Busy, try later
 #. message or event log entry in the main window
 	by batch download	by batch download
+#. text in statistics.rs
+	By category	By category
+#. text in statistics.rs
+	By day	By day
+#. text in statistics.rs
+	By host	By host
 #. message or event log entry in the main window
 	by Link grabber	by Link grabber
 #. text in countries.rs
@@ -613,7 +632,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Canada	Canada
-#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in a dialog box; button in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in huggingface/mod.rs; button in langpick.rs; button in the Options window; button in a download's progress window; text in remote.rs; button in the Scheduler window; text in site_grabber/results.rs; text in site_grabber/view.rs; button in the Add torrent window; button in the Download video window
+#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in curl.rs; button in a dialog box; button in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in huggingface/mod.rs; button in langpick.rs; text in media_library.rs; button in options/host_profiles.rs; button in the Options window; button in a download's progress window; text in remote.rs; button in the Scheduler window; text in site_grabber/results.rs; text in site_grabber/view.rs; button in the Add torrent window; button in the Download video window
 #. button: stop downloading the update
 	Cancel	Cancel
 #. text in huggingface/mod.rs
@@ -642,7 +661,7 @@
 	Categories	Categories
 #. page title in the Options window
 	Categories, file types, folders	Categories, file types, folders
-#. text in a dialog box; text in the Options window; text in remote.rs
+#. text in a dialog box; text in the Options window; text in remote.rs; text in statistics.rs
 #. remote control page (on a phone): label of the category choice for a new download
 	Category	Category
 #. text in categories.rs
@@ -677,6 +696,8 @@
 	Change folder for "{category}" category on last selected	Change folder for "{category}" category on last selected
 #. text in the Options window
 	Changes are saved when you select OK	Changes are saved when you select OK
+#. text in the Download video window
+	Chapter and subtitle options are unavailable for sections.	Chapter and subtitle options are unavailable for sections.
 #. text in huggingface/mod.rs; text in site_grabber/results.rs
 	Check All	Check All
 #. text in the Link grabber window
@@ -684,6 +705,8 @@
 	Check all	Check all
 #. text in huggingface/mod.rs
 	Check at least one file.	Check at least one file.
+#. text in creatordlg.rs
+	Check every (minutes)	Check every (minutes)
 #. text in rssdlg.rs
 #. RSS feeds window, at the bottom: "Check feeds every [30] minutes"
 	Check feeds every	Check feeds every
@@ -692,6 +715,8 @@
 #. checkbox in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. check box in the update window: look for a new version every time SDL starts
 	Check for updates at every start	Check for updates at every start
+#. text in creatordlg.rs
+	Check now	Check now
 #. text in helpers.rs
 	Check your connection, then try again, or get them later from the video window.	Check your connection, then try again, or get them later from the video window.
 #. text in the Options window
@@ -708,6 +733,9 @@
 	Checking every piece again	Checking every piece again
 #. text in site_grabber/view.rs
 	Checking folder…	Checking folder…
+#. text in creatordlg.rs
+#. the trailing ... means it is still going on: keep it
+	Checking for new posts...	Checking for new posts...
 #. text in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. the trailing ... means it is still going on: keep it
 	Checking for updates...	Checking for updates...
@@ -753,6 +781,8 @@
 	Choose a folder for this capture and its offline copy.	Choose a folder for this capture and its offline copy.
 #. text in langpick.rs
 	Choose a language	Choose a language
+#. text in media_library.rs
+	Choose a media file or select multiple files to pack into a ZIP archive.	Choose a media file or select multiple files to pack into a ZIP archive.
 #. text in site_grabber.rs
 	Choose a valid schedule time and day	Choose a valid schedule time and day
 #. text in huggingface/hub.rs
@@ -761,6 +791,9 @@
 	Choose capture folder	Choose capture folder
 #. text in site_grabber/wizard.rs
 	Choose file types and review your capture limits.	Choose file types and review your capture limits.
+#. text in media_library.rs
+#. the trailing ... means it is still going on: keep it
+	Choose files...	Choose files...
 #. text in site_grabber/wizard.rs
 	Choose how far to follow links and where to stay.	Choose how far to follow links and where to stay.
 #. text in langpick.rs
@@ -784,7 +817,7 @@
 	Client	Client
 #. text in the Options window
 	Clock:	Clock:
-#. text in the Checksum window; text in the main window (menus, toolbar, Categories pane); button in crashui.rs; button in a dialog box; button in extension.rs; button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in helpers.rs; text in huggingface/mod.rs; button in the download list; button in the Options window; button in rssdlg.rs; text in site_grabber/results.rs; text in site_grabber/view.rs; button in torrentfiles.rs; text in standard windows
+#. text in the Checksum window; text in the main window (menus, toolbar, Categories pane); button in crashui.rs; button in a dialog box; button in extension.rs; button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in helpers.rs; text in huggingface/mod.rs; button in the download list; text in media_library.rs; button in the Options window; text in remote_zip.rs; button in rssdlg.rs; text in site_grabber/results.rs; text in site_grabber/view.rs; button in torrentfiles.rs; text in standard windows
 #. both verbs: Verify = check the file now; Close = close the window
 #. tooltip of the × that closes the Categories pane
 #. verb: closes this window
@@ -794,6 +827,8 @@
 	Close	Close
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	Close a menu or dialog	Close a menu or dialog
+#. message or event log entry in the main window
+	Close Options and Scheduler before restoring settings.	Close Options and Scheduler before restoring settings.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Cocos (Keeling) Islands	Cocos (Keeling) Islands
@@ -822,9 +857,17 @@
 	Complete	Complete
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Completed	Completed
+#. text in statistics.rs
+	Completed downloads	Completed downloads
+#. text in media_library.rs
+	Compress image	Compress image
+#. text in media_library.rs
+	Compress video	Compress video
 #. text in the download list (sizes, speeds, status)
 #. category name: compressed archives (zip, rar, 7z)
 	Compressed	Compressed
+#. text in media_library.rs
+	compressed	compressed
 #. text in the Options window
 #. Options → DNS settings: NextDNS's own configuration ID (optional)
 	Configuration ID:	Configuration ID:
@@ -850,6 +893,14 @@
 	Connections and Limits	Connections and Limits
 #. text in the Options window
 	Connections:	Connections:
+#. text in media_library.rs
+	Convert to JPEG	Convert to JPEG
+#. text in media_library.rs
+	Convert to MP3	Convert to MP3
+#. text in media_library.rs
+	Convert to MP4	Convert to MP4
+#. text in media_library.rs
+	converted	converted
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Cook Islands	Cook Islands
@@ -887,6 +938,12 @@
 	Create a project with a start page and save folder. Explore first, review the results, then download checked files.	Create a project with a start page and save folder. Explore first, review the results, then download checked files.
 #. window title in a dialog box
 	Create folder	Create folder
+#. text in creatordlg.rs
+	Creator checks are paused.	Creator checks are paused.
+#. message or event log entry in the main window
+	Creator downloads	Creator downloads
+#. text in creatordlg.rs
+	Creator profile address	Creator profile address
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Croatia	Croatia
@@ -896,6 +953,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Curaçao	Curaçao
+#. text in curl.rs
+	cURL import supports HTTP and HTTPS GET requests.	cURL import supports HTTP and HTTPS GET requests.
 #. text in huggingface/mod.rs
 	Custom selection	Custom selection
 #. text in site_grabber/wizard.rs
@@ -908,6 +967,8 @@
 	Customize SDL Download panels in browsers	Customize SDL Download panels in browsers
 #. text in the Options window
 	Customize SDL menu items in context menu of browsers	Customize SDL menu items in context menu of browsers
+#. text in the Download video window
+	Cuts sponsor segments reported by SponsorBlock from the saved video.	Cuts sponsor segments reported by SponsorBlock from the saved video.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Cyprus	Cyprus
@@ -926,6 +987,8 @@
 	Date order:	Date order:
 #. page title in the Options window
 	Dates and times	Dates and times
+#. text in statistics.rs
+	Day	Day
 #. text in the Options window
 #. a date's order: day first (30/10/2026)
 	Day, month, year	Day, month, year
@@ -946,7 +1009,7 @@
 	Default download settings	Default download settings
 #. text in the Options window
 	Default max. conn. number	Default max. conn. number
-#. message or event log entry in the main window; button in a dialog box; button in the Options window; button in rssdlg.rs
+#. message or event log entry in the main window; button in a dialog box; button in options/host_profiles.rs; button in the Options window; button in rssdlg.rs
 #. button: deletes the category
 #. verb: delete the item
 	Delete	Delete
@@ -992,6 +1055,8 @@
 #. text in the Add torrent window
 #. the DHT (finding peers without trackers) is turned off in Torrent settings
 	DHT off	DHT off
+#. text in options/host_profiles.rs
+	Direct	Direct
 #. text in errors.rs
 #. {error} = an error message (keep the braces as they are)
 	disk error: {error}	disk error: {error}
@@ -1059,6 +1124,8 @@
 	Download failed	Download failed
 #. window title in a dialog box
 	Download File Info	Download File Info
+#. text in options/host_profiles.rs
+	Download folder	Download folder
 #. text in the Add torrent window
 #. Add torrent, a checkbox: download the files from their start, to watch a video while it downloads
 	Download in order	Download in order
@@ -1083,6 +1150,8 @@
 #. text in rssdlg.rs
 #. RSS feeds window: the tab of the rules that add articles by themselves
 	Download rules	Download rules
+#. text in statistics.rs
+	Download statistics	Download statistics
 #. text in a download's progress window
 #. tab title: how the download is going
 	Download status	Download status
@@ -1176,7 +1245,7 @@
 	Each connection takes the system's route.	Each connection takes the system's route.
 #. text in the Link grabber window
 #. Link grabber, in the empty "Save to" box: each file goes to its category's folder (Options → Save to)
-	Each file's category folder	Each file's category folder
+	Each file's default folder	Each file's default folder
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Ecuador	Ecuador
@@ -1214,6 +1283,12 @@
 #. text in crashui.rs
 #. crash report window button: end the frozen SDL and start it again
 	End and restart SDL	End and restart SDL
+#. text in the Download video window
+	End time	End time
+#. text in options/host_profiles.rs
+	Enter a connection count within the allowed limit.	Enter a connection count within the allowed limit.
+#. text in options/host_profiles.rs
+	Enter a hostname or a wildcard such as *.example.com.	Enter a hostname or a wildcard such as *.example.com.
 #. text in huggingface/hub.rs
 	Enter a Hub repository ID or repository link.	Enter a Hub repository ID or repository link.
 #. text in a dialog box
@@ -1222,8 +1297,14 @@
 	Enter a magnet link or choose a .torrent file	Enter a magnet link or choose a .torrent file
 #. text in the Scheduler window
 	Enter a name for the new queue that will be	Enter a name for the new queue that will be
+#. text in options/host_profiles.rs
+	Enter a non-negative retry count.	Enter a non-negative retry count.
+#. text in options/host_profiles.rs
+	Enter a positive speed limit in KiB/s.	Enter a positive speed limit in KiB/s.
 #. text in site_grabber/results.rs; text in site_grabber.rs
 	Enter a replacement memory-only session before resuming	Enter a replacement memory-only session before resuming
+#. text in creatordlg.rs
+	Enter a supported profile address, an absolute folder, and 1 to 10080 minutes.	Enter a supported profile address, an absolute folder, and 1 to 10080 minutes.
 #. text in the Add torrent window
 #. Add trackers: OK with an empty box
 	Enter a tracker's address, one a line	Enter a tracker's address, one a line
@@ -1233,8 +1314,12 @@
 	Enter a valid HTTPS Hub server.	Enter a valid HTTPS Hub server.
 #. text in huggingface/mod.rs
 	Enter a valid repository revision.	Enter a valid repository revision.
+#. text in options/host_profiles.rs
+	Enter an HTTP or SOCKS5 proxy URL without credentials.	Enter an HTTP or SOCKS5 proxy URL without credentials.
 #. text in a download's Properties window
 	Enter distinct HTTP(S) mirror URLs. HTTPS downloads require HTTPS mirrors.	Enter distinct HTTP(S) mirror URLs. HTTPS downloads require HTTPS mirrors.
+#. text in the Download video window
+	Enter increasing times within the video, such as 0:30 and 1:15.	Enter increasing times within the video, such as 0:30 and 1:15.
 #. window title in a dialog box
 	Enter new address to download	Enter new address to download
 #. window title in the Scheduler window; text in the Scheduler window
@@ -1294,6 +1379,8 @@
 	Exceptions:	Exceptions:
 #. text in site_grabber/view.rs
 	Exclude file patterns (space separated)	Exclude file patterns (space separated)
+#. text in creatordlg.rs
+	Exclude text	Exclude text
 #. text in site_grabber/view.rs
 	Exclude URL prefixes	Exclude URL prefixes
 #. text in site_grabber/view.rs
@@ -1382,6 +1469,10 @@
 #. text in the Add torrent window
 #. Torrent settings, at the bottom
 	Fetched again every 7 days. Changes apply when no torrent is running.	Fetched again every 7 days. Changes apply when no torrent is running.
+#. text in media_library.rs
+	FFmpeg is required for conversion and compression.	FFmpeg is required for conversion and compression.
+#. text in media_library.rs
+	FFmpeg is required for video thumbnails.	FFmpeg is required for video thumbnails.
 #. text in helpers.rs
 #. helper name and what it does (ffmpeg is a program's name)
 	ffmpeg: joins picture and sound	ffmpeg: joins picture and sound
@@ -1405,6 +1496,10 @@
 	File name or part of the name	File name or part of the name
 #. window title in a download's Properties window
 	File Properties	File Properties
+#. message or event log entry in the main window
+	File refreshed automatically	File refreshed automatically
+#. text in remote_zip.rs
+	File saved.	File saved.
 #. text in a dialog box; text in a download's progress window
 	File size	File size
 #. text in the Options window
@@ -1534,6 +1629,8 @@
 #. where a download came from, in its log: a playlist or channel, by yt-dlp
 	from a playlist (yt-dlp)	from a playlist (yt-dlp)
 #. message or event log entry in the main window
+	from a saved creator	from a saved creator
+#. message or event log entry in the main window
 	from a torrent file	from a torrent file
 #. option (radio button) in the Options window
 #. Options → Sites Logins → Cookies for video sites: read the cookies of the browser chosen in the list after it
@@ -1660,7 +1757,7 @@
 #. window title in helpers.rs
 #. window title: where SDL takes its helper programs (yt-dlp, ffmpeg, gallery-dl) from
 	Helpers	Helpers
-#. button in gallerydlg.rs; button in the Download video window
+#. button in gallerydlg.rs; text in media_library.rs; button in the Download video window
 #. button in Download video: where SDL takes yt-dlp and ffmpeg from
 #. the trailing ... means it opens a window: keep it
 	Helpers...	Helpers...
@@ -1688,6 +1785,10 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Hong Kong	Hong Kong
+#. text in statistics.rs
+	Host	Host
+#. text in options/host_profiles.rs
+	Host pattern	Host pattern
 #. text in extension.rs
 #. button in the browser extension's window, on Safari's row: open the steps that turn the extension on
 	How to Add	How to Add
@@ -1724,10 +1825,12 @@
 	Ignore file modification time changes when resuming a download	Ignore file modification time changes when resuming a download
 #. text in site_grabber/wizard.rs
 	Images from a website	Images from a website
-#. message or event log entry in the main window; text in the Options window
+#. message or event log entry in the main window; button in curl.rs; text in the Options window
 	Import	Import
 #. text in site_grabber/results.rs
 	Import browser links	Import browser links
+#. window title in curl.rs
+	Import cURL	Import cURL
 #. text in site_grabber/results.rs
 	Import links	Import links
 #. button in the Options window
@@ -1742,6 +1845,8 @@
 	in the locked keyring	in the locked keyring
 #. text in site_grabber/view.rs
 	Include file patterns (space separated)	Include file patterns (space separated)
+#. text in creatordlg.rs
+	Include text	Include text
 #. text in site_grabber/view.rs
 	Include URL prefixes	Include URL prefixes
 #. text in standard windows
@@ -1761,6 +1866,8 @@
 #. text in a download's progress window
 #. the torrent's identifier
 	Info hash	Info hash
+#. text in creatordlg.rs
+	Instagram or X posts (gallery-dl)	Instagram or X posts (gallery-dl)
 #. text in extracting archives (a download's log, the Archive password window)
 #. in the "7-Zip needed" window, under why
 	Install 7-Zip (free), then right-click the download and choose Extract.	Install 7-Zip (free), then right-click the download and choose Extract.
@@ -1927,6 +2034,9 @@
 #. message or event log entry in the main window
 #. RSS: a feed bigger than SDL reads (5 MB)
 	larger than a feed can be	larger than a feed can be
+#. text in creatordlg.rs
+#. {time} = a time of day (keep the braces as they are)
+	Last check: {time}	Last check: {time}
 #. text in the Batch download window
 	Last file:	Last file:
 #. text in the Options window
@@ -2032,11 +2142,15 @@
 #. text in site_grabber/results.rs
 #. the trailing ... means it is still going on: keep it
 	Loading saved projects...	Loading saved projects...
+#. text in media_library.rs
+	Local job cancelled.	Local job cancelled.
 #. text in the Add torrent window
 #. where a magnet's peers came from: computers on your own network; {peers} = "3 peers"
 	Local network: {peers}	Local network: {peers}
 #. text in site_grabber/view.rs
 	Local time	Local time
+#. text in media_library.rs
+	Local tools	Local tools
 #. text in the Batch download window; text in a dialog box; text in a download's Properties window
 #. noun: the user name for the server (an input box follows)
 #. noun: the user name and password section
@@ -2092,12 +2206,22 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Malta	Malta
+#. text in scanner.rs
+	Malware scan failed	Malware scan failed
+#. text in scanner.rs
+	Malware scan interrupted	Malware scan interrupted
+#. text in scanner.rs
+	Malware scan: no threats reported	Malware scan: no threats reported
+#. text in scanner.rs
+	Malware scan: threat detected	Malware scan: threat detected
 #. message or event log entry in the main window
 	Manage downloaded files, queues and transfers	Manage downloaded files, queues and transfers
 #. text in huggingface/mod.rs
 	Manage read tokens	Manage read tokens
 #. text in a download's progress window
 	Managed by	Managed by
+#. text in options/host_profiles.rs
+	Manual	Manual
 #. text in the Options window
 	Manual proxy/socks configuration	Manual proxy/socks configuration
 #. checkbox in the Add torrent window
@@ -2123,6 +2247,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Mauritius	Mauritius
+#. text in options/host_profiles.rs
+	Max. connections	Max. connections
 #. group box title in the Options window; text in the Options window
 	Max. connections number	Max. connections number
 #. text in standard windows
@@ -2148,6 +2274,12 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Mayotte	Mayotte
+#. text in media_library.rs
+	Media library	Media library
+#. window title in media_library.rs
+	Media library and local tools	Media library and local tools
+#. text in creatordlg.rs
+	Media type	Media type
 #. text in whereis.rs
 #. how far a download's server is, by its round trip (60 to 150 ms)
 	medium	medium
@@ -2309,12 +2441,16 @@
 #. button in the Options window
 #. Options → Remote → Pair a device: button: show a new code
 	New code	New code
+#. text in creatordlg.rs
+	New creator profile	New creator profile
 #. text in the Options window
 	New exception	New exception
 #. text in site_grabber/results.rs
 	New file project	New file project
 #. text in the Options window
 	New login	New login
+#. text in options/host_profiles.rs
+	New profile	New profile
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	New project	New project
 #. text in rssdlg.rs
@@ -2353,6 +2489,8 @@
 	No browser's extension has connected yet	No browser's extension has connected yet
 #. message or event log entry in the main window
 	No compatible Metalink downloads found in {file}.	No compatible Metalink downloads found in {file}.
+#. text in statistics.rs
+	No completed downloads recorded yet.	No completed downloads recorded yet.
 #. text in torrent downloads
 #. an error: the app has no folder for its own data
 	no data folder	no data folder
@@ -2380,6 +2518,8 @@
 	No folders yet	No folders yet
 #. text in a dialog box
 	No goes back, to choose another folder.	No goes back, to choose another folder.
+#. text in statistics.rs
+	No host	No host
 #. tooltip (why a control is greyed) in langpick.rs
 #. tooltip of the greyed OK button in the language picker
 	No language matches the search	No language matches the search
@@ -2393,6 +2533,8 @@
 	No mail app opened.	No mail app opened.
 #. text in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	No mail app: the message is copied, paste it in your mail.	No mail app: the message is copied, paste it in your mail.
+#. text in media_library.rs
+	No matching completed media.	No matching completed media.
 #. text in site_grabber/results.rs
 	No matching files	No matching files
 #. text in huggingface/mod.rs
@@ -2402,6 +2544,8 @@
 #. text in the Add torrent window
 #. a magnet link's lookup, after 30 seconds without a peer
 	No peers yet. Few people may share this torrent, or a firewall, a VPN or the network may be blocking BitTorrent.	No peers yet. Few people may share this torrent, or a firewall, a VPN or the network may be blocking BitTorrent.
+#. text in options/host_profiles.rs
+	No profiles	No profiles
 #. text in site_grabber/results.rs
 	No project selected	No project selected
 #. text in site_grabber/view.rs
@@ -2523,7 +2667,7 @@
 	Offline ({status})	Offline ({status})
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Offline website	Offline website
-#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in a dialog box; text in extracting archives (a download's log, the Archive password window); text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in langpick.rs; button in the Options window; button in a download's Properties window; button in the Scheduler window; button in the Add torrent window
+#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in a dialog box; text in extracting archives (a download's log, the Archive password window); text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in langpick.rs; button in options/host_profiles.rs; button in the Options window; button in a download's Properties window; button in the Scheduler window; button in the Add torrent window
 	OK	OK
 #. text in countries.rs
 #. a country's name (where a download's server is)
@@ -2585,14 +2729,14 @@
 	Only the first {n} videos are listed.	Only the first {n} videos are listed.
 #. checkbox in a dialog box
 	Only while I'm using the computer	Only while I'm using the computer
-#. button in a dialog box; text in a dialog box; button in a download's Properties window; button in torrentfiles.rs
+#. button in a dialog box; text in a dialog box; text in media_library.rs; button in a download's Properties window; button in torrentfiles.rs
 #. verb: opens the downloaded file
 #. title of the message when a downloaded file can't be opened
 #. verb: opens the file
 	Open	Open
 #. text in huggingface/mod.rs
 	Open a repository first.	Open a repository first.
-#. button in crashui.rs; button in a dialog box; button in torrentfiles.rs
+#. button in crashui.rs; button in a dialog box; text in media_library.rs; button in torrentfiles.rs
 #. crash report window button: show the report's file in its folder
 #. button that opens the torrent's containing folder in the file manager
 	Open folder	Open folder
@@ -2648,6 +2792,8 @@
 	Original subfolders	Original subfolders
 #. text in site_grabber/view.rs
 	Other page origins are blocked unless you explicitly add them below.	Other page origins are blocked unless you explicitly add them below.
+#. text in media_library.rs
+	Pack as ZIP	Pack as ZIP
 #. text in the Link grabber window
 #. Link grabber: the box that edits the selected package
 	Package	Package
@@ -2699,6 +2845,8 @@
 #. text in the Link grabber window; text in the Options window
 #. Link grabber: the package's archives' password (a label before its box)
 	Password:	Password:
+#. text in curl.rs
+	Paste a command from your browser's Copy as cURL menu.	Paste a command from your browser's Copy as cURL menu.
 #. text in the Add torrent window
 	Paste a magnet link or choose a .torrent file, then Look up.	Paste a magnet link or choose a .torrent file, then Look up.
 #. text in site_grabber/results.rs
@@ -2706,6 +2854,8 @@
 #. text in the Link grabber window
 #. Link grabber, while it is empty
 	Paste links here (Ctrl+V), or send a page's links from the browser.	Paste links here (Ctrl+V), or send a page's links from the browser.
+#. text in curl.rs
+	Paste one complete cURL command.	Paste one complete cURL command.
 #. text in the Checksum window
 #. why Verify / OK is greyed in Verify checksum
 	Paste the checksum the download's page gives	Paste the checksum the download's page gives
@@ -2715,7 +2865,7 @@
 #. text in the Link grabber window
 #. Link grabber: where links came from: the clipboard (pasted with Ctrl+V)
 	Pasted	Pasted
-#. text in a download's progress window; text in remote.rs; text in site_grabber/view.rs
+#. text in creatordlg.rs; text in a download's progress window; text in remote.rs; text in site_grabber/view.rs
 #. verb: pause the download
 #. remote control page (on a phone): button: pause a download
 	Pause	Pause
@@ -2741,6 +2891,8 @@
 	Peers were found, but none answered yet. A firewall or a VPN may be blocking the connections.	Peers were found, but none answered yet. A firewall or a VPN may be blocking the connections.
 #. text in site_grabber/view.rs
 	Pending URLs	Pending URLs
+#. window title in options/host_profiles.rs; button in the Options window
+	Per-host download profiles	Per-host download profiles
 #. option (radio button) in the Scheduler window
 	Periodic synchronization	Periodic synchronization
 #. text in countries.rs
@@ -2788,10 +2940,11 @@
 	premium, {days} days left	premium, {days} days left
 #. button in a dialog box
 	Preview	Preview
-#. text in a dialog box
-	Preview isn't available yet	Preview isn't available yet
 #. text in huggingface/mod.rs
 	Private repository	Private repository
+#. text in media_library.rs
+#. the trailing ... means it is still going on: keep it
+	Processing local files...	Processing local files...
 #. text in the Options window
 #. Options → Sites Logins → Cookies for video sites: label before the browser profile's name or folder (may stay empty)
 	Profile (optional):	Profile (optional):
@@ -2812,6 +2965,8 @@
 	Properties of the selected download	Properties of the selected download
 #. text in a download's progress window
 	Property	Property
+#. text in options/host_profiles.rs
+	Proxy	Proxy
 #. text in the Options window
 #. tab title
 	Proxy / Socks	Proxy / Socks
@@ -2824,6 +2979,8 @@
 	proxy server	proxy server
 #. text in the Options window; label in the Options window
 	Proxy server address	Proxy server address
+#. text in options/host_profiles.rs
+	Proxy URL	Proxy URL
 #. text in huggingface/mod.rs
 	Public access	Public access
 #. text in huggingface/mod.rs
@@ -2844,6 +3001,8 @@
 #. what a screen reader calls the list of a video's formats (1080p, 720p, audio only…)
 #. label before the quality chosen for all of a playlist's videos
 	Quality	Quality
+#. text in options/host_profiles.rs
+	Queue	Queue
 #. text in the Scheduler window
 #. the name proposed for a new queue; {n} = its number
 #. {n} = a number (keep the braces as they are)
@@ -2863,6 +3022,9 @@
 	Read on this computer only, and sent only to the video's site.	Read on this computer only, and sent only to the video's site.
 #. text in huggingface/mod.rs
 	Read token	Read token
+#. text in media_library.rs
+#. the trailing ... means it is still going on: keep it
+	Reading completed downloads...	Reading completed downloads...
 #. text in crashui.rs
 #. crash report window: shown while the crash dump is being read
 	Reading the crash data…	Reading the crash data…
@@ -2902,7 +3064,7 @@
 	Redownload	Redownload
 #. text in a download's Properties window
 	Referer:	Referer:
-#. button in rssdlg.rs
+#. text in media_library.rs; button in rssdlg.rs
 #. RSS feeds window: fetch the selected feed again now
 	Refresh	Refresh
 #. text in the Options window
@@ -2924,6 +3086,8 @@
 #. page title in the Options window; text in the Options window
 #. Options page title: control SDL from a phone or another computer on the local network
 	Remote control	Remote control
+#. window title in remote_zip.rs
+	Remote ZIP preview	Remote ZIP preview
 #. button in the Options window; text in remote.rs; button in rssdlg.rs
 #. verb: remove the item
 #. remote control page (on a phone): button: remove a download from the list
@@ -2934,6 +3098,12 @@
 #. text in a dialog box
 #. choice in Delete category: its downloads leave the list (not their files; running ones move to General)
 	Remove its downloads from the list (running ones move to General)	Remove its downloads from the list (running ones move to General)
+#. text in creatordlg.rs
+	Remove saved creator	Remove saved creator
+#. checkbox in the Download video window
+	Remove sponsors with SponsorBlock	Remove sponsors with SponsorBlock
+#. text in creatordlg.rs
+	Remove this profile and its seen history? Its downloads stay in the list.	Remove this profile and its seen history? Its downloads stay in the list.
 #. text in remote.rs
 #. remote control page (on a phone): question before removing a download; {name} its file name
 #. {name} = a file name (keep the braces as they are)
@@ -2952,12 +3122,14 @@
 #. text in crashui.rs
 #. crash report window button: start SDL again
 	Restart SDL	Restart SDL
+#. message or event log entry in the main window
+	Restore settings	Restore settings
 #. button in the Options window; text in the Options window
 	Restore the built-in categories	Restore the built-in categories
 #. text in a download's Properties window
 #. {result} = how the last attempt ended (a status or an error message)
 	Result: {result}	Result: {result}
-#. text in a download's progress window
+#. text in creatordlg.rs; text in a download's progress window
 #. verb: continue the download
 	Resume	Resume
 #. text in a download's progress window
@@ -2971,6 +3143,8 @@
 	Retry	Retry
 #. text in site_grabber/view.rs
 	Retry capture	Retry capture
+#. text in options/host_profiles.rs
+	Retry count	Retry count
 #. text in a download's progress window
 #. a connection's state: it failed and tries again, with the reason
 #. {error} = an error message (keep the braces as they are)
@@ -3045,8 +3219,13 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Saudi Arabia	Saudi Arabia
+#. checkbox in the Download video window
+	Save a section	Save a section
 #. text in a dialog box
 	Save As	Save As
+#. text in media_library.rs
+#. the trailing ... means it is still going on: keep it
+	Save as...	Save as...
 #. text in site_grabber/view.rs
 	Save in system credential vault (otherwise memory only)	Save in system credential vault (otherwise memory only)
 #. text in site_grabber/view.rs
@@ -3055,11 +3234,14 @@
 	Save location	Save location
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Save project	Save project
+#. text in remote_zip.rs
+#. the trailing ... means it is still going on: keep it
+	Save selected file...	Save selected file...
 #. text in site_grabber/view.rs
 	Save the project, then choose Start capture. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.	Save the project, then choose Start capture. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.
 #. text in site_grabber/view.rs
 	Save the project, then choose Start Exploring. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.	Save the project, then choose Start Exploring. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.
-#. text in gallerydlg.rs; text in huggingface/mod.rs; text in the Options window; text in the Add torrent window; text in the Download video window
+#. text in creatordlg.rs; text in gallerydlg.rs; text in huggingface/mod.rs; text in the Options window; text in the Add torrent window; text in the Download video window
 #. tab title: where downloads are saved
 	Save to	Save to
 #. group box title in the Options window; text in the Options window
@@ -3071,6 +3253,8 @@
 #. Link grabber: the folder the package's files go to (a label before its box)
 #. RSS feeds window, Download rules: the folder the rule's torrents go to
 	Save to:	Save to:
+#. window title in creatordlg.rs; text in creatordlg.rs
+	Saved creators	Saved creators
 #. text in site_grabber/view.rs
 	Saved files	Saved files
 #. text in a download's progress window
@@ -3084,6 +3268,11 @@
 	Saving project…	Saving project…
 #. text in site_grabber/results.rs
 	scanned	scanned
+#. text in the Options window
+	Scanner executable (absolute path)	Scanner executable (absolute path)
+#. text in the download list (sizes, speeds, status)
+#. the trailing ... means it is still going on: keep it
+	Scanning for malware...	Scanning for malware...
 #. tab in the Scheduler window
 #. noun: tab title; when the queue starts and stops
 	Schedule	Schedule
@@ -3121,6 +3310,8 @@
 	Search	Search
 #. text in huggingface/mod.rs
 	Search by name, or paste a Hugging Face model or dataset link. No account needed for public files.	Search by name, or paste a Hugging Face model or dataset link. No account needed for public files.
+#. text in media_library.rs
+	Search media	Search media
 #. text in langpick.rs
 	Search:	Search:
 #. text in the Batch download window
@@ -3221,6 +3412,10 @@
 #. a check of Test browser integration: setting it up failed; {error} is the system's own message, in English
 #. {error} = an error message (keep the braces as they are)
 	Setting it up failed: {error}	Setting it up failed: {error}
+#. message or event log entry in the main window
+	Settings and queues restored.	Settings and queues restored.
+#. message or event log entry in the main window
+	Settings backup saved.	Settings backup saved.
 #. button in the Options window
 #. button: opens the DNS's details (how it's asked, its servers, a test)
 #. the trailing ... means it opens a window: keep it
@@ -3404,6 +3599,8 @@
 	Spain	Spain
 #. text in progress/telemetry.rs
 	Speed history	Speed history
+#. text in options/host_profiles.rs
+	Speed limit (KiB/s)	Speed limit (KiB/s)
 #. text in a download's progress window; text in the tray icon's menu
 #. tab title: the tool that limits the download speed
 	Speed Limiter	Speed Limiter
@@ -3445,6 +3642,8 @@
 	Start positions and download progress by connections	Start positions and download progress by connections
 #. checkbox in a dialog box
 	Start the queue now	Start the queue now
+#. text in the Download video window
+	Start time	Start time
 #. text in site_grabber/view.rs
 	Start with a page address. Choose images, documents, media, or a complete offline website.	Start with a page address. Choose images, documents, media, or a complete offline website.
 #. message or event log entry in the main window
@@ -3529,6 +3728,8 @@
 #. Sunday, as short as a calendar's column head (two letters in English)
 	Su	Su
 #. text in the Download video window
+	Subtitle downloads are unavailable with sponsor removal.	Subtitle downloads are unavailable with sponsor removal.
+#. text in the Download video window
 #. label before the list of a video's subtitle languages
 	Subtitles	Subtitles
 #. text in the download list (sizes, speeds, status)
@@ -3592,6 +3793,8 @@
 #. why the computer isn't going to sleep, in the system's list of programs that keep it awake; {queue} = the queue's name
 #. {queue} = a queue name such as "Main queue" (keep the braces as they are)
 	Swoopdl is running the queue "{queue}"	Swoopdl is running the queue "{queue}"
+#. message or event log entry in the main window
+	Swoopdl settings backup	Swoopdl settings backup
 #. text in crashui.rs
 #. crash report window heading: SDL's window doesn't answer (frozen)
 	Swoopdl stopped responding	Swoopdl stopped responding
@@ -3619,6 +3822,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Syria	Syria
+#. text in options/host_profiles.rs
+	System	System
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Taiwan	Taiwan
@@ -3762,6 +3967,8 @@
 #. text in the Checksum window
 #. {algorithm} = a checksum algorithm such as "SHA-256" (keep the braces as they are)
 	The file does NOT match ({algorithm})	The file does NOT match ({algorithm})
+#. text in backup.rs
+	The file is not a valid Swoopdl settings backup.	The file is not a valid Swoopdl settings backup.
 #. text in the Checksum window
 #. {algorithm} = a checksum algorithm such as "SHA-256" (keep the braces as they are)
 	The file matches ({algorithm})	The file matches ({algorithm})
@@ -3780,6 +3987,8 @@
 	The files could not be chosen: {error}	The files could not be chosen: {error}
 #. text in site_grabber/view.rs
 	The final project folder must be empty. Other files in the base folder are left untouched.	The final project folder must be empty. Other files in the base folder are left untouched.
+#. text in creatordlg.rs
+	The first check records existing posts.	The first check records existing posts.
 #. text in a dialog box
 #. {error} = an error message (keep the braces as they are)
 	The folder could not be created: {error}	The folder could not be created: {error}
@@ -3819,6 +4028,8 @@
 #. message or event log entry in the main window; text in the Options window
 #. {error} = an error message (keep the braces as they are)
 	The list could not be saved: {error}	The list could not be saved: {error}
+#. text in media_library.rs
+	The local job stopped unexpectedly.	The local job stopped unexpectedly.
 #. text in whereis.rs
 	the local network	the local network
 #. text in errors.rs; text in torrent downloads
@@ -3875,6 +4086,14 @@
 	the server sent a web page instead of the file (sign-in needed or the link expired?)	the server sent a web page instead of the file (sign-in needed or the link expired?)
 #. text in errors.rs
 	the server sent an unexpected part of the file ({detail})	the server sent an unexpected part of the file ({detail})
+#. message or event log entry in the main window
+#. {error} = an error message (keep the braces as they are)
+	The settings backup could not be opened: {error}	The settings backup could not be opened: {error}
+#. message or event log entry in the main window
+#. {error} = an error message (keep the braces as they are)
+	The settings backup could not be saved: {error}	The settings backup could not be saved: {error}
+#. text in backup.rs
+	The settings backup is too large.	The settings backup is too large.
 #. text in the Download video window
 #. the Download video window: the site asked for a sign-in although the browser's extension passed the page's cookies
 	The site wants you signed in, even with your browser's cookies for this page. Sign in to it in your browser, then try again.	The site wants you signed in, even with your browser's cookies for this page. Sign in to it in your browser, then try again.
@@ -3922,6 +4141,10 @@
 	The update is open in your system's package installer.	The update is open in your system's package installer.
 #. text in a download's Properties window
 	The web page from which this file was obtained:	The web page from which this file was obtained:
+#. text in remote_zip.rs
+	The ZIP is empty.	The ZIP is empty.
+#. text in remote_zip.rs
+	The ZIP preview stopped unexpectedly.	The ZIP preview stopped unexpectedly.
 #. message or event log entry in the main window
 #. the kind of file View → Theme → Add a theme file lists: SDL's themes (TOML, JSON), Base16 schemes (YAML) and pywal's colors.json
 	Themes and colour schemes	Themes and colour schemes
@@ -3962,6 +4185,12 @@
 #. text in the Options window
 #. Options → Remote → Listen on: only programs on this computer can connect (127.0.0.1)
 	This computer only (127.0.0.1)	This computer only (127.0.0.1)
+#. text in creatordlg.rs
+	This creator is already saved.	This creator is already saved.
+#. text in curl.rs
+	This cURL command includes an unsupported or invalid header.	This cURL command includes an unsupported or invalid header.
+#. text in curl.rs
+	This cURL command uses an unsupported option.	This cURL command uses an unsupported option.
 #. text in the Scheduler window
 #. tooltip on the Scheduler's date when it is in the past
 	This date has passed: the queue will not start	This date has passed: the queue will not start
@@ -4000,6 +4229,8 @@
 #. tooltip (why a control is greyed) in the Download video window
 #. why "Put them into the video" is greyed: ffmpeg (a helper program) is not installed
 	This needs ffmpeg	This needs ffmpeg
+#. tooltip (why a control is greyed) in the Download video window
+	This needs ffprobe beside ffmpeg	This needs ffprobe beside ffmpeg
 #. text in the Options window
 #. Options → Accounts: a portable copy (it writes nothing outside its folder) keeps the sign-ins in its own settings, encrypted so that only this Windows account can read them
 	This portable copy keeps sign-ins and passwords in its own settings, encrypted for your Windows account.	This portable copy keeps sign-ins and passwords in its own settings, encrypted for your Windows account.
@@ -4012,6 +4243,8 @@
 	this program isn't {name}	this program isn't {name}
 #. text in huggingface/hub.rs
 	This repository has too many files to display.	This repository has too many files to display.
+#. text in backup.rs
+	This settings backup version is unsupported.	This settings backup version is unsupported.
 #. text in errors.rs
 #. why a download failed: the site's bot check (Cloudflare) lets browsers through, not programs. Alt+click: the link clicked with the Alt key held, which leaves the download to the browser
 	this site lets only browsers through; Alt+click the link	this site lets only browsers through; Alt+click the link
@@ -4030,6 +4263,8 @@
 #. text in the Download video window
 #. the Download video window: the video needs the user to be signed in
 	This video needs you to be signed in. Use the Download video button over it in your browser, which passes your sign-in on, or choose your browser in Options → Sites Logins → Cookies for video sites.	This video needs you to be signed in. Use the Download video button over it in your browser, which passes your sign-in on, or choose your browser in Options → Sites Logins → Cookies for video sites.
+#. text in remote_zip.rs
+	This ZIP entry cannot be saved.	This ZIP entry cannot be saved.
 #. text in errors.rs
 #. a download's error: the address is a site's web page that needs a browser, not the file; {site} = the site's name (gofile)
 #. {site} = a web site's name such as "example.com" (keep the braces as they are)
@@ -4107,6 +4342,8 @@
 #. an error, with the reason
 #. {error} = an error message (keep the braces as they are)
 	torrents could not start: {error}	torrents could not start: {error}
+#. text in statistics.rs
+	Total size	Total size
 #. text in a download's progress window
 #. column title: a server that lists the peers
 	Tracker	Tracker
@@ -4280,13 +4517,21 @@
 	Use authorization	Use authorization
 #. text in the Options window
 	Use automatic configuration script	Use automatic configuration script
+#. text in options/host_profiles.rs
+	Use default queue	Use default queue
+#. text in a dialog box
+	Use each download's default queue	Use each download's default queue
 #. checkbox in the Options window
 	Use FTP in PASV mode	Use FTP in PASV mode
+#. text in media_library.rs
+	Use in local tools	Use in local tools
 #. text in the Batch download window
 #. why Batch download's OK is greyed
 	Use one * only	Use one * only
 #. text in site_grabber/wizard.rs
 	Use one valid subfolder name without slashes, reserved names, or trailing dots.	Use one valid subfolder name without slashes, reserved names, or trailing dots.
+#. text in options/host_profiles.rs
+	Use proxy settings	Use proxy settings
 #. text in the Options window
 #. \\n starts a new line: break lines where they fit the translation
 	Use proxy/socks from a browser's request if there are download errors /\nfor the downloads intercepted from the browser	Use proxy/socks from a browser's request if there are download errors /\nfor the downloads intercepted from the browser
@@ -4299,6 +4544,8 @@
 	Use Speed Limiter	Use Speed Limiter
 #. text in the Options window
 	Use system settings	Use system settings
+#. checkbox in creatordlg.rs
+	Use the browser selected in Sites Logins	Use the browser selected in Sites Logins
 #. checkbox in the Add torrent window
 #. Torrent settings: use the SOCKS5 proxy set in Options → Proxy / Socks
 	Use the proxy (Options → Proxy / Socks, SOCKS5)	Use the proxy (Options → Proxy / Socks, SOCKS5)
@@ -4371,6 +4618,8 @@
 #. text in playlistdlg.rs
 #. what a screen reader calls the list of a playlist's videos
 	Videos	Videos
+#. text in creatordlg.rs
+	Videos (yt-dlp)	Videos (yt-dlp)
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Vietnam	Vietnam
@@ -4380,7 +4629,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Virgin Islands (U.S.)	Virgin Islands (U.S.)
-#. text in the Options window
+#. text in the Options window; window title in the Options window
 	Virus checking settings	Virus checking settings
 #. text in extracting archives (a download's log, the Archive password window)
 #. why an archive wasn't extracted (after "Couldn't extract {name}: "); {n} is the volume's number
@@ -4392,6 +4641,8 @@
 #. tooltip (why a control is greyed) in the Download video window
 #. why Download Now is greyed: a playlist's videos are still being listed
 	Wait for the list, or stop listing	Wait for the list, or stop listing
+#. text in a download's Properties window
+	Wait for the malware scan to finish	Wait for the malware scan to finish
 #. text in remote.rs
 #. remote control page (on a phone): "When" choice: the download waits in a queue; {queue} its name
 #. {queue} = a queue name such as "Main queue" (keep the braces as they are)
@@ -5234,6 +5485,9 @@ menu	Aqua	Aqua
 #. menu command in the main window
 menu	Arrange files	Arrange files
 #. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Back up settings...	Back up settings...
+#. menu command in the main window
 #. verb: opens this category's download folder
 menu	Browse	Browse
 #. menu command in the main window
@@ -5284,6 +5538,12 @@ menu	Check for &updates...	Check for &updates...
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Clear all &filters	Clear all &filters
 #. menu command in the main window
+menu	Compact rows	Compact rows
+#. menu command in the main window
+menu	Compact workspace	Compact workspace
+#. menu command in the main window
+menu	Copy as cURL	Copy as cURL
+#. menu command in the main window
 menu	Copy magnet link	Copy magnet link
 #. menu command in the main window
 menu	Create new queue	Create new queue
@@ -5311,6 +5571,9 @@ menu	Download &video from a page...	Download &video from a page...
 #. menu command in the main window
 #. right-click → Torrent, a choice with a check mark: download the torrent's files from their start, to watch a video while it downloads
 menu	Download in order	Download in order
+#. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Download statistics...	Download statistics...
 #. menu command in the main window
 #. View menu: submenu choosing what draws SDL's windows: OpenGL, or Direct3D, Vulkan or Metal (graphics systems)
 menu	Draw with	Draw with
@@ -5360,6 +5623,9 @@ menu	High contrast	High contrast
 #. menu command in the main window
 menu	IDM Classic	IDM Classic
 #. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Import cURL...	Import cURL...
+#. menu command in the main window
 #. View → Draw with: a greyed note under "… didn't start here"; why: another error, written in SDL's log
 menu	It couldn't start: the log says why	It couldn't start: the log says why
 #. menu command in the main window
@@ -5369,7 +5635,13 @@ menu	Its first frame didn't show within 10 seconds	Its first frame didn't show w
 #. View → Draw with: a greyed note under "… didn't start here"; why: SDL crashed or was closed while starting with it
 menu	Its last start ended before its first frame	Its last start ended before its first frame
 #. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Local tools...	Local tools...
+#. menu command in the main window
 menu	Mac	Mac
+#. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Media library...	Media library...
 #. menu command in the main window
 #. View → Draw with: a graphics system's name (Apple's), usually kept as is
 menu	Metal	Metal
@@ -5428,6 +5700,8 @@ menu	Redownload	Redownload
 #. menu command in the main window
 menu	Refresh download address	Refresh download address
 #. menu command in the main window
+menu	Refresh file automatically (daily)	Refresh file automatically (daily)
+#. menu command in the main window
 #. verb: removes the download from the list
 menu	Remove	Remove
 #. menu command in the main window
@@ -5437,6 +5711,9 @@ menu	Remove with &files	Remove with &files
 #. menu command in the main window
 #. verb: removes the download from the list and its file from the disk
 menu	Remove with files	Remove with files
+#. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Restore settings...	Restore settings...
 #. menu command in the main window
 menu	Resume Download	Resume Download
 #. menu command in the main window
@@ -5449,6 +5726,10 @@ menu	S&ettings...	S&ettings...
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	S&top queue	S&top queue
+#. menu command in the main window
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+#. the trailing ... means it opens a window: keep it
+menu	Saved &creators...	Saved &creators...
 #. menu command in the main window
 #. command: opens this queue's schedule (when it starts and stops)
 menu	Schedule	Schedule

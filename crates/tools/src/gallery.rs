@@ -211,6 +211,132 @@ pub fn handles(tool: &Installed, url: &str) -> Result<bool, ProcError> {
     }
 }
 
+/// Discover individual posts from an Instagram or X profile without downloading its media.
+pub fn creator_posts(
+    tool: &Installed,
+    url: &url::Url,
+    use_browser_login: bool,
+    cancelled: impl Fn() -> bool,
+) -> Result<Vec<(url::Url, String)>, ProcError> {
+    let mut ours = ["--dump-json", "--range", "1-100"]
+        .map(String::from)
+        .to_vec();
+    if use_browser_login {
+        ours.extend(creator_login(tool, url.as_str())?);
+    }
+    let cmd = proc::gallery_dl(tool, &ours, url.as_str())?;
+    let output = proc::output_limited(
+        cmd,
+        "gallery-dl",
+        Duration::from_secs(90),
+        8 << 20,
+        cancelled,
+    )?;
+    parse_creator_posts(&output, url).map_err(|message| ProcError::Failed {
+        tool: "gallery-dl".into(),
+        message,
+    })
+}
+
+fn creator_login(tool: &Installed, address: &str) -> Result<[String; 2], ProcError> {
+    let error = |message: &str| ProcError::Failed {
+        tool: "gallery-dl".into(),
+        message: message.into(),
+    };
+    if release(&tool.version).is_some_and(|version| version < (1, 26, 9)) {
+        return Err(error(
+            "Install gallery-dl 1.26.9 or newer to use a saved creator's browser login",
+        ));
+    }
+    let cookies = proc::browser_cookies().ok_or_else(|| {
+        error("Choose a browser in Options → Sites Logins to use this creator's browser login")
+    })?;
+    let url = url::Url::parse(address).map_err(|_| ProcError::BadArgument)?;
+    let domain = match url.host_str() {
+        Some("instagram.com" | "www.instagram.com") => "instagram.com",
+        Some("x.com" | "www.x.com" | "twitter.com" | "www.twitter.com") => "x.com",
+        _ => return Err(ProcError::BadArgument),
+    };
+    let spec = format!("{}/{domain}", cookies.browser);
+    let spec = match cookies.profile {
+        Some(profile) => format!("{spec}:{profile}"),
+        None => spec,
+    };
+    Ok(["--cookies-from-browser".into(), spec])
+}
+
+fn parse_creator_posts(
+    output: &[u8],
+    profile: &url::Url,
+) -> Result<Vec<(url::Url, String)>, String> {
+    let messages: Vec<serde_json::Value> =
+        serde_json::from_slice(output).map_err(|e| e.to_string())?;
+    if let Some(failure) = messages
+        .iter()
+        .find(|message| message[0].as_i64() == Some(-1))
+    {
+        return Err(failure[1]["message"]
+            .as_str()
+            .filter(|message| !message.is_empty())
+            .unwrap_or("gallery-dl could not list this creator")
+            .to_owned());
+    }
+    let host = profile.host_str().unwrap_or_default();
+    let instagram = host.strip_prefix("www.").unwrap_or(host) == "instagram.com";
+    let mut seen = std::collections::HashSet::new();
+    let listed_files = messages
+        .iter()
+        .any(|message| message[0].as_u64() == Some(3));
+    let posts: Vec<_> = messages
+        .into_iter()
+        .filter_map(|message| {
+            if message[0].as_u64()? != 3 {
+                return None;
+            }
+            let data = &message[2];
+            let (page, title) = match (instagram, data["category"].as_str()?) {
+                (true, "instagram") => {
+                    // A carousel's files have different shortcodes, but share the post URL.
+                    let post = url::Url::parse(data["post_url"].as_str()?).ok()?;
+                    let path = post.path().trim_end_matches('/');
+                    let id = path
+                        .strip_prefix("/p/")
+                        .or_else(|| path.strip_prefix("/reel/"))?;
+                    if id.is_empty()
+                        || !id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                    {
+                        return None;
+                    }
+                    (
+                        format!("https://www.instagram.com/p/{id}/"),
+                        data["description"].as_str(),
+                    )
+                }
+                (false, "twitter") => {
+                    let id = data["tweet_id"]
+                        .as_u64()
+                        .or_else(|| data["tweet_id"].as_str()?.parse().ok())?;
+                    (
+                        format!("https://x.com/i/web/status/{id}"),
+                        data["content"].as_str(),
+                    )
+                }
+                _ => return None,
+            };
+            let title = title.unwrap_or_default().trim().to_owned();
+            let url = url::Url::parse(&page).ok()?;
+            seen.insert(url.clone()).then_some((url, title))
+        })
+        .collect();
+    if listed_files && posts.is_empty() {
+        Err("the listing did not provide recognizable post addresses".into())
+    } else {
+        Ok(posts)
+    }
+}
+
 /// A gallery's name, for its folder and its row: its site and the address's last part
 /// (`commons.wikimedia.org - Category_Birds`), else its site; safe as a folder name.
 pub fn name_of(page: &url::Url) -> String {
@@ -240,6 +366,7 @@ pub struct Ask {
     pub limit: Option<u64>,
     /// Bytes/s, for each file.
     pub rate: Option<u64>,
+    pub use_browser_login: bool,
 }
 
 /// Paths kept of the files saved (to mark them as downloaded from the web at the end); a
@@ -303,6 +430,9 @@ impl GalleryJob {
         // The browser's cookies and User-Agent (gallery-dl has no Referer option: left out).
         let (theirs, cookies) = browser.args(url)?;
         ours.extend(browser_args(theirs, Accepts::of(&tool.version)));
+        if ask.use_browser_login && cookies.is_none() {
+            ours.extend(creator_login(tool, url)?);
+        }
         std::fs::create_dir_all(folder).map_err(|e| ProcError::Start("gallery-dl".into(), e))?;
         let cmd = proc::gallery_dl(tool, &ours, url)?;
         let mut spawned = proc::spawn(cmd, "gallery-dl")?;
@@ -470,6 +600,31 @@ mod tests {
 
     const SUMS: &[u8] = include_bytes!("../tests/fixtures/gallery-dl-SHA256SUMS");
     const SIG: &[u8] = include_bytes!("../tests/fixtures/gallery-dl-SHA256SUMS.sig");
+
+    #[test]
+    fn creator_listing_groups_carousels_and_rejects_partial_failures() {
+        let profile = url::Url::parse("https://www.instagram.com/example/").unwrap();
+        let data = br#"[
+            [3,"https://cdn.test/a",{"category":"instagram","post_url":"https://www.instagram.com/p/abc/","description":"Moon"}],
+            [3,"https://cdn.test/b",{"category":"instagram","post_url":"https://www.instagram.com/p/abc/","description":"Moon"}],
+            [6,"https://outside.test/other",{}]
+        ]"#;
+        let posts = parse_creator_posts(data, &profile).unwrap();
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0].0.as_str(), "https://www.instagram.com/p/abc/");
+        assert_eq!(posts[0].1, "Moon");
+        let failed = br#"[[-1,{"error":"AuthRequired","message":"Sign in required"}]]"#;
+        assert_eq!(
+            parse_creator_posts(failed, &profile).unwrap_err(),
+            "Sign in required"
+        );
+        let x = url::Url::parse("https://x.com/example").unwrap();
+        let data = br#"[[3,"https://cdn.test/a",{"category":"twitter","tweet_id":123,"content":"Saturn"}]]"#;
+        assert_eq!(
+            parse_creator_posts(data, &x).unwrap()[0].0.as_str(),
+            "https://x.com/i/web/status/123"
+        );
+    }
 
     #[test]
     fn a_real_release_list_is_signed_by_the_pinned_key() {

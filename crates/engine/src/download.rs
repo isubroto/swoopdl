@@ -120,6 +120,8 @@ pub struct Options {
     pub checksum: Option<crate::verify::Hash>,
     /// Ordered fallback URLs for an HTTP(S) GET with an explicit destination and checksum.
     pub mirrors: Vec<Url>,
+    /// HTTPS proxy bases for public GitHub files with an explicit SHA-256 or SHA-512.
+    pub github_mirror_bases: Vec<Url>,
     /// Reconnect a connection far slower than the others (see `SHED_*`). Beyond IDM's rule.
     pub shed_slow: bool,
     /// Connection caps learned per host, shared by the downloads that use the same table.
@@ -209,8 +211,17 @@ pub fn supported(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https" | "ed2k") || crate::ftp::is_ftp(url)
 }
 
-/// Parse download addresses, including eD2k extensions containing colon-separated hashes.
+/// Parse download addresses, including wrapped links and extended eD2k links.
 pub fn parse_url(text: &str) -> Result<Url, url::ParseError> {
+    if let Some((scheme, payload)) = text.trim().split_once("://")
+        && let Some(wrapper) = wrapped_link::Wrapper::from_scheme(scheme)
+    {
+        return wrapper.parse(payload);
+    }
+    parse_direct_url(text)
+}
+
+fn parse_direct_url(text: &str) -> Result<Url, url::ParseError> {
     let result = Url::parse(text);
     if result.is_ok()
         || !text
@@ -251,6 +262,7 @@ impl Default for Options {
             queue_limit: None,
             checksum: None,
             mirrors: Vec::new(),
+            github_mirror_bases: Vec::new(),
             shed_slow: true,
             host_limits: None,
             ignore_mtime: false,
@@ -1036,10 +1048,12 @@ impl Download {
                 } else if crate::ftp::is_ftp(&req.url) && opts.capture_guard.is_none() {
                     run_fresh_ftp(req, opts, sh, cancel).await
                 } else {
-                    let fallback = match &req.dest {
-                        Destination::File(dest) => MirrorFallback::new(&req.url, dest, &opts),
-                        Destination::Dir(_) => None,
-                    };
+                    let mut fallback = MirrorFallback::new(&req.url, &req.dest, &req.headers, &opts);
+                    if let Some(fallback) = &mut fallback
+                        && let Some(outcome) = fallback.preselect(&sh, &cancel).await?
+                    {
+                        return Ok(outcome);
+                    }
                     let result = run_fresh(req, opts, sh.clone(), cancel.clone(), kept, None).await;
                     match fallback {
                         Some(fallback) => fallback.after(result, sh, cancel).await,
@@ -1090,7 +1104,12 @@ impl Download {
                         )
                         .await;
                     }
-                    let fallback = MirrorFallback::new(&saved.url, &saved.dest, &opts);
+                    let fallback = MirrorFallback::new(
+                        &saved.url,
+                        &Destination::File(saved.dest.clone()),
+                        &headers,
+                        &opts,
+                    );
                     let result =
                         run_resume(saved, state_file, headers, opts, sh.clone(), cancel.clone())
                             .await;
@@ -1226,7 +1245,7 @@ struct Shared {
     view: Mutex<Snapshot>,
     /// What the download's client learnt of its server (#140); the look's when it went on
     /// from the look's answer.
-    seen: std::sync::OnceLock<Arc<crate::server::ServerSeen>>,
+    seen: Mutex<Arc<crate::server::ServerSeen>>,
     planner: Mutex<Option<Planner>>,
     limiter: Arc<Limiter>,
     queue_limit: tokio::sync::watch::Sender<Option<Arc<Limiter>>>,
@@ -1270,7 +1289,7 @@ impl Shared {
 
     fn snapshot(&self) -> Snapshot {
         let mut s = self.view.lock().unwrap().clone();
-        s.server = self.seen.get().and_then(|seen| seen.get());
+        s.server = self.seen.lock().unwrap().get();
         if let Some(p) = self.planner.lock().unwrap().as_ref() {
             s.downloaded = p.downloaded() + self.held.load(Ordering::Relaxed);
             s.segments = p
@@ -1733,8 +1752,9 @@ async fn run(
 pub(crate) mod ed2k;
 pub use ed2k::{Ed2kNetwork, Ed2kOptions, Ed2kSession, Ed2kStatus};
 mod mirrors;
+mod wrapped_link;
 use mirrors::MirrorFallback;
-pub use mirrors::{is_mirror_checksum, is_mirror_url};
+pub use mirrors::{github_mirror_bases_from_env, is_mirror_checksum, is_mirror_url};
 
 async fn run_fresh(
     req: Request,
@@ -1761,7 +1781,7 @@ async fn run_fresh(
             shared.event(
                 "Connection 1: continuing from the answer the file's information window got",
             );
-            let _ = shared.seen.set(k.seen);
+            *shared.seen.lock().unwrap() = k.seen;
             (k.as_get, k.client, (k.resp, k.headers), k.took)
         }
         None => {
@@ -1774,7 +1794,8 @@ async fn run_fresh(
                 None => (req.url.clone(), req.headers.clone()),
             };
             let as_get = AsGet::default();
-            let seen = shared.seen.get_or_init(Default::default).clone();
+            let seen = Arc::new(crate::server::ServerSeen::default());
+            *shared.seen.lock().unwrap() = seen.clone();
             let client0 = client(&opts, &target, &as_get, &seen)?;
             let (client0, first) = match first_get(&client0, &target, &asked, &opts, shared, cancel)
                 .await
@@ -2184,7 +2205,7 @@ async fn run_resume(
     // Signed links from a redirect expire: ask the original address again for today's target
     // (it must still be the same file), else keep the stored one.
     let as_get = AsGet::default();
-    let seen = shared.seen.get_or_init(Default::default).clone();
+    let seen = shared.seen.lock().unwrap().clone();
     let client = client(&opts, &saved.url, &as_get, &seen)?;
     // Through a service account (#44), the service is asked for today's link even when the
     // state holds none of its links (the download went directly until now).

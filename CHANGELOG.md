@@ -2,6 +2,16 @@
 
 This log records Swoopdl application development releases. During pre-1.0 development, patch releases can include new features and fixes. A release candidate is not considered Windows-qualified until its Windows tests pass.
 
+## [Unreleased]
+
+### Added
+
+- Download and resume `ed2k://` file links from the desktop app and `swoopdl-cli` using Kelpie.
+- Manage Kelpie, eD2k server lists, and Kad in **Options → Connection → eD2k settings**. View connection status and configure listen ports, port mapping, and upload limits.
+- Seed completed eD2k downloads automatically with optional time and ratio limits, or start seeding from the download list.
+- Open `thunder://`, `flashget://`, and `qqdl://` links through the enclosed download address.
+- Start GitHub release asset, raw file, and source archive downloads from the first ready configured HTTPS mirror, and verify the file against a trusted SHA-256 or SHA-512 checksum.
+
 ## [0.2.1] — Native HLS and DASH downloads
 
 ### Added

@@ -2653,24 +2653,32 @@ impl App {
         if cmd.start_queue {
             self.start_queue(0);
         }
+        let url = cmd
+            .url
+            .as_deref()
+            .and_then(|u| sdl_engine::parse_url(u.trim()).ok());
         // A magnet link or a .torrent file (browser, command line, file association): Add
         // torrent shows what it holds.
-        if let Some(m) = cmd.url.as_deref().filter(|u| {
-            sdl_torrent::Source::magnet(u).is_some()
-                || (u.to_ascii_lowercase().ends_with(".torrent")
-                    && std::path::Path::new(u.trim_matches('"')).is_file())
-        }) {
+        let torrent = cmd
+            .url
+            .as_deref()
+            .filter(|u| {
+                sdl_torrent::Source::magnet(u).is_some()
+                    || (u.to_ascii_lowercase().ends_with(".torrent")
+                        && std::path::Path::new(u.trim_matches('"')).is_file())
+            })
+            .or_else(|| {
+                url.as_ref()
+                    .map(url::Url::as_str)
+                    .filter(|u| u.starts_with("magnet:?"))
+            });
+        if let Some(m) = torrent {
             let m = m.trim().to_owned();
             self.show_window(ctx);
             self.open_torrent_dialog(Some(m), ctx);
             return;
         }
-        let url = cmd
-            .url
-            .as_deref()
-            .and_then(|u| sdl_engine::parse_url(u.trim()).ok())
-            .filter(sdl_engine::supported);
-        let Some(url) = url else {
+        let Some(url) = url.filter(sdl_engine::supported) else {
             if !cmd.start_queue {
                 // A plain second launch brings the window to the front, as IDM does.
                 self.show_window(ctx);
@@ -3043,6 +3051,7 @@ impl App {
                 .is_some_and(sdl_engine::download::is_mirror_checksum)
         {
             opts.mirrors = item.mirrors.clone();
+            opts.github_mirror_bases = sdl_engine::download::github_mirror_bases_from_env();
         }
         // Resume whenever there is something to resume. If that fails, say why and keep the
         // data: starting over would overwrite it, and that is only ever the user's choice.
@@ -5248,9 +5257,12 @@ impl App {
             },
         };
         let text = cmd.url.clone().unwrap_or_default();
+        let url = sdl_engine::parse_url(text.trim()).ok();
         let torrent = match cmd.torrent_file.take() {
             Some(bytes) => Some((sdl_torrent::Source::File(bytes), false)),
-            None => sdl_torrent::Source::magnet(text.trim()).map(|m| (m, true)),
+            None => sdl_torrent::Source::magnet(&text)
+                .or_else(|| sdl_torrent::Source::magnet(url.as_ref()?.as_str()))
+                .map(|m| (m, true)),
         };
         if let Some((source, from_magnet)) = torrent {
             let slot: crate::remote::Slot = Default::default();
@@ -5280,10 +5292,7 @@ impl App {
                 pending: true,
             });
         }
-        let Some(url) = sdl_engine::parse_url(text.trim())
-            .ok()
-            .filter(sdl_engine::supported)
-        else {
+        let Some(url) = url.filter(sdl_engine::supported) else {
             return fail("unsupported", "not an address SDL downloads");
         };
         // Already in the list: no one at the computer to ask, so Options' choice, with "ask"
@@ -8528,6 +8537,8 @@ impl App {
         }
         for s in other {
             let torrent = sdl_torrent::Source::magnet(&s).is_some()
+                || sdl_engine::parse_url(s.trim())
+                    .is_ok_and(|u| u.as_str().starts_with("magnet:?"))
                 || (s.to_ascii_lowercase().ends_with(".torrent")
                     && std::path::Path::new(&s).is_file());
             if torrent {

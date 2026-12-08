@@ -239,6 +239,9 @@ enum Cmd {
         /// Extra request header, e.g. "Cookie: id=1" (repeatable).
         #[arg(short = 'H', long = "header")]
         headers: Vec<String>,
+        /// Verify the completed file against this expected checksum (see `get`).
+        #[arg(long, value_parser = parse_checksum)]
+        checksum: Option<sdl_engine::verify::Hash>,
         /// Continue from the address itself, never through a debrid account (see `get`).
         #[arg(long)]
         direct: bool,
@@ -1106,12 +1109,13 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             state,
             connections,
             headers,
+            checksum,
             direct,
             ed2k,
         } => {
             // Through the account its address goes through (#44): the link a service gave
             // expires, and the service gives a new one.
-            let opts = match sdl_engine::state::ResumeState::load(&state) {
+            let mut opts = match sdl_engine::state::ResumeState::load(&state) {
                 Ok(saved) => {
                     let mut options = opts(connections);
                     if saved.url.scheme() == "ed2k" {
@@ -1127,6 +1131,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                 // Download::resume says what is wrong with it.
                 Err(_) => opts(connections),
             };
+            opts.checksum = checksum;
             let session = opts.ed2k_session.clone();
             let dl = Download::resume(state, parse_headers(&headers)?, opts)?;
             let result = watch(dl, json).await;
@@ -1162,6 +1167,7 @@ fn subs_arg(langs: &str, automatic: bool, embed: bool) -> sdl_tools::video::Subs
 fn opts(connections: u32) -> Options {
     Options {
         max_connections: connections,
+        github_mirror_bases: sdl_engine::download::github_mirror_bases_from_env(),
         ..Options::default()
     }
 }

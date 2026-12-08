@@ -14,6 +14,8 @@ There are several ways to give SDL something to download. Most of them end in th
 
 SDL takes `http://`, `https://`, `ftp://`, `ftps://`, `ftpes://`, `ed2k://` and `magnet:` addresses. Anything else gets **Invalid address**.
 
+You can also paste `thunder://`, `flashget://`, and `qqdl://` links. Swoopdl decodes the link and handles the enclosed address as if you had pasted it directly.
+
 ![Enter new address to download, with the Address box, Use authorization and Download](images/help/add-url.webp)
 *The numbers are the steps above: 3 the address, 4 a login if the server needs one, 5 Download.*
 

@@ -45,7 +45,7 @@ It comes with every download of SDL, next to the app (the installer puts it in S
 | Command | What it does |
 |---|---|
 | `get URL [-o folder\|file] [-c connections] [-H "Header: value"]... [--checksum hash] [--dns choice] [--adapter name]` | Download a file with up to 8 connections (`-c`, 1 to 128), showing progress. `Ctrl+C` pauses it; `resume` continues. `--checksum` checks the finished file: hex MD5, SHA-1, SHA-256, SHA-512 or CRC32, optionally named (`sha256:…`). `--dns` picks the DNS: `system` (the default); a service and how to ask it, `cloudflare-https`, `quad9-tls`, `google-plain`, `adguard-https`, `nextdns-tls`; DNS servers' addresses, `9.9.9.9,149.112.112.112`; or a DNS-over-HTTPS address. It never falls back to the system's DNS. `--adapter` sends every connection through one network adapter, by its name (`Ethernet`, `wg0`) or one of its addresses; when it isn't connected, nothing is sent and the download fails. A link from a file host that one of your debrid accounts (**Options → Accounts**) supports goes through that account, as in the app, and `get` says `through Real-Debrid`; `--direct` downloads the address itself ([Debrid service accounts](debrid.md)). |
-| `resume file.sdl.json [-c connections] [-H ...] [--direct]` | Continue a paused or broken download from the `.sdl.json` file next to it. Through a debrid account, as `get`: the service gives a new link when the old one expired; `--direct` continues from the address itself. |
+| `resume file.sdl.json [-c connections] [-H ...] [--checksum hash] [--direct]` | Continue a paused or broken download from the `.sdl.json` file next to it. `--checksum` sets the expected hash. Through a debrid account, as `get`: the service gives a new link when the old one expired; `--direct` continues from the address itself. |
 | `install-gallery-dl` | Install or update gallery-dl, for image galleries: its checksum list is checked against its author's signing key, the program against that list (Windows and Linux x86-64; elsewhere install it yourself). |
 | `gallery-get URL [-o folder] [--limit N] [--adapter name]` | Download a gallery's pictures (a Wikimedia Commons category, a Flickr album, ...) into a folder named after it inside `-o`; `--limit` takes at most that many, the first the site lists. Started again, it fetches only the new ones. `--adapter` sends gallery-dl's connections through one network adapter, as for `get`. |
 | `video-info URL` | What video a page holds (YouTube, Vimeo, ...), and the qualities to choose from. |
@@ -68,6 +68,10 @@ swoopdl-cli get https://example.com/big.iso -o D:\Downloads -c 16 --checksum sha
 swoopdl-cli video-get "https://www.youtube.com/watch?v=aqz-KE-bpKQ" -f "b[height=720]"
 swoopdl-cli torrent-get "magnet:?xt=urn:btih:…" --files 0
 ```
+
+`swoopdl-cli get` also accepts `thunder://`, `flashget://`, and `qqdl://` links when the enclosed address uses a protocol supported by `get`. Quote the full link if it contains `&`.
+
+For GitHub assets, set `SWOOPDL_GITHUB_MIRRORS` and pass a trusted SHA-256 or SHA-512 with `--checksum`. The `get` command can start from a mirror, and `resume` can use mirrors if the saved source fails. See [GitHub asset mirrors](connections-and-speed.md#github-asset-mirrors).
 
 ### eD2k
 

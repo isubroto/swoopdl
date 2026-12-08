@@ -7400,6 +7400,7 @@ dependencies = [
  "core-foundation-sys",
  "craft-atomic",
  "crc32fast",
+ "encoding_rs",
  "futures",
  "hex",
  "hickory-resolver",

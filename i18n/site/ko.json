@@ -1063,8 +1063,8 @@
    "text": "<g1>Chrome</g1><g2>Google · <g3>Chrome에 추가</g3></g2>"
   },
   "1171655e77148bd2": {
-   "source": "Every release, with its notes and files, is on <g1>GitHub Releases</g1>. The source code is at <g2>github.com/anefzaoui/swoopdl</g2> under the GNU GPL, version 3.",
-   "text": "릴리스 노트와 파일이 포함된 모든 릴리스는 <g1>GitHub Releases</g1>에 있습니다. 소스 코드는 GNU GPL 버전 3에 따라 <g2>github.com/anefzaoui/swoopdl</g2>에서 확인할 수 있습니다."
+   "source": "Every release, with its notes and files, is on <g1>GitHub Releases</g1>. The source code is at <g2>github.com/isubroto/swoopdl</g2> under the GNU GPL, version 3.",
+   "text": "릴리스 노트와 파일이 포함된 모든 릴리스는 <g1>GitHub Releases</g1>에 있습니다. 소스 코드는 GNU GPL 버전 3에 따라 <g2>github.com/isubroto/swoopdl</g2>에서 확인할 수 있습니다."
   },
   "1173fd2e0a9c235b": {
    "source": "The app has no accounts, telemetry or tracking",
@@ -3335,8 +3335,8 @@
    "text": "IDM에서 다운로드 목록 가져오기"
   },
   "34100b5c1de1a9b1": {
-   "source": "SDL is made by Ahmed Nefzaoui, an independent developer, and is open to contributions from anyone on <g1>GitHub</g1>. Bug reports, translations and code are all welcome.",
-   "text": "SDL은 독립 개발자인 Ahmed Nefzaoui가 만들었으며, <g1>GitHub</g1>의 모든 사람의 기여를 환영합니다. 버그 보고서, 번역 및 코드는 모두 환영합니다."
+   "source": "SDL is made by Subroto Saha, an independent developer, and is open to contributions from anyone on <g1>GitHub</g1>. Bug reports, translations and code are all welcome.",
+   "text": "SDL은 독립 개발자인 Subroto Saha가 만들었으며, <g1>GitHub</g1>의 모든 사람의 기여를 환영합니다. 버그 보고서, 번역 및 코드는 모두 환영합니다."
   },
   "34375264f395f109": {
    "source": "Join them: the contributing guide",
@@ -3523,8 +3523,8 @@
    "text": "지역: 시스템 설정에 따른 날짜 및 시간 형식 또는 사용자 지정 형식."
   },
   "37018c365c78d873": {
-   "source": "SDL is made by Ahmed Nefzaoui, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all…",
-   "text": "SDL은 독립 개발자인 Ahmed Nefzaoui가 만들었으며, GitHub에서 누구나 기여할 수 있도록 열려 있습니다. 버그 보고서, 번역 및 코드는 모두 환영합니다."
+   "source": "SDL is made by Subroto Saha, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all…",
+   "text": "SDL은 독립 개발자인 Subroto Saha가 만들었으며, GitHub에서 누구나 기여할 수 있도록 열려 있습니다. 버그 보고서, 번역 및 코드는 모두 환영합니다."
   },
   "3713622281bf70e6": {
    "source": "<g1>SDL checks for updates every time it starts</g1> (it was once a week), and once a day while it stays open; a new version's window opens in front. <g2>Check for updates at every start</g2> in that window turns it off.",
@@ -9463,8 +9463,8 @@
    "text": "<g1>Debrid 계정</g1><g2>Real-Debrid, AllDebrid 또는 Premiumize를 통해 파일 호스트 링크를 잠금 해제한 다음, SDL의 속도와 재개 기능으로 다운로드합니다.</g2>"
   },
   "94138b99718bf4a0": {
-   "source": "Swoopdl (\"SDL\", \"the software\") and the website swoopdl.com (\"the site\") are made by Ahmed Nefzaoui and contributors (\"we\"). By using the software or the site you accept these terms. If you don't, please don't use them.",
-   "text": "Swoopdl(\"SDL\", \"소프트웨어\") 및 웹사이트 swoopdl.com(\"사이트\")은 Ahmed Nefzaoui와 기여자들(\"당사\")이 만들었습니다. 소프트웨어 또는 사이트를 사용함으로써 귀하는 본 약관에 동의합니다. 동의하지 않는 경우, 사용하지 마십시오."
+   "source": "Swoopdl (\"SDL\", \"the software\") and the website swoopdl.com (\"the site\") are made by Subroto Saha and contributors (\"we\"). By using the software or the site you accept these terms. If you don't, please don't use them.",
+   "text": "Swoopdl(\"SDL\", \"소프트웨어\") 및 웹사이트 swoopdl.com(\"사이트\")은 Subroto Saha와 기여자들(\"당사\")이 만들었습니다. 소프트웨어 또는 사이트를 사용함으로써 귀하는 본 약관에 동의합니다. 동의하지 않는 경우, 사용하지 마십시오."
   },
   "941ec1f268db80f9": {
    "source": "<g1>More than 32 connections per download, if you want them</g1> (<g2>#12</g2>): <g3>Options → Connection</g3> now takes any number from 1 to 32, typed or set with the arrows, and <g4>Allow more than 32 connections</g4> raises that to 128, for server exceptions too. Servers that allow fewer are still noticed and asked for fewer. The command line's <x5/> takes 1 to 128.",
@@ -10215,8 +10215,8 @@
    "text": "페어링된 장치"
   },
   "9f205a2e0f05f0f5": {
-   "source": "SDL is made by Ahmed Nefzaoui, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all welcome.",
-   "text": "SDL은 독립 개발자인 Ahmed Nefzaoui가 만들었으며, GitHub에서 누구나 기여할 수 있도록 열려 있습니다. 버그 보고서, 번역 및 코드는 모두 환영합니다."
+   "source": "SDL is made by Subroto Saha, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all welcome.",
+   "text": "SDL은 독립 개발자인 Subroto Saha가 만들었으며, GitHub에서 누구나 기여할 수 있도록 열려 있습니다. 버그 보고서, 번역 및 코드는 모두 환영합니다."
   },
   "9f478902968ca400": {
    "source": "Install in three steps",
@@ -15267,8 +15267,8 @@
    "text": "SDL은 기본적으로 8개의 연결을 열며, <g1>옵션 → 연결</g1>에서 1개부터 32개까지 설정할 수 있습니다. 한 연결이 할당된 부분을 마치면, 남은 가장 큰 부분의 절반을 가져와 파일이 완료될 때까지 작업을 계속해서 분배합니다. 다른 연결보다 훨씬 뒤처지는 연결은 끊고 다시 엽니다."
   },
   "ef47e1ebbb6f563f": {
-   "source": "Swoopdl (\"SDL\") is free, open-source software made by Ahmed Nefzaoui and contributors. Because its whole source code is public at <g1>github.com/anefzaoui/swoopdl</g1>, you don't have to take this page's word for it: every network connection described here can be checked in the code.",
-   "text": "Swoopdl(\"SDL\")는 Ahmed Nefzaoui와 기여자들이 만든 무료 오픈 소스 소프트웨어입니다. 전체 소스 코드가 <g1>github.com/anefzaoui/swoopdl</g1>에 공개되어 있으므로, 이 페이지의 설명을 그대로 믿지 않아도 됩니다. 여기에 설명된 모든 네트워크 연결을 코드에서 확인할 수 있습니다."
+   "source": "Swoopdl (\"SDL\") is free, open-source software maintained by Subroto Saha and contributors. Because its whole source code is public at <g1>github.com/isubroto/swoopdl</g1>, you don't have to take this page's word for it: every network connection described here can be checked in the code.",
+   "text": "Swoopdl(\"SDL\")는 Subroto Saha와 기여자들이 유지 관리하는 무료 오픈 소스 소프트웨어입니다. 전체 소스 코드가 <g1>github.com/isubroto/swoopdl</g1>에 공개되어 있으므로, 이 페이지의 설명을 그대로 믿지 않아도 됩니다. 여기에 설명된 모든 네트워크 연결을 코드에서 확인할 수 있습니다."
   },
   "ef4a27773ff3aeb9": {
    "source": "The download progress window: a file over eight connections, each one's share drawn as it fills.",

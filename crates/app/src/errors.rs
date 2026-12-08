@@ -51,6 +51,7 @@ pub fn describe(e: &Error) -> String {
             ],
         ),
         Error::Cancelled => t("cancelled").to_owned(),
+        Error::Ed2k(detail) => fmt(t("eD2k: {detail}"), &[("detail", &ltr(detail))]),
         Error::Adapter(e) => adapter(e),
         Error::InUse(path) => fmt(
             t("already being downloaded: {path}"),

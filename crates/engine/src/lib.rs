@@ -22,8 +22,9 @@ pub mod verify;
 
 pub use dns::{Dns, DnsChoice, DnsError};
 pub use download::{
-    Destination, Download, Error, Event, FileHook, KeptAnswer, NetKind, Options, Outcome,
-    ProbeInfo, Proxy, Request, Snapshot, fetch, http_client, probe, probe_kept, supported,
+    Destination, Download, Ed2kNetwork, Ed2kOptions, Ed2kSession, Ed2kStatus, Error, Event, FileHook, KeptAnswer, NetKind, Options, Outcome,
+    ProbeInfo, Proxy, Request, Snapshot, fetch, http_client, parse_url, probe, probe_kept,
+    supported,
 };
 pub use net::{NetError, Route};
 pub use server::Server;

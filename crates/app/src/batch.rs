@@ -30,12 +30,12 @@ pub struct Added {
 }
 
 impl Batch {
-    /// Pre-filled from the clipboard when it holds an http(s) or ftp(s) address, as IDM's.
+    /// Pre-filled from the clipboard when it holds a supported address, as IDM's.
     pub fn new(from_clipboard: bool) -> Self {
         let address = if from_clipboard {
             crate::clipboard_text()
                 .map(|t| t.trim().to_owned())
-                .filter(|t| url::Url::parse(t).is_ok_and(|u| sdl_engine::supported(&u)))
+                .filter(|t| sdl_engine::parse_url(t).is_ok_and(|u| sdl_engine::supported(&u)))
                 .unwrap_or_default()
         } else {
             String::new()

@@ -10,9 +10,13 @@ if ($env:PFX) {
   try {
     [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX))
     $password = if ($env:PASSWORD) { ConvertTo-SecureString $env:PASSWORD -AsPlainText -Force }
-    $parameters = @{ FilePath = $pfx; CertStoreLocation = $store }
+    $parameters = @{ FilePath = $pfx }
     if ($password) { $parameters.Password = $password }
-    $cert = @(Import-PfxCertificate @parameters | Where-Object HasPrivateKey)
+    $subjects = (Get-PfxData @parameters).EndEntityCertificates.Subject
+    if ($subjects -match '\b(?:Ahmed\s+Nefzaoui|anefzaoui)\b') {
+      throw 'CODESIGN_PFX_BASE64 contains the former publisher certificate. Replace it before signing Swoopdl.'
+    }
+    $cert = @(Import-PfxCertificate @parameters -CertStoreLocation $store | Where-Object HasPrivateKey)
     if ($cert.Count -ne 1) { throw 'The signing PFX must contain one certificate with a private key.' }
     $cert = $cert[0]
   } finally {

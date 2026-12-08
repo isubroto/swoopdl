@@ -23,6 +23,7 @@ AppId={{667DB4D8-32C2-4487-A0E5-5825BF29778C}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
+AppPublisher=Subroto Saha
 ; Swoopdl-owned links are supplied by explicit ISCC /D defines.
 ; Keep original author copyright attribution; do not claim upstream URLs are Swoopdl-owned.
 #ifdef SDLPublisherURL
@@ -34,7 +35,7 @@ AppSupportURL={#SDLSupportURL}
 #ifdef SDLUpdatesURL
 AppUpdatesURL={#SDLUpdatesURL}
 #endif
-AppCopyright=Copyright (C) 2026 Ahmed Nefzaoui
+AppCopyright=See ATTRIBUTION.md for copyright notices.
 DefaultDirName={code:DefaultInstallDir}
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin

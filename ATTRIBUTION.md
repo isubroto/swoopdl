@@ -1,7 +1,7 @@
 # Swoopdl attribution and third-party notices
 
 Swoopdl (SDL) is an open-source download manager. Project authors are listed in
-`Cargo.toml`; the Swoopdl source and modifications are maintained by Suroto Saha
+`Cargo.toml`; the Swoopdl source and modifications are maintained by Subroto Saha
 and contributors.
 
 Portions of the software are copyright (C) 2026 Ahmed Nefzaoui and contributors.

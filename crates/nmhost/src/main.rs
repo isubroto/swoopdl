@@ -713,7 +713,20 @@ fn serve() -> io::Result<()> {
             Ok(m) => {
                 // This browser has the extension: the app stops offering it (extension.rs).
                 sdl_ipc::extension::mark_seen(browser(&m), m.v.as_deref().unwrap_or_default());
-                answer(m, &sdl_ipc::capture::CaptureRules::load())
+                // Read live Options for automatic capture. Older apps and a stopped app
+                // still provide their saved settings.
+                let rules = if m.rules || (!m.url.is_empty() && !m.explicit) {
+                    sdl_ipc::request(&sdl_ipc::Command {
+                        query: Some("browser-capture-rules".into()),
+                        ..Default::default()
+                    })
+                    .ok()
+                    .and_then(|reply| serde_json::from_str::<(sdl_ipc::capture::CaptureRules,)>(&reply).ok())
+                    .map(|(rules,)| rules)
+                } else {
+                    None
+                };
+                answer(m, &rules.unwrap_or_else(sdl_ipc::capture::CaptureRules::load))
             }
             Err(e) => Reply::failed("refused", e.to_string()),
         };
@@ -1155,7 +1168,10 @@ mod tests {
 
     #[test]
     fn options_decide_what_is_taken() {
-        let mut rules = sdl_ipc::capture::CaptureRules::default();
+        let mut rules = sdl_ipc::capture::CaptureRules {
+            auto_types: "EXE ZIP".into(),
+            ..Default::default()
+        };
         let ua = "Mozilla/5.0 (Windows NT 10.0) Chrome/141.0.0.0 Safari/537.36";
         let msg = |url: &str, name: &str| Message {
             url: url.into(),
@@ -1384,6 +1400,7 @@ mod tests {
     #[test]
     fn a_refusal_says_which_rule() {
         let rules = sdl_ipc::capture::CaptureRules {
+            auto_types: "EXE ZIP".into(),
             browsers: vec![("Microsoft Edge".into(), false)],
             ..Default::default()
         };

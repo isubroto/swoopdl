@@ -16,6 +16,7 @@ use crate::winui::{
     self, ButtonKind, LIGHT_BG, LIGHT_DISABLED, LIGHT_PAGE, LIGHT_TEXT, fill_l as fill, r, text,
 };
 
+mod ed2k;
 mod host_profiles;
 
 pub const DUPLICATE: [&str; 4] = [
@@ -40,6 +41,7 @@ enum Sub {
     /// Connection → New / Edit exception: (row, server, number).
     Exception(Option<usize>, String, String),
     HostProfiles(host_profiles::Edit),
+    Ed2k(ed2k::Edit),
     Scanner(String),
     /// General → Download panels → Edit...: (the button over videos on, the sites it stays off).
     Panels(bool, String, String),
@@ -312,7 +314,13 @@ impl OptionsDialog {
     }
 
     /// `Done(settings)` on OK.
-    pub fn show(&mut self, ctx: &egui::Context, downloads: &std::path::Path) -> Outcome<Settings> {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        downloads: &std::path::Path,
+        rt: &tokio::runtime::Handle,
+        ed2k: Option<&sdl_engine::Ed2kSession>,
+    ) -> Outcome<Settings> {
         let modal = self.sub.is_some() || self.cat_edit.is_some() || self.restore_ask.is_some();
         // The Fluent design keeps the original twelve page painters, but presents them
         // inside a spacious, separate navigation shell. Other themes remain pixel-identical.
@@ -477,7 +485,7 @@ impl OptionsDialog {
             },
         );
         if self.sub.is_some() {
-            self.sub_dialog(ctx);
+            self.sub_dialog(ctx, rt, ed2k);
         }
         if let Some(d) = &mut self.cat_edit {
             match d.show(ctx, &crate::categories::names()) {
@@ -2113,6 +2121,7 @@ impl OptionsDialog {
             self.sub = Some(Sub::Dns(DnsEdit::from(&self.s)));
         }
         self.profile_button(ui, settings_form_rect(o, 21.0, 438.0, 226.0, 24.0));
+        self.ed2k_button(ui, settings_form_rect(o, 254.0, 438.0, 147.0, 24.0));
     }
 
     /// Opens the profile editor on either Connection layout.
@@ -2129,6 +2138,12 @@ impl OptionsDialog {
             self.sub = Some(Sub::HostProfiles(host_profiles::Edit::new(
                 &self.s.host_profiles,
             )));
+        }
+    }
+
+    fn ed2k_button(&mut self, ui: &mut Ui, rect: Rect) {
+        if winui::button_light(ui, rect, "eD2k settings…", ButtonKind::Normal, false).clicked() {
+            self.sub = Some(Sub::Ed2k(ed2k::Edit::new(self.s.ed2k.clone())));
         }
     }
 
@@ -2335,6 +2350,7 @@ impl OptionsDialog {
             self.sub = Some(Sub::Dns(DnsEdit::from(&self.s)));
         }
         self.profile_button(ui, r(o, 32.0, 808.0, 245.0, 36.0));
+        self.ed2k_button(ui, r(o, 292.0, 808.0, 195.0, 36.0));
     }
 
     /// Win/Fluent-specific layout for Proxy / Socks. Keep all Settings fields and
@@ -5494,9 +5510,19 @@ impl OptionsDialog {
         matches!(out, Outcome::Open)
     }
 
-    fn sub_dialog(&mut self, ctx: &egui::Context) {
+    fn sub_dialog(
+        &mut self,
+        ctx: &egui::Context,
+        rt: &tokio::runtime::Handle,
+        ed2k: Option<&sdl_engine::Ed2kSession>,
+    ) {
         let Some(sub) = self.sub.take() else { return };
         match sub {
+            Sub::Ed2k(mut edit) => match edit.show(ctx, rt, ed2k) {
+                Outcome::Open => self.sub = Some(Sub::Ed2k(edit)),
+                Outcome::Done(options) => self.s.ed2k = options,
+                Outcome::Closed => {}
+            },
             Sub::Scanner(mut program) => {
                 match window(
                     ctx,

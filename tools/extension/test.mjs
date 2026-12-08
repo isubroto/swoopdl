@@ -353,6 +353,24 @@ const ok = (what) => {
   ok("Chrome: taken at its name, incognito cookies, both addresses");
 }
 
+{
+  const { api, calls, listeners } = fakeApi({ firefox: false, types: "EXE MP4 MKV CSV" });
+  load(api, false);
+  await settle();
+  for (const [id, url, filename, mime] of [
+    [71, "https://dl.test/setup.exe?token=referenced", "download", "application/octet-stream"],
+    [72, "https://dl.test/video", "clip", "video/mp4; charset=binary"],
+    [73, "https://dl.test/movie", "movie", "video/x-matroska"],
+    [74, "https://dl.test/export", "report", "text/csv"],
+    [75, "https://dl.test/unknown", "unknown", "application/octet-stream"],
+    [76, "https://dl.test/script", "script.xyz", "video/mp4"],
+  ]) listeners.determining({ id, url, filename, mime }, () => {});
+  await settle();
+  assert.deepEqual(natives(calls).map((m) => m.filename).sort(), ["clip.mp4", "movie.mkv", "report.csv", "setup.exe"]);
+  assert.deepEqual(calls.filter((c) => c[0] === "cancel").map((c) => c[1]).sort(), [71, 72, 73, 74]);
+  ok("Chrome: nameless downloads use a URL or specific MIME type and keep an explicit unlisted extension");
+}
+
 // Chrome: a page that left for the file by script (Chromium counts it as the download's start,
 // #374) isn't the address of the file.
 {
@@ -399,8 +417,8 @@ const ok = (what) => {
   listeners.created({ id: 21, url: "https://x/a.zip", filename: "C:\\dl\\a.zip" });
   await settle();
   assert.deepEqual(natives(calls).map((m) => m.filename), ["pic.png"], "PNG is the app's, ZIP is not listed there");
-  assert.equal(calls.filter((c) => c[0] === "rules").length, 1, "the rules kept, not asked per download");
-  ok("the app's file types decide, asked once");
+  assert.equal(calls.filter((c) => c[0] === "rules").length, 2, "refresh before rejecting an unlisted type");
+  ok("the app's file types decide, with a refresh before rejection");
 }
 
 {
@@ -411,7 +429,6 @@ const ok = (what) => {
   // Options were saved since the worker cached the old rules.
   options.types = "ZIP ISO";
   options.capture = true;
-  await new Promise((resolve) => setTimeout(resolve, 2100));
   listeners.determining({
     id: 22, url: "https://x/download", finalUrl: "https://cdn.test/image", filename: "D:\\Downloads\\image.ISO",
   }, () => {});
@@ -419,6 +436,18 @@ const ok = (what) => {
   assert.equal(natives(calls).find((m) => m.filename === "image.ISO")?.finalUrl, "https://cdn.test/image");
   assert.ok(calls.some((c) => c[0] === "cancel" && c[1] === 22));
   ok("Chrome: an ISO follows newly saved capture and file type settings");
+}
+
+{
+  const { api, calls, listeners } = fakeApi({ firefox: false, types: "*" });
+  load(api, false);
+  await settle();
+  for (const filename of ["example.newformat", "extensionless"]) {
+    listeners.determining({ id: 80, url: "https://dl.test/" + filename, filename }, () => {});
+  }
+  await settle();
+  assert.deepEqual(natives(calls).map((m) => m.filename), ["example.newformat", "extensionless"]);
+  ok("Chrome: wildcard captures browser downloads with unknown or missing extensions");
 }
 
 // Swoopdl not installed (no host): everything stays with the browser, and the
@@ -561,7 +590,9 @@ const ok = (what) => {
   await settle();
   const rule = calls.filter((c) => c[0] === "dnr").pop()[1];
   const values = rule.addRules[0].condition.responseHeaders[0].values;
-  assert.ok(values.includes("application/pdf*") && values.includes("audio/mpeg*"));
+  assert.ok(values.includes("application/pdf") && values.includes("application/pdf;*") && values.includes("audio/mpeg"));
+  assert.deepEqual(rule.addRules[0].condition.excludedResponseHeaders,
+    [{ header: "content-disposition", values: ["attachment*"] }]);
   assert.ok(!values.some((v) => v.startsWith("video/mp4")), "MP4 not listed");
   // Options' excluded sites keep opening in the browser: *. with its subdomains, a plain host
   // by itself (an allow rule).
@@ -1729,6 +1760,17 @@ const answer = (url, headers, more = {}) => ({
 // The listener's answer, as a plain object (it is made in the sandbox).
 const held = async (listeners, d) => JSON.parse(JSON.stringify(await listeners.headersReceived(d)));
 const ask = (listeners) => (m, sender) => new Promise((r) => listeners.message(m, sender, r));
+
+{
+  const { api, calls, listeners } = fakeApi({ firefox: true, types: "EXE MP4 MKV" });
+  load(api, true);
+  await settle();
+  assert.deepEqual(await held(listeners, answer("https://dl.test/watch", { "Content-Type": "video/x-matroska" })), { cancel: true });
+  assert.deepEqual(await held(listeners, answer("https://dl.test/get", { "Content-Type": "application/octet-stream" })), {});
+  await listeners.created({ id: 87, url: "https://dl.test/get", filename: "setup.exe" });
+  assert.deepEqual(natives(calls).map((m) => m.filename), ["watch.mkv", "setup.exe"]);
+  ok("Firefox: recognizes extensionless MKV and retries an unnamed response when the browser identifies it");
+}
 {
   const { api, calls, listeners } = fakeApi({ firefox: true });
   load(api, true);
@@ -2043,6 +2085,9 @@ const ask = (listeners) => (m, sender) => new Promise((r) => listeners.message(m
       getAttribute(n) {
         return this.attrs[n] || "";
       }
+      hasAttribute(n) {
+        return Object.hasOwn(this.attrs, n);
+      }
       click() {
         this.dispatchEvent(new MouseEvent("click", {}));
       }
@@ -2093,6 +2138,8 @@ const ask = (listeners) => (m, sender) => new Promise((r) => listeners.message(m
   // R0* is a wildcard; the type is the last name's, the query is not part of it.
   ({ e } = t.click("https://x.test/f/a.r07?x=1.html"));
   assert.ok(e.defaultPrevented);
+({ e } = t.click("https://x.test/f/archive%2ezip"));
+assert.ok(e.defaultPrevented, "Safari recognizes a percent-encoded extension");
   ({ e } = t.click("https://x.test/f/page.html"));
   assert.ok(!e.defaultPrevented, "not a listed type");
   ({ e } = t.click("https://x.test/f/a.zip", { altKey: true }));

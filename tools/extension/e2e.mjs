@@ -708,7 +708,6 @@ async function stopApp() {
 // The download named `file` in SDL's `sub` folder (under the test's Downloads), complete in its
 // list and on disk with `size` bytes; its list entry.
 async function arrived(file, size, sub = "Compressed", ms = 45000) {
-  const want = path.join(downloads, sub, file);
   let last = null;
   try {
     return await until(`${file} in Swoopdl`, ms, async () => {
@@ -716,6 +715,7 @@ async function arrived(file, size, sub = "Compressed", ms = 45000) {
       last = item || last;
       if (item && item.status === "Error") throw new Error(`${file}: SDL's download failed: ${item.error}`);
       if (!item || item.status !== "Complete") return null;
+      const want = sub === null ? item.path : path.join(downloads, sub, file);
       if (path.resolve(item.path) !== path.resolve(want)) throw new Error(`${file} saved as ${item.path}, not ${want}`);
       return fs.existsSync(want) && fs.statSync(want).size === size && item;
     });
@@ -1563,6 +1563,16 @@ const CASES = {
     if (wrong.length) throw new Error(`saved under the address's or the fallback name too: ${wrong.join(", ")}`);
     return `${plain}, ${star}, ${raw}`;
   },
+  async regularTypes(t) {
+    for (const type of ["exe", "mp4", "mkv", "csv", "docm", "flv", "customtest", ""]) {
+      const file = `e2e-regular-${t.name}${type ? "." + type : "-extensionless"}`;
+      // The response's attachment name wins even when the address suggests another one.
+      await clickLink(t, `/gen/1M/source.${type}?cd=${encodeURIComponent(file)}`);
+      await arrived(file, 1 << 20, null);
+      await keptNothing(t.dl);
+    }
+    return "Known, custom and extensionless files taken by Swoopdl";
+  },
 
   // A redirect: SDL keeps the address clicked (it asks it again to renew the link).
   async redirect(t) {
@@ -2302,8 +2312,6 @@ async function run() {
         advanced_integration: true,
         browsers: [["Google Chrome", true], ["Mozilla Firefox", true],
           ["Microsoft Edge", true], ["Brave Browser", true], ["Waterfox", true]],
-        // The default types plus XZ, for the proxy case (a type other download managers leave alone).
-        auto_types: "3GP 7Z AAC ACE AIF APK ARJ ASF AVI BIN BZ2 EXE GZ GZIP IMG ISO LZH M4A M4V MKV MOV MP3 MP4 MPA MPE MPEG MPG MSI MSU OGG OGV PDF PLJ PPS PPT QT R0* R1* RA RAR RM RMVB SEA SIT SITX TAR TIF TIFF WAV WMA WMV XZ Z ZIP",
         category_dirs: dirs,
       },
     }),

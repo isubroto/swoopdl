@@ -1063,8 +1063,8 @@
    "text": "<g1>Chrome</g1><g2>Google · <g3>添加到 Chrome</g3></g2>"
   },
   "1171655e77148bd2": {
-   "source": "Every release, with its notes and files, is on <g1>GitHub Releases</g1>. The source code is at <g2>github.com/anefzaoui/swoopdl</g2> under the GNU GPL, version 3.",
-   "text": "所有发布版本及其说明和文件都在<g1>GitHub Releases</g1>上。源代码位于<g2>github.com/anefzaoui/swoopdl</g2>，遵循 GNU GPL v3 许可。"
+   "source": "Every release, with its notes and files, is on <g1>GitHub Releases</g1>. The source code is at <g2>github.com/isubroto/swoopdl</g2> under the GNU GPL, version 3.",
+   "text": "所有发布版本及其说明和文件都在<g1>GitHub Releases</g1>上。源代码位于<g2>github.com/isubroto/swoopdl</g2>，遵循 GNU GPL v3 许可。"
   },
   "1173fd2e0a9c235b": {
    "source": "The app has no accounts, telemetry or tracking",
@@ -3339,8 +3339,8 @@
    "text": "从 IDM 导入下载列表"
   },
   "34100b5c1de1a9b1": {
-   "source": "SDL is made by Ahmed Nefzaoui, an independent developer, and is open to contributions from anyone on <g1>GitHub</g1>. Bug reports, translations and code are all welcome.",
-   "text": "SDL 由独立开发者 Ahmed Nefzaoui 制作，并欢迎<g1>GitHub</g1>上的任何人贡献。欢迎提交错误报告、翻译和代码。"
+   "source": "SDL is made by Subroto Saha, an independent developer, and is open to contributions from anyone on <g1>GitHub</g1>. Bug reports, translations and code are all welcome.",
+   "text": "SDL 由独立开发者 Subroto Saha 制作，并欢迎<g1>GitHub</g1>上的任何人贡献。欢迎提交错误报告、翻译和代码。"
   },
   "34375264f395f109": {
    "source": "Join them: the contributing guide",
@@ -3527,8 +3527,8 @@
    "text": "区域：日期和时间按系统格式或自定义格式显示。"
   },
   "37018c365c78d873": {
-   "source": "SDL is made by Ahmed Nefzaoui, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all…",
-   "text": "SDL 由独立开发者 Ahmed Nefzaoui 制作，并欢迎 GitHub 上的任何人贡献。错误报告、翻译和代码都…"
+   "source": "SDL is made by Subroto Saha, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all…",
+   "text": "SDL 由独立开发者 Subroto Saha 制作，并欢迎 GitHub 上的任何人贡献。错误报告、翻译和代码都…"
   },
   "3713622281bf70e6": {
    "source": "<g1>SDL checks for updates every time it starts</g1> (it was once a week), and once a day while it stays open; a new version's window opens in front. <g2>Check for updates at every start</g2> in that window turns it off.",
@@ -9467,8 +9467,8 @@
    "text": "<g1>网盘账户</g1><g2>通过 Real-Debrid、AllDebrid 或 Premiumize 解锁文件托管链接，然后用 SDL 的高速和续传功能下载。</g2>"
   },
   "94138b99718bf4a0": {
-   "source": "Swoopdl (\"SDL\", \"the software\") and the website swoopdl.com (\"the site\") are made by Ahmed Nefzaoui and contributors (\"we\"). By using the software or the site you accept these terms. If you don't, please don't use them.",
-   "text": "Swoopdl（“SDL”，“本软件”）和网站 swoopdl.com（“本网站”）由 Ahmed Nefzaoui 和贡献者（“我们”）制作。使用本软件或本网站即表示您接受这些条款。如果您不接受，请不要使用它们。"
+   "source": "Swoopdl (\"SDL\", \"the software\") and the website swoopdl.com (\"the site\") are made by Subroto Saha and contributors (\"we\"). By using the software or the site you accept these terms. If you don't, please don't use them.",
+   "text": "Swoopdl（“SDL”，“本软件”）和网站 swoopdl.com（“本网站”）由 Subroto Saha 和贡献者（“我们”）制作。使用本软件或本网站即表示您接受这些条款。如果您不接受，请不要使用它们。"
   },
   "941ec1f268db80f9": {
    "source": "<g1>More than 32 connections per download, if you want them</g1> (<g2>#12</g2>): <g3>Options → Connection</g3> now takes any number from 1 to 32, typed or set with the arrows, and <g4>Allow more than 32 connections</g4> raises that to 128, for server exceptions too. Servers that allow fewer are still noticed and asked for fewer. The command line's <x5/> takes 1 to 128.",
@@ -10219,8 +10219,8 @@
    "text": "您已配对的设备"
   },
   "9f205a2e0f05f0f5": {
-   "source": "SDL is made by Ahmed Nefzaoui, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all welcome.",
-   "text": "SDL 由独立开发者 Ahmed Nefzaoui 制作，并欢迎 GitHub 上的任何人贡献。错误报告、翻译和代码都受到欢迎。"
+   "source": "SDL is made by Subroto Saha, an independent developer, and is open to contributions from anyone on GitHub. Bug reports, translations and code are all welcome.",
+   "text": "SDL 由独立开发者 Subroto Saha 制作，并欢迎 GitHub 上的任何人贡献。错误报告、翻译和代码都受到欢迎。"
   },
   "9f478902968ca400": {
    "source": "Install in three steps",
@@ -15271,8 +15271,8 @@
    "text": "SDL 默认开启 8 个连接，您可以在<g1>选项 → 连接</g1>中设置 1 到 32 个。当一个连接完成其部分后，它会接管剩余最大部分的一半，因此工作会不断重新分配，直到文件下载完成。如果一个连接远远落后于其他连接，它将被断开并重新连接。"
   },
   "ef47e1ebbb6f563f": {
-   "source": "Swoopdl (\"SDL\") is free, open-source software made by Ahmed Nefzaoui and contributors. Because its whole source code is public at <g1>github.com/anefzaoui/swoopdl</g1>, you don't have to take this page's word for it: every network connection described here can be checked in the code.",
-   "text": "Swoopdl（“SDL”）是由 Ahmed Nefzaoui 和贡献者开发的免费开源软件。由于其全部源代码在<g1>github.com/anefzaoui/swoopdl</g1>上公开，您无需相信本页面的说法：此处描述的每个网络连接都可以在代码中进行检查。"
+   "source": "Swoopdl (\"SDL\") is free, open-source software maintained by Subroto Saha and contributors. Because its whole source code is public at <g1>github.com/isubroto/swoopdl</g1>, you don't have to take this page's word for it: every network connection described here can be checked in the code.",
+   "text": "Swoopdl（“SDL”）是由 Subroto Saha 和贡献者维护的免费开源软件。由于其全部源代码在<g1>github.com/isubroto/swoopdl</g1>上公开，您无需相信本页面的说法：此处描述的每个网络连接都可以在代码中进行检查。"
   },
   "ef4a27773ff3aeb9": {
    "source": "The download progress window: a file over eight connections, each one's share drawn as it fills.",

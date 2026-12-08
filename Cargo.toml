@@ -4,11 +4,11 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
-authors = ["Suroto Saha"]
+authors = ["Subroto Saha"]
 publish = false
 
 [workspace.dependencies]
@@ -178,7 +178,7 @@ opt-level = 3
 [profile.dev.package."*"]
 debug = "line-tables-only"
 
-# storytold's egui fork (as storytold/craft-libs, D-003) plus SDL's commits on anefzaoui/egui
+# storytold's egui fork (as storytold/craft-libs, D-003) plus SDL's pinned egui commits
 # (branch sdl-start-hidden, on sdl-wgpu, on sdl-accesskit-windows): every window created hidden
 # gets an AccessKit adapter, with OpenGL (glow) and with Direct3D (wgpu, #89), so screen readers
 # read the dialogs and menus; a dialog opened while the main window is minimized no longer panics
@@ -201,25 +201,25 @@ librqbit-utp = { path = "third_party/security/librqbit-utp-0.7.0" }
 # #143), and every HTTP client of a session built through SDL's TLS setup (`configure_http_client`:
 # a system without CA certificates), until upstream has them (ikatson/rqbit); every crate of that
 # repository from the same commit.
-librqbit = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-bencode = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-buffers = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-clone-to-owned = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-core = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-dht = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-lsd = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-peer-protocol = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-sha1-wrapper = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-tracker-comms = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-upnp = { git = "https://github.com/anefzaoui/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-ecolor = { git = "https://github.com/anefzaoui/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
-emath = { git = "https://github.com/anefzaoui/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
-epaint = { git = "https://github.com/anefzaoui/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
-epaint_default_fonts = { git = "https://github.com/anefzaoui/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
-egui = { git = "https://github.com/anefzaoui/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
-egui-winit = { git = "https://github.com/anefzaoui/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
-egui_glow = { git = "https://github.com/anefzaoui/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
-egui-wgpu = { git = "https://github.com/anefzaoui/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
-egui_extras = { git = "https://github.com/anefzaoui/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
-eframe = { git = "https://github.com/anefzaoui/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
+librqbit = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit-bencode = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit-buffers = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit-clone-to-owned = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit-core = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit-dht = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit-lsd = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit-peer-protocol = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit-sha1-wrapper = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit-tracker-comms = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit-upnp = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+ecolor = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
+emath = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
+epaint = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
+epaint_default_fonts = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
+egui = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
+egui-winit = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
+egui_glow = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
+egui-wgpu = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
+egui_extras = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
+eframe = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
 winit = { git = "https://github.com/storytold/winit.git", rev = "a517b3846ee8457d84ee4975110bfda6797c44dc" }

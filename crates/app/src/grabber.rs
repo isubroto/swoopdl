@@ -203,7 +203,7 @@ impl Grabber {
     /// a link here already is not added again.
     pub fn add(&mut self, found: Vec<Imported>, source: String, known: impl Fn(&Url) -> bool) {
         for d in found {
-            let Ok(url) = Url::parse(&d.url) else {
+            let Ok(url) = sdl_engine::parse_url(&d.url) else {
                 continue;
             };
             if self.links.iter().any(|l| {

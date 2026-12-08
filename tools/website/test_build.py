@@ -30,15 +30,24 @@ class WebsiteBuildTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.output = Path(self.temp.name) / 'site'
 
-    def test_default_build_is_offline_and_does_not_advertise_unpublished_releases(self):
+    def test_default_build_shows_published_packages_and_winget_lookup_offline(self):
         self.builder.build(self.output)
         home = (self.output / 'index.html').read_text('utf-8')
         download = (self.output / 'download.html').read_text('utf-8')
         self.assertIn('Big downloads.', home)
-        self.assertIn('Public downloads are not available yet', download)
-        self.assertNotIn('rel="canonical"', home)
+        self.assertIn('https://github.com/isubroto/swoopdl/releases', download)
+        self.assertEqual(download.count('data-package'), 3)
+        self.assertIn('<span translate="no">0.2.1</span>', download)
+        for suffix in ('setup.exe', 'macos-arm64-experimental.dmg', 'linux-x86_64.AppImage',
+                       'linux-x86_64.deb', 'linux-x86_64.rpm', 'linux-x86_64.tar.gz'):
+            self.assertIn(f'/releases/download/v0.2.1/Swoopdl-0.2.1-{suffix}', download)
+        self.assertIn('winget search --id SubrotoSaha.sdl --exact --source winget', download)
+        news = (self.output / 'news.html').read_text('utf-8')
+        self.assertIn('<span translate="no">0.2.1</span>', news)
+        self.assertIn(f'<span translate="no">{self.builder.SOURCE_VERSION}</span>', news)
+        self.assertIn('https://sdl.isubroto.com.bd/', home)
         self.assertNotIn('downloadUrl', home)
-        self.assertFalse((self.output / 'CNAME').exists())
+        self.assertEqual((self.output / 'CNAME').read_text().strip(), 'sdl.isubroto.com.bd')
 
     def test_generated_pages_have_no_inherited_branding_or_external_tracking(self):
         self.builder.build(self.output)
@@ -113,6 +122,42 @@ class WebsiteBuildTests(unittest.TestCase):
         self.assertIn('1.2.3', download)
         self.assertIn('No public package is available for Linux yet', download)
         self.assertEqual((self.output / 'CNAME').read_text().strip(), 'downloads.example.test')
+
+    def test_github_release_uses_only_uploaded_official_installers(self):
+        repository = 'https://github.com/isubroto/swoopdl'
+        tag = 'v1.2.3'
+        prefix = f'{repository}/releases/download/{tag}/'
+        release = {'tag_name': tag, 'assets': [
+            {'name': 'Swoopdl-1.2.3-setup.exe', 'state': 'uploaded',
+             'browser_download_url': prefix + 'Swoopdl-1.2.3-setup.exe'},
+            {'name': 'Swoopdl-1.2.3-linux-x86_64.AppImage', 'state': 'new',
+             'browser_download_url': prefix + 'Swoopdl-1.2.3-linux-x86_64.AppImage'},
+            {'name': 'Swoopdl-1.2.3-macos-arm64-experimental.dmg', 'state': 'uploaded',
+             'browser_download_url': 'https://example.test/masquerading.dmg'},
+        ]}
+        packages = self.builder.release_packages(repository, release)
+        self.assertEqual(packages['version'], '1.2.3')
+        self.assertEqual(list(packages['assets']), ['windows'])
+        self.assertIsNone(self.builder.release_packages(repository, {**release, 'prerelease': True}))
+        self.assertIsNone(self.builder.release_packages(repository, {**release, 'draft': True}))
+        page = self.builder.downloads({'repository': repository, 'release': packages})
+        self.assertEqual(page.count('data-package'), 1)
+        self.assertIn(prefix + 'Swoopdl-1.2.3-setup.exe', page)
+        self.assertIn(repository + '/releases', page)
+
+    def test_github_release_lists_uploaded_linux_formats_without_appimage(self):
+        repository = 'https://github.com/isubroto/swoopdl'
+        prefix = repository + '/releases/download/v1.2.3/Swoopdl-1.2.3-linux-x86_64.'
+        release = {'tag_name': 'v1.2.3', 'assets': [
+            {'name': f'Swoopdl-1.2.3-linux-x86_64.{extension}', 'state': 'uploaded',
+             'browser_download_url': prefix + extension}
+            for extension in ('deb', 'rpm', 'tar.gz')
+        ]}
+        packages = self.builder.release_packages(repository, release)
+        linux = packages['assets']['linux']
+        self.assertEqual(linux['url'], prefix + 'deb')
+        self.assertEqual([asset['url'] for asset in linux['alternatives']],
+                         [prefix + 'rpm', prefix + 'tar.gz'])
 
     def test_release_status_is_consistent_across_pages_and_machine_readable_copy(self):
         config = {'repository': 'https://example.test/project', 'release': {

@@ -95,6 +95,16 @@ For a queued or paused HTTP(S) file download, open **Verify checksum** and enter
 
 Swoopdl tries the primary first. If that source fails, each mirror starts a fresh copy. Swoopdl saves the first copy that matches the checksum. If failover is stopped or all mirrors fail, the primary's resumable data stays available. Expect a mirror to use additional disk space while that data is retained.
 
+### GitHub asset mirrors
+
+Set `SWOOPDL_GITHUB_MIRRORS` in the environment before starting Swoopdl or `swoopdl-cli`. Supply a whitespace-separated list of HTTPS proxy bases you trust. Each proxy must accept the full GitHub URL appended after a slash, as in `https://proxy.example/https://github.com/owner/repo/releases/download/v1/file.zip`.
+
+Swoopdl recognizes public GitHub release downloads, raw files, and source archives. Set a trusted SHA-256 or SHA-512 under **Verify checksum** in the app, or use `--checksum` with `swoopdl-cli get` or `resume`. Swoopdl skips automatic mirrors for URLs with credentials, queries, or fragments and for requests with cookies or authorization headers.
+
+For a new download, Swoopdl probes up to four configured GitHub mirrors at a time. It reuses the first response ready to download and publishes the file only after the checksum matches. If no mirror is ready within three seconds, or the selected mirror fails, Swoopdl tries GitHub. If GitHub fails, it tries mirrors from **File Properties** and then the remaining configured GitHub mirrors in order.
+
+Resumed downloads start from their saved source. A mirror transfer uses a separate temporary file and starts over if you pause it.
+
 ## Through your VPN only: the network adapter and its kill switch
 
 **Options → Proxy / Socks → Network adapter** holds every connection SDL opens to one network

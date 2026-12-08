@@ -36,7 +36,8 @@ struct Cli {
 enum Cmd {
     /// Download a URL. Ctrl+C pauses; continue later with `resume`.
     Get {
-        /// The address to download (http or https).
+        /// HTTP, FTP, or eD2k file URL.
+        #[arg(value_parser = sdl_engine::parse_url)]
         url: url::Url,
         /// Folder to save into (name from the server), or a file path ending in a name.
         #[arg(short, long, default_value = ".")]
@@ -68,6 +69,8 @@ enum Cmd {
         /// that account, as in the app.
         #[arg(long)]
         direct: bool,
+        #[command(flatten)]
+        ed2k: Ed2kArgs,
     },
     /// The running app's downloads, as JSON (automation API; turn it on with `api on`).
     Status,
@@ -80,6 +83,10 @@ enum Cmd {
     /// Install (or update) gallery-dl for image galleries: its checksum list is verified against
     /// its author's signing key, the program against that list (Windows and Linux x86-64).
     InstallGalleryDl,
+    /// Install the checksum-pinned Kelpie helper for eD2k transfers.
+    InstallKelpie,
+    /// Refresh the managed eD2k server list and Kad bootstrap list.
+    RefreshEd2kLists,
     /// Download an image gallery's files with gallery-dl (needs `install-gallery-dl`).
     GalleryGet {
         /// The gallery's address (a Wikimedia Commons category, a Flickr album, ...).
@@ -232,10 +239,51 @@ enum Cmd {
         /// Extra request header, e.g. "Cookie: id=1" (repeatable).
         #[arg(short = 'H', long = "header")]
         headers: Vec<String>,
+        /// Verify the completed file against this expected checksum (see `get`).
+        #[arg(long, value_parser = parse_checksum)]
+        checksum: Option<sdl_engine::verify::Hash>,
         /// Continue from the address itself, never through a debrid account (see `get`).
         #[arg(long)]
         direct: bool,
+        #[command(flatten)]
+        ed2k: Ed2kArgs,
     },
+}
+
+#[derive(clap::Args, Default)]
+struct Ed2kArgs {
+    /// Use this server.met for eD2k peer discovery.
+    #[arg(long)]
+    ed2k_server_list: Option<PathBuf>,
+    /// Use this nodes.dat when Kad is enabled.
+    #[arg(long)]
+    ed2k_node_list: Option<PathBuf>,
+    /// Enable Kad for eD2k.
+    #[arg(long)]
+    ed2k_kad: bool,
+    /// Map the eD2k listen ports on the router.
+    #[arg(long)]
+    ed2k_port_mapping: bool,
+    /// eD2k TCP and UDP listen port. Zero picks a free port.
+    #[arg(long, default_value_t)]
+    ed2k_port: u16,
+    /// eD2k upload cap in KiB/s. Zero means unlimited.
+    #[arg(long, default_value_t)]
+    ed2k_upload_kib: u32,
+}
+
+impl Ed2kArgs {
+    fn options(self) -> sdl_engine::Ed2kOptions {
+        sdl_tools::kelpie::with_managed(sdl_engine::Ed2kOptions {
+            server_list: self.ed2k_server_list,
+            node_list: self.ed2k_node_list,
+            enable_kad: self.ed2k_kad,
+            enable_upnp: self.ed2k_port_mapping,
+            port: self.ed2k_port,
+            upload_kib: self.ed2k_upload_kib,
+            ..Default::default()
+        })
+    }
 }
 
 /// What [`Accounts::unlocker`] gives: the unlocker, or why the services couldn't say.
@@ -444,6 +492,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             dns,
             adapter,
             direct,
+            ed2k,
         } => {
             let dest = if output.is_dir() {
                 Destination::Dir(output)
@@ -452,6 +501,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             };
             let headers = parse_headers(&headers)?;
             let opts = Options {
+                ed2k: if url.scheme() == "ed2k" { ed2k.options() } else { Default::default() },
                 checksum,
                 dns,
                 // Worked out once, as the app does each second (a missing adapter: Down).
@@ -475,6 +525,32 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                     i.version,
                     i.exe.display()
                 );
+            }
+            Ok(())
+        }
+        Cmd::InstallKelpie => {
+            let dir = sdl_tools::tools_dir().ok_or_else(|| anyhow::anyhow!("no data folder"))?;
+            let i = sdl_tools::kelpie::install(&dir, &sdl_tools::net(Proxy::System)).await?;
+            if json {
+                emit(json!({ "tool": "kelpie", "version": i.version, "path": i.exe }));
+            } else {
+                println!("Kelpie {} verified and installed at {}", i.version, i.exe.display());
+            }
+            Ok(())
+        }
+        Cmd::RefreshEd2kLists => {
+            let dir = sdl_tools::tools_dir().ok_or_else(|| anyhow::anyhow!("no data folder"))?;
+            let net = sdl_tools::net(Proxy::System);
+            let (servers, nodes) = tokio::join!(
+                sdl_tools::kelpie::refresh_list(&dir, &net, false),
+                sdl_tools::kelpie::refresh_list(&dir, &net, true),
+            );
+            servers?;
+            nodes?;
+            if json {
+                emit(json!({ "refreshed": ["server.met", "nodes.dat"] }));
+            } else {
+                println!("Refreshed server.met and nodes.dat");
             }
             Ok(())
         }
@@ -1033,19 +1109,36 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             state,
             connections,
             headers,
+            checksum,
             direct,
+            ed2k,
         } => {
             // Through the account its address goes through (#44): the link a service gave
             // expires, and the service gives a new one.
-            let opts = match sdl_engine::state::ResumeState::load(&state) {
+            let mut opts = match sdl_engine::state::ResumeState::load(&state) {
                 Ok(saved) => {
-                    through_account(accounts, &saved.url, direct, opts(connections), json).await?
+                    let mut options = opts(connections);
+                    if saved.url.scheme() == "ed2k" {
+                        options.ed2k = ed2k.options();
+                        if saved.uses_shared_ed2k() {
+                            options.ed2k_session = sdl_tools::kelpie::session_dir().map(|folder| {
+                                sdl_engine::Ed2kSession::new(folder, &tokio::runtime::Handle::current())
+                            });
+                        }
+                    }
+                    through_account(accounts, &saved.url, direct, options, json).await?
                 }
                 // Download::resume says what is wrong with it.
                 Err(_) => opts(connections),
             };
+            opts.checksum = checksum;
+            let session = opts.ed2k_session.clone();
             let dl = Download::resume(state, parse_headers(&headers)?, opts)?;
-            watch(dl, json).await
+            let result = watch(dl, json).await;
+            if let Some(session) = session {
+                session.shutdown().await;
+            }
+            result
         }
     }
 }
@@ -1074,6 +1167,7 @@ fn subs_arg(langs: &str, automatic: bool, embed: bool) -> sdl_tools::video::Subs
 fn opts(connections: u32) -> Options {
     Options {
         max_connections: connections,
+        github_mirror_bases: sdl_engine::download::github_mirror_bases_from_env(),
         ..Options::default()
     }
 }

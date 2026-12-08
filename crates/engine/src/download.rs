@@ -67,6 +67,10 @@ pub const MAX_CONNECTIONS_UNLOCKED: u32 = 128;
 
 #[derive(Clone, Debug)]
 pub struct Options {
+    /// Kelpie setup for eD2k transfers.
+    pub ed2k: Ed2kOptions,
+    /// The desktop's shared Kelpie process. Standalone transfers can omit it.
+    pub ed2k_session: Option<Ed2kSession>,
     /// Max simultaneous connections. IDM's default is 8 (notes/ENGINE.md §4). Read through
     /// [`Options::connections`], which keeps it in `1..=MAX_CONNECTIONS_UNLOCKED`.
     pub max_connections: u32,
@@ -116,6 +120,8 @@ pub struct Options {
     pub checksum: Option<crate::verify::Hash>,
     /// Ordered fallback URLs for an HTTP(S) GET with an explicit destination and checksum.
     pub mirrors: Vec<Url>,
+    /// HTTPS proxy bases for public GitHub files with an explicit SHA-256 or SHA-512.
+    pub github_mirror_bases: Vec<Url>,
     /// Reconnect a connection far slower than the others (see `SHED_*`). Beyond IDM's rule.
     pub shed_slow: bool,
     /// Connection caps learned per host, shared by the downloads that use the same table.
@@ -200,10 +206,31 @@ pub enum Proxy {
     Pac { script: Arc<str> },
 }
 
-/// Whether the engine can download `url`: http, https, ftp, ftps (implicit TLS) and ftpes
-/// (explicit TLS). Magnet links are the torrent engine's.
+/// Whether the engine handles this scheme. Magnet links are the torrent engine's.
 pub fn supported(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https") || crate::ftp::is_ftp(url)
+    matches!(url.scheme(), "http" | "https" | "ed2k") || crate::ftp::is_ftp(url)
+}
+
+/// Parse download addresses, including wrapped links and extended eD2k links.
+pub fn parse_url(text: &str) -> Result<Url, url::ParseError> {
+    if let Some((scheme, payload)) = text.trim().split_once("://")
+        && let Some(wrapper) = wrapped_link::Wrapper::from_scheme(scheme)
+    {
+        return wrapper.parse(payload);
+    }
+    parse_direct_url(text)
+}
+
+fn parse_direct_url(text: &str) -> Result<Url, url::ParseError> {
+    let result = Url::parse(text);
+    if result.is_ok()
+        || !text
+            .get(..7)
+            .is_some_and(|s| s.eq_ignore_ascii_case("ed2k://"))
+    {
+        return result;
+    }
+    ed2k::parse_link_url(&text[7..])
 }
 
 /// IDM 6.42 sends this browser-style User-Agent (lab S1, D-007).
@@ -213,6 +240,8 @@ pub const DEFAULT_USER_AGENT: &str =
 impl Default for Options {
     fn default() -> Self {
         Options {
+            ed2k: Ed2kOptions::default(),
+            ed2k_session: None,
             max_connections: 8,
             min_split: 12 * 1024,
             connect_timeout: Duration::from_secs(30),
@@ -233,6 +262,7 @@ impl Default for Options {
             queue_limit: None,
             checksum: None,
             mirrors: Vec::new(),
+            github_mirror_bases: Vec::new(),
             shed_slow: true,
             host_limits: None,
             ignore_mtime: false,
@@ -309,6 +339,8 @@ pub enum Error {
     TooBigForDrive { size: u64, file_system: String },
     #[error("cancelled")]
     Cancelled,
+    #[error("eD2k: {0}")]
+    Ed2k(String),
     /// The chosen network adapter is down, or can't reach this server (#35).
     #[error(transparent)]
     Adapter(#[from] crate::net::NetError),
@@ -808,6 +840,18 @@ pub async fn probe_kept(
     if let Some(guard) = &opts.capture_guard {
         guard.0.check_url(&url).map_err(Error::BadState)?;
     }
+    if url.scheme() == "ed2k" {
+        let link = ed2k::FileLink::parse(&url)?;
+        return Ok((
+            ProbeInfo {
+                final_url: url,
+                size: Some(link.size),
+                file_name: link.name,
+                server: None,
+            },
+            None,
+        ));
+    }
     if crate::ftp::is_ftp(&url) {
         let site = crate::ftp::Site::new(&url, &headers, opts)?;
         let facts = site.check().await?;
@@ -974,6 +1018,16 @@ pub struct Download {
 }
 
 impl Download {
+    /// Share a completed local file with Kelpie. Must be called inside a Tokio runtime.
+    pub fn seed_ed2k(url: Url, file: PathBuf, opts: Options, automatic: bool) -> Download {
+        Download::spawn(url.clone(), None, move |shared, cancel| {
+            run(
+                ed2k::seed(url, file, opts, automatic, shared.clone(), cancel),
+                shared,
+            )
+        })
+    }
+
     /// Start downloading in the background. Must be called inside a Tokio runtime.
     pub fn start(req: Request, opts: Options) -> Download {
         Download::start_with(req, opts, None)
@@ -989,13 +1043,17 @@ impl Download {
                 .store(opts.capture_guard.is_some(), Ordering::SeqCst);
             let sh = shared.clone();
             let body = async move {
-                if crate::ftp::is_ftp(&req.url) && opts.capture_guard.is_none() {
+                if req.url.scheme() == "ed2k" {
+                    ed2k::transfer(req.url, req.dest, None, opts, sh, cancel).await
+                } else if crate::ftp::is_ftp(&req.url) && opts.capture_guard.is_none() {
                     run_fresh_ftp(req, opts, sh, cancel).await
                 } else {
-                    let fallback = match &req.dest {
-                        Destination::File(dest) => MirrorFallback::new(&req.url, dest, &opts),
-                        Destination::Dir(_) => None,
-                    };
+                    let mut fallback = MirrorFallback::new(&req.url, &req.dest, &req.headers, &opts);
+                    if let Some(fallback) = &mut fallback
+                        && let Some(outcome) = fallback.preselect(&sh, &cancel).await?
+                    {
+                        return Ok(outcome);
+                    }
                     let result = run_fresh(req, opts, sh.clone(), cancel.clone(), kept, None).await;
                     match fallback {
                         Some(fallback) => fallback.after(result, sh, cancel).await,
@@ -1032,7 +1090,26 @@ impl Download {
                     .store(opts.capture_guard.is_some(), Ordering::SeqCst);
                 let sh = shared.clone();
                 let body = async move {
-                    let fallback = MirrorFallback::new(&saved.url, &saved.dest, &opts);
+                    if saved.url.scheme() == "ed2k" || saved.ed2k_hash.is_some() {
+                        if state_file != state_path(&saved.dest) {
+                            return Err(Error::BadState("unexpected eD2k state path".into()));
+                        }
+                        return ed2k::transfer(
+                            saved.url.clone(),
+                            Destination::File(saved.dest.clone()),
+                            Some(saved),
+                            opts,
+                            sh,
+                            cancel,
+                        )
+                        .await;
+                    }
+                    let fallback = MirrorFallback::new(
+                        &saved.url,
+                        &Destination::File(saved.dest.clone()),
+                        &headers,
+                        &opts,
+                    );
                     let result =
                         run_resume(saved, state_file, headers, opts, sh.clone(), cancel.clone())
                             .await;
@@ -1168,7 +1245,7 @@ struct Shared {
     view: Mutex<Snapshot>,
     /// What the download's client learnt of its server (#140); the look's when it went on
     /// from the look's answer.
-    seen: std::sync::OnceLock<Arc<crate::server::ServerSeen>>,
+    seen: Mutex<Arc<crate::server::ServerSeen>>,
     planner: Mutex<Option<Planner>>,
     limiter: Arc<Limiter>,
     queue_limit: tokio::sync::watch::Sender<Option<Arc<Limiter>>>,
@@ -1212,7 +1289,7 @@ impl Shared {
 
     fn snapshot(&self) -> Snapshot {
         let mut s = self.view.lock().unwrap().clone();
-        s.server = self.seen.get().and_then(|seen| seen.get());
+        s.server = self.seen.lock().unwrap().get();
         if let Some(p) = self.planner.lock().unwrap().as_ref() {
             s.downloaded = p.downloaded() + self.held.load(Ordering::Relaxed);
             s.segments = p
@@ -1672,9 +1749,12 @@ async fn run(
     result
 }
 
+pub(crate) mod ed2k;
+pub use ed2k::{Ed2kNetwork, Ed2kOptions, Ed2kSession, Ed2kStatus};
 mod mirrors;
+mod wrapped_link;
 use mirrors::MirrorFallback;
-pub use mirrors::{is_mirror_checksum, is_mirror_url};
+pub use mirrors::{github_mirror_bases_from_env, is_mirror_checksum, is_mirror_url};
 
 async fn run_fresh(
     req: Request,
@@ -1701,7 +1781,7 @@ async fn run_fresh(
             shared.event(
                 "Connection 1: continuing from the answer the file's information window got",
             );
-            let _ = shared.seen.set(k.seen);
+            *shared.seen.lock().unwrap() = k.seen;
             (k.as_get, k.client, (k.resp, k.headers), k.took)
         }
         None => {
@@ -1714,7 +1794,8 @@ async fn run_fresh(
                 None => (req.url.clone(), req.headers.clone()),
             };
             let as_get = AsGet::default();
-            let seen = shared.seen.get_or_init(Default::default).clone();
+            let seen = Arc::new(crate::server::ServerSeen::default());
+            *shared.seen.lock().unwrap() = seen.clone();
             let client0 = client(&opts, &target, &as_get, &seen)?;
             let (client0, first) = match first_get(&client0, &target, &asked, &opts, shared, cancel)
                 .await
@@ -2124,7 +2205,7 @@ async fn run_resume(
     // Signed links from a redirect expire: ask the original address again for today's target
     // (it must still be the same file), else keep the stored one.
     let as_get = AsGet::default();
-    let seen = shared.seen.get_or_init(Default::default).clone();
+    let seen = shared.seen.lock().unwrap().clone();
     let client = client(&opts, &saved.url, &as_get, &seen)?;
     // Through a service account (#44), the service is asked for today's link even when the
     // state holds none of its links (the download went directly until now).

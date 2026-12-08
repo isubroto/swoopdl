@@ -35,9 +35,9 @@ pub(super) fn paint_header(
     };
     let eta = item.time_left();
     let (speed_x, eta_x, eta_right, label_y, value_y, value_size) = if has_chart {
-        (32.0, 242.0, 397.0, 34.0, 63.0, 25.0)
+        (32.0, 242.0, width - 151.0, 34.0, 63.0, 25.0)
     } else {
-        (17.0, 159.0, 271.0, 23.0, 45.0, 17.0)
+        (17.0, 159.0, width - 145.0, 23.0, 45.0, 17.0)
     };
     for (x, right, label, value) in [
         (speed_x, eta_x - 10.0, mark("Transfer rate"), speed),

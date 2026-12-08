@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 # 9.1.0 and later: upstream's robustness fixes for what peers send.
 librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
+qbit-rs = { version = "0.6.0", default-features = false, features = ["reqwest"] }
+reqwest.workspace = true
 # The TLS setup of the session's HTTP clients (trackers, UPnP), SDL's own: a system without CA
 # certificates still starts a session (sdl_engine::tls).
 sdl-engine.workspace = true

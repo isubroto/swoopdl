@@ -12,7 +12,9 @@ There are several ways to give SDL something to download. Most of them end in th
 4. If the server needs a user name and password, tick **Use authorization** and type them.
 5. Click **Download**.
 
-SDL takes `http://`, `https://`, `ftp://`, `ftps://`, `ftpes://` and `magnet:` addresses. Anything else gets **Invalid address**.
+SDL takes `http://`, `https://`, `ftp://`, `ftps://`, `ftpes://`, `ed2k://` and `magnet:` addresses. Anything else gets **Invalid address**.
+
+You can also paste `thunder://`, `flashget://`, and `qqdl://` links. Swoopdl decodes the link and handles the enclosed address as if you had pasted it directly.
 
 ![Enter new address to download, with the Address box, Use authorization and Download](images/help/add-url.webp)
 *The numbers are the steps above: 3 the address, 4 a login if the server needs one, 5 Download.*
@@ -50,6 +52,24 @@ server directly, not through the HTTP proxy.
 
 Browsers no longer download `ftp://` links themselves. Right-click one and choose **Download with
 Swoopdl**, or copy it and use **Add URL**.
+
+## eD2k file links
+
+1. Open **Options → Connection → eD2k settings** and choose **Install Kelpie**. Swoopdl verifies the Kelpie v0.2.0 binary against a pinned SHA-256 digest. Use **Browse** if you already have a Kelpie protocol 1 executable.
+2. Choose **Refresh server list** to fetch `server.met`, or enable **Kad** and choose **Refresh Kad list** to fetch `nodes.dat`. You can also browse to local lists. A file link with a direct peer address can run without either list.
+3. Confirm both dialogs and paste the `ed2k://` file link into **Add URL**.
+
+Enable **Refresh stale lists on startup** to refresh managed lists older than one day. Local list selections take precedence over managed lists.
+
+Desktop eD2k downloads and seeds share one Kelpie session and one TCP and UDP listen port. Set **Listen port** to **0** to let Kelpie pick the port. **Map ports on the router** requests automatic forwarding on direct connections. Network settings that differ from the current session take effect when it has no active transfers. The session closes after one idle minute.
+
+Transfers use system DNS with an unbound network adapter. Configure an explicit SOCKS5 proxy or choose **No proxy / socks** and clear **Use proxy/socks from browser's request**. Kelpie still listens for inbound TCP when using SOCKS5. The eD2k settings dialog shows the server connection and ID, Kad node count and firewall status, and any detected SOCKS5 or carrier-grade NAT issues.
+
+**Upload limit** caps combined eD2k uploads in KiB/s. The lowest active per-file download limit caps combined eD2k downloads. Shared queue and global download speed limits must be off.
+
+Kelpie checks the file's eD2k hash and can upload verified parts during the download. To keep sharing after completion, enable **Seed after download** and set an optional time or ratio limit. Right-click a completed download and choose **Seed eD2k file** to seed until you choose **Stop Download**.
+
+To resume a paused download, keep the `.sdl.part` and `.sdl.json` files, the `.sdl.ed2k` directory beside the destination, and the `ed2k/state.json` file in Swoopdl’s data folder. Keep the original download path. Standalone and older transfers with their own state inside `.sdl.ed2k` still resume with a separate Kelpie process. [CLI setup and resume](command-line.md#ed2k)
 
 ## Google Drive links
 

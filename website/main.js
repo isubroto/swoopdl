@@ -97,7 +97,24 @@
   }
 
   var mobileNote = document.querySelector('[data-mobile-note]');
-  if (mobileNote && /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)) mobileNote.hidden = false;
+  if (mobileNote) {
+    var agent = navigator.userAgent;
+    var mobile = /android|iphone|ipad|ipod|mobile/i.test(agent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    mobileNote.hidden = !mobile;
+    if (!mobile) {
+      var platform = '';
+      if (/windows/i.test(agent) && /\bx64\b|WOW64/i.test(agent)) platform = 'windows';
+      else if (/linux/i.test(agent) && /\bx86_64\b/i.test(agent)) platform = 'linux';
+      else if (/macintosh/i.test(agent) && /\b(?:arm64|aarch64)\b/i.test(agent)) platform = 'macos';
+      var card = platform && document.getElementById(platform);
+      var badge = card && card.querySelector('[data-recommended]');
+      if (badge) {
+        badge.hidden = false;
+        card.parentNode.prepend(card);
+      }
+    }
+  }
   document.querySelectorAll('.desktop-nav a, .mobile-menu nav a').forEach(function (link) {
     var path = window.location.pathname;
     var destination = link.getAttribute('href');

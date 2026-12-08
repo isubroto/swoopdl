@@ -10,6 +10,11 @@ use url::Url;
 /// File name from `Content-Disposition`, else the last URL path segment, else `download`.
 /// Always safe to use as a single path component on Windows and Unix.
 pub fn file_name(content_disposition: Option<&str>, url: &Url) -> String {
+    if url.scheme() == "ed2k"
+        && let Ok(link) = crate::download::ed2k::FileLink::parse(url)
+    {
+        return link.name;
+    }
     let from_url = || {
         url.path_segments()
             .and_then(|mut s| s.next_back())

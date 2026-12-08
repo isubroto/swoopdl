@@ -46,7 +46,7 @@ pub fn export_ef2(items: &[Item]) -> String {
     out
 }
 
-/// The downloads in a file: `.ef2` blocks when it has them, else every http(s) and ftp(s)
+/// The downloads in a file: `.ef2` blocks when it has them, else every HTTP, FTP, and eD2k
 /// address in the text (each once, in order).
 pub fn import(text: &str) -> Vec<Imported> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -96,20 +96,20 @@ fn ef2_blocks(text: &str) -> Vec<Imported> {
 }
 
 fn downloadable(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|u| sdl_engine::supported(&u))
+    sdl_engine::parse_url(url).is_ok_and(|u| sdl_engine::supported(&u))
 }
 
-/// Every http(s) and ftp(s) address in free text (a page saved as text, a list, a mail).
+/// Every download address in free text (a page saved as text, a list, a mail).
 fn addresses(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(rel) = text[at..].find("://") {
         let sep = at + rel;
-        // The scheme: the letters right before "://".
+        // Find the scheme right before "://", including the digit in ed2k.
         let start = text[..sep]
             .char_indices()
             .rev()
-            .find(|(_, c)| !c.is_ascii_alphabetic())
+            .find(|(_, c)| !c.is_ascii_alphanumeric())
             .map_or(0, |(i, c)| i + c.len_utf8());
         let rest = &text[start..];
         let end = rest

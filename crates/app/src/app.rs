@@ -67,6 +67,7 @@ enum Cmd {
     /// Shift+Delete: Remove with "Also delete the files from disk" ticked.
     RemoveWithFiles,
     Resume,
+    SeedEd2k,
     StopAll,
     DeleteCompleted,
     /// Start / stop a queue (index into `App::queues`).
@@ -584,6 +585,7 @@ pub struct App {
     torrents_started: bool,
     /// The torrent session, started on first use (D-014).
     torrent_host: crate::torrents::Host,
+    ed2k_session: Option<sdl_engine::Ed2kSession>,
     /// The remote control (#141): paired phones and computers on the local network.
     pub remote: Option<sdl_remote::Remote>,
     /// Torrents a paired device sent, their files being looked up (`remote::poll_torrents`).
@@ -891,8 +893,7 @@ impl ClipRead {
 /// A stopped download's files: its state and part files, and its finished file when it was
 /// complete (a Stop-then-remove of a download that finished meanwhile).
 fn remove_files_of(dest: &std::path::Path, complete: bool) {
-    let _ = std::fs::remove_file(state_path(dest));
-    let _ = std::fs::remove_file(sdl_engine::naming::part_path(dest));
+    sdl_engine::state::discard_partial(dest);
     if complete {
         let _ = std::fs::remove_file(dest);
     }
@@ -1124,9 +1125,12 @@ impl App {
         let mut site_grabber = crate::site_grabber::SiteGrabber::new(&rt);
         let huggingface =
             crate::huggingface::Browser::new(settings.huggingface.clone(), &downloads, &rt);
+        settings.refresh_ed2k_lists(&rt);
         if let Some(error) = loaded.guarded_error {
             site_grabber.set_error(error);
         }
+        let ed2k_session = sdl_tools::kelpie::session_dir()
+            .map(|dir| sdl_engine::Ed2kSession::new(dir, &rt));
         App {
             rt,
             items,
@@ -1217,6 +1221,7 @@ impl App {
             blocklist_busy: Default::default(),
             torrents_started: false,
             torrent_host: crate::torrents::Host::new(),
+            ed2k_session,
             remote,
             remote_torrents: Vec::new(),
             free_space: Default::default(),
@@ -1792,6 +1797,9 @@ impl App {
                     (i.live.is_some(), i.status == Status::Complete)
                 });
             if complete {
+                if self.settings.ed2k.seed_after_download {
+                    self.seed_ed2k(id, true);
+                }
                 // It finished behind the dialog: its box now.
                 if self.settings.show_complete
                     && let Some(i) = self.items.iter().find(|i| i.id == id)
@@ -2087,6 +2095,9 @@ impl App {
         // The torrent session's sockets were bound as things were.
         if !before.is_any() || !self.route.is_any() {
             self.torrent_host.stop_now(&self.rt);
+            if let Some(session) = &self.ed2k_session {
+                session.disconnect();
+            }
         }
         self.dirty = true;
     }
@@ -2642,24 +2653,32 @@ impl App {
         if cmd.start_queue {
             self.start_queue(0);
         }
+        let url = cmd
+            .url
+            .as_deref()
+            .and_then(|u| sdl_engine::parse_url(u.trim()).ok());
         // A magnet link or a .torrent file (browser, command line, file association): Add
         // torrent shows what it holds.
-        if let Some(m) = cmd.url.as_deref().filter(|u| {
-            sdl_torrent::Source::magnet(u).is_some()
-                || (u.to_ascii_lowercase().ends_with(".torrent")
-                    && std::path::Path::new(u.trim_matches('"')).is_file())
-        }) {
+        let torrent = cmd
+            .url
+            .as_deref()
+            .filter(|u| {
+                sdl_torrent::Source::magnet(u).is_some()
+                    || (u.to_ascii_lowercase().ends_with(".torrent")
+                        && std::path::Path::new(u.trim_matches('"')).is_file())
+            })
+            .or_else(|| {
+                url.as_ref()
+                    .map(url::Url::as_str)
+                    .filter(|u| u.starts_with("magnet:?"))
+            });
+        if let Some(m) = torrent {
             let m = m.trim().to_owned();
             self.show_window(ctx);
             self.open_torrent_dialog(Some(m), ctx);
             return;
         }
-        let url = cmd
-            .url
-            .as_deref()
-            .and_then(|u| url::Url::parse(u.trim()).ok())
-            .filter(sdl_engine::supported);
-        let Some(url) = url else {
+        let Some(url) = url.filter(sdl_engine::supported) else {
             if !cmd.start_queue {
                 // A plain second launch brings the window to the front, as IDM does.
                 self.show_window(ctx);
@@ -2774,6 +2793,16 @@ impl App {
         crate::curl::apply_headers(context, &mut headers);
         let ua = self.settings.user_agent.trim();
         let mut opts = Options {
+            ed2k_session: if url.scheme() == "ed2k" {
+                self.ed2k_session.clone()
+            } else {
+                None
+            },
+            ed2k: if url.scheme() == "ed2k" {
+                sdl_tools::kelpie::with_managed(self.settings.ed2k.clone())
+            } else {
+                Default::default()
+            },
             dns: self.settings.dns(),
             route: self.route.clone(),
             // Through a debrid account when one takes this host (#44).
@@ -3022,6 +3051,7 @@ impl App {
                 .is_some_and(sdl_engine::download::is_mirror_checksum)
         {
             opts.mirrors = item.mirrors.clone();
+            opts.github_mirror_bases = sdl_engine::download::github_mirror_bases_from_env();
         }
         // Resume whenever there is something to resume. If that fails, say why and keep the
         // data: starting over would overwrite it, and that is only ever the user's choice.
@@ -3113,6 +3143,33 @@ impl App {
         }
     }
 
+    fn seed_ed2k(&mut self, id: u64, automatic: bool) {
+        let Some(item) = self.items.iter().find(|i| i.id == id && i.can_seed_ed2k()) else {
+            return;
+        };
+        if let Some(why) = self.settings.browser_proxy_refused(&item.context) {
+            if let Some(item) = self.item(id) {
+                item.note(why);
+            }
+            self.dirty = true;
+            return;
+        }
+        let opts = self.request_parts(&item.url, None, &item.context, true).opts;
+        let url = item.url.clone();
+        let file = item.dest.clone();
+        let dl = {
+            let _runtime = self.rt.enter();
+            Download::seed_ed2k(url, file, opts, automatic)
+        };
+        if let Some(item) = self.item(id) {
+            let mut live = Live::new(model::Job::File(dl), item.downloaded);
+            live.seed_only = true;
+            item.live = Some(live);
+            item.note(crate::i18n::t("Started eD2k seeding"));
+        }
+        self.dirty = true;
+    }
+
     /// The user's Stop (or Pause): it stays stopped, even in a queue that is running (#341).
     fn stop_by_hand(&mut self, id: u64) {
         self.stop(id);
@@ -3177,8 +3234,7 @@ impl App {
                         ),
                     );
                 }
-                let _ = std::fs::remove_file(sdl_engine::naming::part_path(&i.dest));
-                let _ = std::fs::remove_file(state_path(&i.dest));
+                sdl_engine::state::discard_partial(&i.dest);
                 if let Some(video) = &i.video {
                     let (dest, url, selector) =
                         (i.dest.clone(), i.url.clone(), video.selector.clone());
@@ -3653,7 +3709,7 @@ impl App {
         let Some(text) = text.filter(|t| Some(t) != before.as_ref()) else {
             return;
         };
-        let Ok(url) = url::Url::parse(&text) else {
+        let Ok(url) = sdl_engine::parse_url(&text) else {
             return;
         };
         let name = sdl_engine::naming::file_name(None, &url);
@@ -3753,7 +3809,7 @@ impl App {
             return;
         }
         if item.status != Status::Complete {
-            if item.downloaded == 0 {
+            if item.downloaded == 0 && (item.url.scheme() != "ed2k" || !item.owns_resume_state()) {
                 take_place(item, target);
                 self.dirty = true;
             }
@@ -5006,6 +5062,20 @@ impl App {
     /// is on, whatever the automation API's switch: it may list, add and act, nothing else.
     fn answer(&mut self, cmd: &ipc::Command) -> String {
         use ipc::api::{ApiAnswer, DownloadInfo, ErrorAnswer, ListAnswer, line};
+        if !cmd.remote && cmd.query.as_deref() == Some("browser-capture-rules") {
+            let s = &self.settings;
+            return line(&(ipc::capture::CaptureRules {
+                advanced_integration: s.advanced_integration,
+                browsers: s.browsers.clone(),
+                auto_types: s.auto_types.clone(),
+                excluded_sites: s.excluded_sites.clone(),
+                excluded_addresses: s.excluded_addresses.clone(),
+                video_panel: s.video_panel,
+                video_panel_sites: s.video_panel_sites.clone(),
+                capture_opened: s.capture_opened,
+                capture_min_kb: s.capture_min_kb,
+            },));
+        }
         if cmd.pair && !cmd.remote {
             return self.pair_answer();
         }
@@ -5201,9 +5271,12 @@ impl App {
             },
         };
         let text = cmd.url.clone().unwrap_or_default();
+        let url = sdl_engine::parse_url(text.trim()).ok();
         let torrent = match cmd.torrent_file.take() {
             Some(bytes) => Some((sdl_torrent::Source::File(bytes), false)),
-            None => sdl_torrent::Source::magnet(text.trim()).map(|m| (m, true)),
+            None => sdl_torrent::Source::magnet(&text)
+                .or_else(|| sdl_torrent::Source::magnet(url.as_ref()?.as_str()))
+                .map(|m| (m, true)),
         };
         if let Some((source, from_magnet)) = torrent {
             let slot: crate::remote::Slot = Default::default();
@@ -5233,10 +5306,7 @@ impl App {
                 pending: true,
             });
         }
-        let Some(url) = url::Url::parse(text.trim())
-            .ok()
-            .filter(sdl_engine::supported)
-        else {
+        let Some(url) = url.filter(sdl_engine::supported) else {
             return fail("unsupported", "not an address SDL downloads");
         };
         // Already in the list: no one at the computer to ask, so Options' choice, with "ask"
@@ -5395,8 +5465,12 @@ impl App {
     }
 
     /// Options → OK: keep the new settings and act on what changed.
-    fn apply_options(&mut self, new: Settings) {
+    fn apply_options(&mut self, mut new: Settings) {
+        new.auto_types = crate::categories::normalize_types(&new.auto_types);
         new.publish_categories();
+        if new.ed2k != self.settings.ed2k {
+            new.refresh_ed2k_lists(&self.rt);
+        }
         // Portable mode writes nothing outside its folder (the option is off there).
         if new.launch_on_startup != self.settings.launch_on_startup
             && sdl_ipc::portable_dir().is_none()
@@ -5771,6 +5845,11 @@ impl App {
                     if self.item(id).is_some_and(|i| i.can_start()) {
                         self.start(id, true);
                     }
+                }
+            }
+            Cmd::SeedEd2k => {
+                for id in many {
+                    self.seed_ed2k(id, false);
                 }
             }
             Cmd::StopAll => self.stop_all(),
@@ -6259,6 +6338,9 @@ impl App {
             let scan = !seed_only && !scanner_program.is_empty();
             if i.poll(scan.then_some(&mut files)) {
                 self.dirty = true;
+                if seed_only && i.url.scheme() == "ed2k" {
+                    continue;
+                }
                 match i.status {
                     Status::Complete => {
                         if !seed_only {
@@ -6324,6 +6406,11 @@ impl App {
             self.progress.retain(|p| p.id != id);
             if Some(id) == early {
                 continue;
+            }
+            if self.settings.ed2k.seed_after_download
+                && !self.after_stop.iter().any(|(pending, _)| *pending == id)
+            {
+                self.seed_ed2k(id, true);
             }
             if self.settings.show_complete
                 && this_file
@@ -7015,6 +7102,19 @@ impl App {
             // i18n: noun: opens the download's Properties window
             I("Properties", Cmd::Properties, sel, false),
         ];
+        if chosen.iter().any(|i| i.url.scheme() == "ed2k")
+            && let Some(at) = entries.iter().position(|e| matches!(e, I(_, Cmd::Stop, _, _)))
+        {
+            entries.insert(
+                at,
+                I(
+                    "Seed eD2k file",
+                    Cmd::SeedEd2k,
+                    chosen.iter().any(|i| i.can_seed_ed2k()),
+                    false,
+                ),
+            );
+        }
         // A torrent's own actions (#39), after Verify checksum.
         if let Some((i, spec)) = torrent {
             let busy = self.torrent_host.busy(&spec.hash);
@@ -8173,8 +8273,7 @@ impl App {
         if item.status == Status::Complete {
             let _ = std::fs::remove_file(&dest);
         }
-        let _ = std::fs::remove_file(state_path(&dest));
-        let _ = std::fs::remove_file(sdl_engine::naming::part_path(&dest));
+        sdl_engine::state::discard_partial(&dest);
         self.delete(id);
     }
 
@@ -8425,9 +8524,9 @@ impl App {
         for file in lists {
             self.import_file(std::path::Path::new(&file));
         }
-        let (links, other): (Vec<String>, Vec<String>) = items
-            .into_iter()
-            .partition(|s| url::Url::parse(s.trim()).is_ok_and(|u| sdl_engine::supported(&u)));
+        let (links, other): (Vec<String>, Vec<String>) = items.into_iter().partition(|s| {
+            sdl_engine::parse_url(s.trim()).is_ok_and(|u| sdl_engine::supported(&u))
+        });
         if links.len() > 1 {
             self.show_window(ctx);
             let found = links
@@ -8453,6 +8552,8 @@ impl App {
         }
         for s in other {
             let torrent = sdl_torrent::Source::magnet(&s).is_some()
+                || sdl_engine::parse_url(s.trim())
+                    .is_ok_and(|u| u.as_str().starts_with("magnet:?"))
                 || (s.to_ascii_lowercase().ends_with(".torrent")
                     && std::path::Path::new(&s).is_file());
             if torrent {
@@ -8739,7 +8840,7 @@ impl App {
                 password: pk.password.clone(),
             };
             for (d, name, size) in pk.links {
-                let Ok(url) = url::Url::parse(&d.url) else {
+                let Ok(url) = sdl_engine::parse_url(&d.url) else {
                     continue;
                 };
                 let category = Category::of(&name);
@@ -9002,8 +9103,7 @@ impl App {
         if let Some(refresh) = &mut item.file_refresh {
             *refresh = Default::default();
         }
-        let _ = std::fs::remove_file(state_path(&item.dest));
-        let _ = std::fs::remove_file(sdl_engine::naming::part_path(&item.dest));
+        sdl_engine::state::discard_partial(&item.dest);
         item.downloaded = 0;
         item.status = Status::Stopped;
         item.error = None;
@@ -9942,7 +10042,7 @@ impl App {
             }
         }
         if let Some(d) = &mut self.options {
-            match d.show(ctx, &self.downloads) {
+            match d.show(ctx, &self.downloads, &self.rt, self.ed2k_session.as_ref()) {
                 Outcome::Open => {}
                 Outcome::Closed => {
                     // Cancel: categories the dialog added, changed or restored are undone, and
@@ -10379,6 +10479,9 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        if let Some(session) = &self.ed2k_session {
+            self.rt.block_on(session.shutdown());
+        }
         self.creator_check = None;
         // An archive being extracted stops; its staging folder goes with it.
         self.extracts.stop();

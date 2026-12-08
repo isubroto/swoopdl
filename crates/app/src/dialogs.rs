@@ -730,7 +730,7 @@ impl AddUrl {
     pub fn from_clipboard(history: &[String]) -> Self {
         let clip = crate::clipboard_text().unwrap_or_default();
         let clip = clip.trim();
-        let address = match Url::parse(clip) {
+        let address = match sdl_engine::parse_url(clip) {
             Ok(u) if sdl_engine::supported(&u) || u.scheme() == "magnet" => clip.to_owned(),
             _ => String::new(),
         };

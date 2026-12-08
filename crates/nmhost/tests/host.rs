@@ -26,6 +26,14 @@ fn data_dir(name: &str, settings: serde_json::Value) -> PathBuf {
 /// A fake app at the address `ipc.json` names: each request line it gets goes to the returned
 /// receiver, and it answers `answer`.
 fn fake_app(dir: &std::path::Path, answer: &'static str) -> mpsc::Receiver<serde_json::Value> {
+    fake_app_with_rules(dir, answer, "unknown-query")
+}
+
+fn fake_app_with_rules(
+    dir: &std::path::Path,
+    answer: &'static str,
+    rules: &'static str,
+) -> mpsc::Receiver<serde_json::Value> {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::fs::write(
@@ -38,8 +46,14 @@ fn fake_app(dir: &std::path::Path, answer: &'static str) -> mpsc::Receiver<serde
         for conn in listener.incoming().flatten() {
             let mut line = String::new();
             if BufReader::new(&conn).read_line(&mut line).is_ok() {
-                let _ = tx.send(serde_json::from_str(&line).unwrap_or_default());
-                let _ = (&conn).write_all(format!("{answer}\n").as_bytes());
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+                let response = if request["query"] == "browser-capture-rules" {
+                    rules
+                } else {
+                    let _ = tx.send(request);
+                    answer
+                };
+                let _ = (&conn).write_all(format!("{response}\n").as_bytes());
             }
         }
     });
@@ -86,9 +100,8 @@ fn run(
     (replies, ok)
 }
 
-/// #382: nothing edited in Options. A model is taken, a picture stays with the browser.
 #[test]
-fn the_default_list_takes_a_model_and_leaves_a_picture() {
+fn the_default_list_takes_downloads_with_or_without_an_extension() {
     let dir = data_dir("default-types", serde_json::json!({}));
     let app = fake_app(&dir, "ok");
     let offer = |name: &str| {
@@ -100,7 +113,7 @@ fn the_default_list_takes_a_model_and_leaves_a_picture() {
     let (replies, ok) = run(
         &dir,
         CALLER,
-        &[offer("model.Q4_K_M.gguf"), offer("photo.jpg")],
+        &[offer("model.Q4_K_M.gguf"), offer("extensionless")],
     );
     assert!(ok);
     assert_eq!(replies[0]["ok"], true, "{:?}", replies[0]);
@@ -108,8 +121,32 @@ fn the_default_list_takes_a_model_and_leaves_a_picture() {
         app.recv_timeout(Duration::from_secs(5)).unwrap()["name"],
         "model.Q4_K_M.gguf"
     );
-    assert_ne!(replies[1]["ok"], true, "{:?}", replies[1]);
-    assert!(app.recv_timeout(Duration::from_millis(300)).is_err());
+    assert_eq!(replies[1]["ok"], true, "{:?}", replies[1]);
+    assert_eq!(
+        app.recv_timeout(Duration::from_secs(5)).unwrap()["name"],
+        "extensionless"
+    );
+}
+
+#[test]
+fn live_capture_rules_apply_before_the_download_list_is_saved() {
+    let dir = data_dir("live-types", serde_json::json!({ "auto_types": "ZIP" }));
+    let app = fake_app_with_rules(&dir, "ok", r#"[{"auto_types":"ZIP CUSTOM"}]"#);
+    let (replies, ok) = run(
+        &dir,
+        CALLER,
+        &[
+            serde_json::json!({"rules": true, "userAgent": UA}),
+            serde_json::json!({"url":"https://x.test/file.custom","filename":"file.custom","userAgent": UA}),
+        ],
+    );
+    assert!(ok);
+    assert_eq!(replies[0]["types"], "ZIP CUSTOM");
+    assert_eq!(replies[1]["ok"], true);
+    assert_eq!(
+        app.recv_timeout(Duration::from_secs(5)).unwrap()["name"],
+        "file.custom"
+    );
 }
 
 #[test]

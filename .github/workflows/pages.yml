@@ -20,6 +20,9 @@ on:
       - ".github/workflows/pages.yml"
   schedule:
     - cron: "17 4 * * *"
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -33,16 +36,19 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Check and build the site offline
-        run: |
-          python -m unittest discover -s tools/website -p test_build.py -v
-          python tools/website/build.py --base-path "/${GITHUB_REPOSITORY#*/}"
+      - name: Check site offline
+        run: python -m unittest discover -s tools/website -p test_build.py -v
+      - name: Build site with published downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/website/build.py --github-release
       - uses: actions/upload-pages-artifact@v3
         with:
           path: target/site

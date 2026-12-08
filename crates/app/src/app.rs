@@ -5737,14 +5737,20 @@ impl App {
                     for (name, value) in [
                         (reqwest::header::REFERER, referer.as_deref()),
                         (reqwest::header::COOKIE, item.context.cookies.as_deref()),
-                        (reqwest::header::USER_AGENT, item.context.user_agent.as_deref()),
+                        (
+                            reqwest::header::USER_AGENT,
+                            item.context.user_agent.as_deref(),
+                        ),
                     ] {
                         if let Some(value) = value.and_then(|v| HeaderValue::from_str(v).ok()) {
                             headers.insert(name, value);
                         }
                     }
                     crate::curl::apply_headers(&item.context, &mut headers);
-                    crate::copy_text(ctx, crate::curl::export(&item.url, &item.file_name, &headers));
+                    crate::copy_text(
+                        ctx,
+                        crate::curl::export(&item.url, &item.file_name, &headers),
+                    );
                 }
             }
             Cmd::Exit => {

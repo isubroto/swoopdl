@@ -51,15 +51,15 @@ impl Source {
         if item.gallery.is_some() {
             return Some(Self::Gallery(item.dest.clone()));
         }
-        if let Some(spec) = &item.torrent {
-            if let Some(metadata) = crate::torrents::torrent_file(&spec.hash) {
-                return Some(Self::Torrent {
-                    folder: spec.folder.clone(),
-                    metadata,
-                    selected: spec.files.clone(),
-                    destination: item.dest.clone(),
-                });
-            }
+        if let Some(spec) = &item.torrent
+            && let Some(metadata) = crate::torrents::torrent_file(&spec.hash)
+        {
+            return Some(Self::Torrent {
+                folder: spec.folder.clone(),
+                metadata,
+                selected: spec.files.clone(),
+                destination: item.dest.clone(),
+            });
         }
         kind(&item.dest).map(|_| Self::File(item.dest.clone()))
     }

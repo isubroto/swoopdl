@@ -1908,9 +1908,9 @@ impl FileInfo {
                     if let Some(buttons) = &modern_buttons {
                         r(
                             o,
-                            buttons[0 + button_shift].0,
+                            buttons[button_shift].0,
                             244.0 + dy,
-                            buttons[0 + button_shift].1,
+                            buttons[button_shift].1,
                             29.0,
                         )
                     } else {

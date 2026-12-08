@@ -13,6 +13,7 @@ Thumbs.db
 __pycache__/
 
 node_modules/
+.act-local/
 
 # Impeccable (.claude/skills/impeccable): its engine downloads on first use; personal Claude Code settings
 /.claude/skills/impeccable/scripts/bin/

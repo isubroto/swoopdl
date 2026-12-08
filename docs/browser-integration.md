@@ -114,7 +114,7 @@ When you click a download, the extension checks SDL's Options:
 
 - **Options → General → Use advanced browser integration** turns on automatic download capture. Manual actions, including the video button, can still send a download you choose.
 - **Options → General → Capture downloads from the following browsers** must have your browser ticked.
-- **Options → File types → Automatically start downloading the following file types** must list the file's type. The list starts with the usual ones: ZIP, RAR, 7Z, EXE, MSI, ISO, DMG, DEB, RPM, APPIMAGE, MP3, MP4, MKV, WEBM, PDF, AI models such as GGUF and SAFETENSORS, 3D files such as GLB and STL, and many more. Anything else can be added to the list.
+- **Options → File types → Automatically start downloading the following file types** includes `*` by default. It accepts browser downloads of any type, including files without an extension. Remove `*` to use a custom list. Enter extensions such as `.csv`, `MKV`, or `R0*` and click **OK**. The next browser download uses the saved rules.
 - **Options → File types → Don't start downloading automatically from the following sites** must not list the site. Names are separated by spaces, and `*` matches any part, as in `*.update.microsoft.com`. **Edit list ...** below it lists whole addresses to leave alone, one per line (`https://example.com/private/*`).
 - **Options → File types → Don't take files smaller than** leaves small files (a receipt, an icon) to the browser. 0 takes any size.
 - The extension must be allowed to read the site. When you limit it to some sites (or **On click**), it can't pass your sign-in on, so it leaves those sites' downloads to the browser.

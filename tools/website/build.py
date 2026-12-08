@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the Swoopdl website offline. Run with --serve for a local preview.
+"""Build the Swoopdl website. Run with --serve for an offline local preview.
 
 Only curated website content and approved assets are published. Optional production
-URLs and release files live in website/site.json; no API credentials are needed.
+URLs live in website/site.json. Use --github-release to load published assets.
 """
 from __future__ import annotations
 
@@ -12,12 +12,15 @@ import hashlib
 import html
 import http.server
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import sys
 import tomllib
 from urllib.parse import urlsplit
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,8 +82,72 @@ def configuration(config):
         if not isinstance(asset, dict) or not asset.get('url'):
             raise ValueError('Each release asset needs a URL')
         safe_url(asset['url'])
+        alternatives = asset.get('alternatives', [])
+        if not isinstance(alternatives, list):
+            raise ValueError('Alternative download assets must be a list')
+        for alternative in alternatives:
+            if not isinstance(alternative, dict) or not alternative.get('url') or not alternative.get('label'):
+                raise ValueError('Alternative download assets need a URL and label')
+            safe_url(alternative['url'])
+    winget_id = result.get('winget_id', '')
+    if not isinstance(winget_id, str) or (winget_id and not re.fullmatch(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', winget_id)):
+        raise ValueError('Invalid WinGet package ID')
     result['release'] = {'version': version, 'assets': assets}
     return result
+
+
+def release_packages(repository, release):
+    if not isinstance(release, dict):
+        return None
+    tag = release.get('tag_name', '')
+    if not isinstance(tag, str) or not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag):
+        return None
+    if release.get('draft') or release.get('prerelease'):
+        return None
+    version = tag[1:]
+    packages = {
+        'windows': [('setup.exe', 'Windows x64 installer')],
+        'linux': [
+            ('linux-x86_64.AppImage', 'Linux x86-64 AppImage'),
+            ('linux-x86_64.deb', 'Debian / Ubuntu (.deb)'),
+            ('linux-x86_64.rpm', 'Fedora / openSUSE (.rpm)'),
+            ('linux-x86_64.tar.gz', 'Portable archive (.tar.gz)'),
+        ],
+        'macos': [('macos-arm64-experimental.dmg', 'Apple Silicon DMG')],
+    }
+    uploaded = {asset.get('name'): asset.get('browser_download_url')
+                for asset in release.get('assets') or [] if asset.get('state') == 'uploaded'}
+    assets = {}
+    for platform, candidates in packages.items():
+        matches = []
+        for suffix, label in candidates:
+            filename = f'Swoopdl-{version}-{suffix}'
+            url = f'{repository}/releases/download/{tag}/{filename}'
+            if uploaded.get(filename) == url:
+                matches.append({'url': url, 'label': label})
+        if matches:
+            primary, *alternatives = matches
+            if alternatives:
+                primary['alternatives'] = alternatives
+            assets[platform] = primary
+    return {'version': version, 'assets': assets} if assets else None
+
+
+def github_release(repository):
+    parts = urlsplit(repository)
+    if (parts.netloc != 'github.com' or parts.query or parts.fragment
+            or not re.fullmatch(r'/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', parts.path)):
+        raise ValueError('--github-release requires a GitHub repository URL')
+    headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'Swoopdl website builder'}
+    if token := os.environ.get('GH_TOKEN'):
+        headers['Authorization'] = 'Bearer ' + token
+    request = Request(f'https://api.github.com/repos{parts.path}/releases/latest', headers=headers)
+    try:
+        with urlopen(request, timeout=15) as response:
+            return release_packages(repository, json.load(response))
+    except (URLError, TimeoutError, ValueError):
+        print('Could not load GitHub release assets. The releases link stays available.', file=sys.stderr)
+        return None
 
 
 def prefix_urls(text, base_path):
@@ -114,17 +181,33 @@ def downloads(config):
     release = config['release']
     available = bool(release['assets'])
     if available:
-        notice = f'<div class="release-notice"><span class="status-dot"></span><div><strong>Published release {esc(release["version"])}</strong><p>Choose an available package below.</p></div></div>'
+        notice = f'<div class="release-notice"><span class="status-dot"></span><div><strong>Published release <span translate="no">{esc(release["version"])}</span></strong><p>Choose an available package below.</p></div></div>'
+    elif config['repository']:
+        notice = '<div class="release-notice"><div><strong>Check GitHub for published packages.</strong></div></div>'
     else:
         notice = '<div class="release-notice"><span class="status-dot"></span><div><strong>Public downloads are not available yet.</strong><p>Swoopdl is under development. Official packages will appear here when they are published.</p></div></div>'
     rows = []
-    systems = [('windows', 'Windows', 'Windows 10 & 11', 'windows'), ('linux', 'Linux', 'Desktop & server', 'terminal'), ('macos', 'macOS', 'Experimental support', 'apple')]
+    systems = [('windows', 'Windows', 'Windows 10 & 11', 'windows'), ('linux', 'Linux', 'x86-64', 'terminal'), ('macos', 'macOS', 'Apple Silicon (experimental)', 'apple')]
     for system, name, sub, mark in systems:
         asset = release['assets'].get(system)
-        action = (f'<a class="button" href="{esc(asset["url"])}">{icon("download")}{esc(asset.get("label", "Download for " + name))}</a>'
+        action = (f'<span class="availability-pill" data-recommended hidden>Recommended for this device</span>'
+                  f'<a class="button" data-package href="{esc(asset["url"])}">{icon("download")}{esc(asset.get("label", "Download for " + name))}</a>'
                   if asset else f'<p class="package-unavailable">No public package is available for {name} yet.</p><span class="availability-pill">Not published yet</span>')
-        rows.append(f'<article class="platform-card" id="{system}"><span class="platform-icon">{icon(mark)}</span><h2>{name}</h2><p class="platform-sub">{sub}</p>{action}</article>')
-    return notice + '<div class="platform-grid">' + ''.join(rows) + '</div>'
+        extras = ''
+        if asset and asset.get('alternatives'):
+            extras = '<ul class="platform-links">' + ''.join(
+                f'<li><a href="{esc(other["url"])}">{esc(other["label"])}</a></li>'
+                for other in asset['alternatives']) + '</ul>'
+        if system == 'windows' and (winget_id := config.get('winget_id')):
+            extras = ('<div class="platform-links"><p>Check WinGet availability</p>'
+                      f'<p><code translate="no">winget search --id {esc(winget_id)} --exact --source winget</code></p>'
+                      '<p><a href="https://learn.microsoft.com/windows/package-manager/winget/search">WinGet search guide</a></p></div>')
+        rows.append(f'<article class="platform-card" id="{system}"><span class="platform-icon">{icon(mark)}</span><h2>{name}</h2><p class="platform-sub">{sub}</p>{action}{extras}</article>')
+    releases = ''
+    if config['repository']:
+        releases = f'<p class="source-version"><a href="{esc(config["repository"].rstrip("/") + "/releases")}">All releases and package formats</a></p>'
+    platform_grid = '<div class="platform-grid">' + ''.join(rows) + '</div>'
+    return notice + platform_grid + releases
 
 
 def article(title, intro, blocks, label='Help', extra='', help_slug=None):
@@ -226,12 +309,14 @@ def build(output=OUT, config=None, *, base_path=None):
     shutil.copy2(WEB / 'content/third-party.tsv', output / 'third-party.tsv')
     pages = []
     published = bool(config['release']['assets'])
-    published_version = esc(config['release']['version'])
-    package_help = ('Choose an available package on the download page.' if published else 'Public packages are not available yet.')
+    published_version = config['release']['version']
+    release_fallback = ('Check GitHub for published packages.' if config['repository']
+                        else 'Public packages are not available yet.')
+    package_help = ('Published release [[PUBLISHED_VERSION]] is available.' if published else release_fallback)
     feature_note = 'These features describe the current development source. Availability can differ between builds.'
     if not published:
-        feature_note += ' Public packages are not published yet.'
-    download_answer = (f'Release {config["release"]["version"]} is available. Visit the download page for published packages and setup instructions.' if published else 'Public downloads are not available yet. Official packages will appear on the download page when they are published.')
+        feature_note += ' ' + release_fallback
+    download_answer = ('Release [[PUBLISHED_VERSION]] is available. Visit the download page for published packages and setup instructions.' if published else release_fallback)
     download_answer += (' The source repository is linked in the footer.' if config['repository'] else ' There is no connected public repository on this website yet.')
     header = (WEB / 'partials/header.html').read_text('utf-8')
     footer = (WEB / 'partials/footer.html').read_text('utf-8')
@@ -244,12 +329,13 @@ def build(output=OUT, config=None, *, base_path=None):
         text = text.replace('<body>', f'<body class="page-{kind}">')
         text = text.replace('</head>', '<script src="/localize.js" defer></script></head>')
         replacements = {'META': metadata(title, description, path, config), 'HEADER': header, 'FOOTER': footer,
-                        'THEME': THEME, 'VERSION': esc(SOURCE_VERSION), 'DOWNLOADS': downloads(config),
+                        'THEME': THEME, 'VERSION': f'<span translate="no">{esc(SOURCE_VERSION)}</span>', 'DOWNLOADS': downloads(config),
                         'FAQ': faq_html(), 'FEATURES': feature_cards(FEATURES[:9]),
-                        'RELEASE_NOTE': ('Published release ' + published_version + '. Choose an available package.' if published else 'In development. Public downloads coming later.'),
+                        'RELEASE_NOTE': ('Published release [[PUBLISHED_VERSION]]. Choose an available package.' if published else release_fallback),
                         'CLOSING_TITLE': ('Your next file.<br>Right this way.' if published else 'Good things.<br>Coming down the line.'),
                         'CLOSING_COPY': ('Choose your platform and get started with Swoopdl.' if published else 'Swoopdl is taking shape. Check availability and get ready.'),
-                        'DOWNLOAD_ANSWER': esc(download_answer), 'PACKAGE_HELP': esc(package_help)}
+                        'DOWNLOAD_ANSWER': esc(download_answer), 'PACKAGE_HELP': esc(package_help),
+                        'PUBLISHED_VERSION': f'<span translate="no">{esc(published_version)}</span>'}
         for key, value in replacements.items():
             text = text.replace('[[' + key + ']]', value)
         for asset_path, versioned in versioned_assets.items():
@@ -290,7 +376,7 @@ def build(output=OUT, config=None, *, base_path=None):
         ('Swoopdl', 'The application is licensed under the GNU General Public License, version 3 or later. Existing copyright notices and third-party obligations apply. The complete license is provided below.'),
         ('Copyright and credits', 'Copyright © 2026 Ahmed Nefzaoui and contributors. Modified distributions retain existing authorship and license notices. The approved Swoopdl visual identity is provided in the source checkout.'),
         ('This website', 'The website uses Plus Jakarta Sans by Tokotype under the SIL Open Font License 1.1. Fonts are self-hosted. The interface illustration is an original website concept, not a screenshot of the shipping application.')], label='Swoopdl', extra=license_extra))
-    extra_pages(write, article, icon, esc, SOURCE_VERSION)
+    extra_pages(write, article, icon, esc)
 
     # Keep useful old routes working without publishing old copy or screenshots.
     aliases = {'/benchmark.html': '/features/acceleration.html', '/idm-alternative.html': '/features/',
@@ -317,6 +403,7 @@ def build(output=OUT, config=None, *, base_path=None):
         robots += '\nSitemap: ' + config['site_url'] + config['base_path'] + '/sitemap.xml\n'
     (output / 'robots.txt').write_text(robots, 'utf-8')
     (output / '.nojekyll').write_text('', 'utf-8')
+    download_answer = download_answer.replace('[[PUBLISHED_VERSION]]', published_version)
     (output / 'llms.txt').write_text(('# Swoopdl\n\nFree, open-source desktop download manager. ' + download_answer + '\n\n- Features: /features/\n- Availability and setup: /download.html\n- Help: /help/\n- License: /license.html\n').replace(': /', ': ' + config['base_path'] + '/'), 'utf-8')
     # Rewrite before collecting translation marks so localized links keep the same mount.
     for page in output.rglob('*.html'):
@@ -331,11 +418,16 @@ def main():
     parser.add_argument('--serve', action='store_true', help='Serve the generated website locally')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--base-path', help='URL prefix for project hosting, for example /swoopdl')
+    parser.add_argument('--github-release', action='store_true', help='Load the latest stable GitHub release')
     args = parser.parse_args()
     config = json.loads((WEB / 'site.json').read_text('utf-8-sig'))
     if args.base_path is not None:
         config['base_path'] = args.base_path
     config = configuration(config)
+    if args.github_release:
+        release = github_release(config['repository'])
+        if release:
+            config['release'] = release
     build(config=config)
     if args.serve:
         handler = functools.partial(PreviewHandler, directory=str(OUT), base_path=config['base_path'])

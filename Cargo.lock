@@ -738,6 +738,12 @@ dependencies = [
 
 [[package]]
 name = "base64"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e1b586273c5702936fe7b7d6896644d8be71e6314cfe09d3167c95f712589e8"
+
+[[package]]
+name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
@@ -1668,12 +1674,36 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "darling"
+version = "0.20.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc7f46116c46ff9ab3eb1597a45688b6715c6e628b5c133e288e709a29bcb4ee"
+dependencies = [
+ "darling_core 0.20.11",
+ "darling_macro 0.20.11",
+]
+
+[[package]]
+name = "darling"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed17f5901b6630b993ca003def43f2f8ef4014fc13b047b57aad617ff32bc2ec"
 dependencies = [
- "darling_core",
- "darling_macro",
+ "darling_core 0.24.1",
+ "darling_macro 0.24.1",
+]
+
+[[package]]
+name = "darling_core"
+version = "0.20.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d00b9596d185e565c2207a0b01f8bd1a135483d02d9b7b0a54b11da8d53412e"
+dependencies = [
+ "fnv",
+ "ident_case",
+ "proc-macro2",
+ "quote",
+ "strsim",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1691,11 +1721,22 @@ dependencies = [
 
 [[package]]
 name = "darling_macro"
+version = "0.20.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc34b93ccb385b40dc71c6fceac4b2ad23662c7eeb248cf10d529b7e055b6ead"
+dependencies = [
+ "darling_core 0.20.11",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "darling_macro"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ac7135c3ef02b2f7833bbeb1be5ba7f966dcde8a87c6b87f65a778d71a02785"
 dependencies = [
- "darling_core",
+ "darling_core 0.24.1",
  "quote",
  "syn 3.0.10",
 ]
@@ -4123,7 +4164,7 @@ dependencies = [
  "serde_derive",
  "serde_json",
  "serde_urlencoded",
- "serde_with",
+ "serde_with 3.25.0",
  "size_format",
  "socket2",
  "thiserror 2.0.21",
@@ -4318,7 +4359,7 @@ dependencies = [
  "reqwest 0.13.5",
  "serde",
  "serde_derive",
- "serde_with",
+ "serde_with 3.25.0",
  "tokio",
  "tokio-util",
  "tracing",
@@ -4802,6 +4843,12 @@ dependencies = [
  "wasi",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "mod_use"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "21909324aa58f5c284d91cac514c6d081210901dc372d7c8ea6a9d7e0406097a"
 
 [[package]]
 name = "moka"
@@ -5602,6 +5649,15 @@ dependencies = [
 
 [[package]]
 name = "ordered-float"
+version = "2.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68f19d67e5a2795c94e73e0bb1cc1a7edeb2e28efd39e2e1c9b7a40c1108b11c"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "ordered-float"
 version = "5.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f59006ce1e204c30956638535b74d317bca99477b9356dfaec54c37f6f600ab"
@@ -6303,6 +6359,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
+name = "qbit-rs"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08ef7400ea9c527f17410106eb7bcbbaaa7db94326e8b2081e109418c1dc74e8"
+dependencies = [
+ "bytes",
+ "cfg-if",
+ "http",
+ "mime",
+ "mod_use",
+ "reqwest 0.13.5",
+ "serde",
+ "serde-value",
+ "serde_json",
+ "serde_repr",
+ "serde_with 2.3.3",
+ "tap",
+ "thiserror 1.0.69",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "qrcodegen"
 version = "1.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6762,6 +6841,7 @@ dependencies = [
  "hyper-util",
  "js-sys",
  "log",
+ "mime_guess",
  "percent-encoding",
  "pin-project-lite",
  "quinn",
@@ -6770,6 +6850,7 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
@@ -6901,7 +6982,7 @@ version = "3.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3598e3f36f4af2b5219b133baf7d97a2197039225adc3d4acf3dd8805b5a2aef"
 dependencies = [
- "darling",
+ "darling 0.24.1",
  "proc-macro2",
  "quote",
  "serde_json",
@@ -7265,7 +7346,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-app"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "arboard",
  "base64 0.23.1",
@@ -7328,7 +7409,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -7347,7 +7428,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-crash"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "breakpad-symbols",
  "chrono",
@@ -7372,7 +7453,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-debrid"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "bytes",
  "futures",
@@ -7391,7 +7472,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-engine"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-compression",
  "base64 0.23.1",
@@ -7437,7 +7518,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-extract"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "flate2",
  "lzma-rust2",
@@ -7455,7 +7536,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-geo"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "lzma-rust2",
  "png 0.18.1",
@@ -7464,7 +7545,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-grabber"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "craft-atomic",
  "cssparser 0.38.0",
@@ -7487,7 +7568,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-ipc"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "craft-atomic",
  "dirs 7.0.0",
@@ -7499,7 +7580,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-labserver"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -7524,7 +7605,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-mcp"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "rmcp",
  "schemars 1.2.3",
@@ -7538,7 +7619,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-nmhost"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "sdl-ipc",
@@ -7549,7 +7630,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-remote"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -7570,7 +7651,7 @@ dependencies = [
 
 [[package]]
 name = "sdl-tools"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -7594,10 +7675,12 @@ dependencies = [
 
 [[package]]
 name = "sdl-torrent"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "flate2",
  "librqbit",
+ "qbit-rs",
+ "reqwest 0.13.5",
  "sdl-engine",
  "serde_json",
  "tempfile",
@@ -7675,6 +7758,16 @@ checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
  "serde_derive",
+]
+
+[[package]]
+name = "serde-value"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3a1a3341211875ef120e117ea7fd5228530ae7e7036a779fdc9117be6b3282c"
+dependencies = [
+ "ordered-float 2.10.1",
+ "serde",
 ]
 
 [[package]]
@@ -7788,6 +7881,22 @@ dependencies = [
 
 [[package]]
 name = "serde_with"
+version = "2.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07ff71d2c147a7b57362cead5e22f772cd52f6ab31cfcd9edcd7f6aeb2a0afbe"
+dependencies = [
+ "base64 0.13.1",
+ "chrono",
+ "hex",
+ "indexmap 1.9.3",
+ "serde",
+ "serde_json",
+ "serde_with_macros 2.3.3",
+ "time",
+]
+
+[[package]]
+name = "serde_with"
 version = "3.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "56cb1ca7c93ae63d6439b5250f6b6b040f7e121f32e5dd2f5d523dd4149b3204"
@@ -7804,8 +7913,20 @@ dependencies = [
  "schemars 1.2.3",
  "serde_core",
  "serde_json",
- "serde_with_macros",
+ "serde_with_macros 3.25.0",
  "time",
+]
+
+[[package]]
+name = "serde_with_macros"
+version = "2.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "881b6f881b17d13214e5d494c939ebab463d01264ce1811e9d4ac3a882e7695f"
+dependencies = [
+ "darling 0.20.11",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -7814,7 +7935,7 @@ version = "3.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cff15a7c864bbec77d9586ca6822bc7c369bdf19e9243134a62b0b51ce26b31f"
 dependencies = [
- "darling",
+ "darling 0.24.1",
  "proc-macro2",
  "quote",
  "syn 3.0.10",
@@ -9466,7 +9587,7 @@ dependencies = [
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "once_cell",
- "ordered-float",
+ "ordered-float 5.5.1",
  "parking_lot 0.12.5",
  "portable-atomic",
  "portable-atomic-util",

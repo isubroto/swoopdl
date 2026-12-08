@@ -24,6 +24,7 @@ use librqbit::{
 
 pub mod blocklist;
 mod names;
+pub mod qbittorrent;
 pub mod trackers;
 pub use names::UnsafeName;
 

@@ -31,6 +31,12 @@ If some of the torrent's files are already in the folder, SDL asks before using 
 
 SDL refuses a torrent with file names your system can't write safely, says which name, and writes nothing. What others can see, the network switches in **Torrent settings**, blocklists and proxies: [Torrents and your security](torrent-security.md).
 
+## Send to qBittorrent
+
+Enable the Web UI in a running qBittorrent instance. In Swoopdl's **Add torrent** window, choose **Send to qBittorrent…**, enter the Web UI address and credentials, then click **Send**. The handoff accepts magnets, local torrent files, and web-hosted torrent files.
+
+qBittorrent uses its default save folder and shows the transfer in its own list. Torrents are added stopped unless you select **Start downloading immediately**. Swoopdl does not save the Web UI password. Use HTTPS for a Web UI on another computer.
+
 ## While it downloads
 
 Double-click the torrent in the list to open its progress window. Besides the usual status, a torrent's window has five tabs:

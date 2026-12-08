@@ -696,9 +696,6 @@ pub fn thin_frame(
     hide_item: Option<&str>,
 ) -> Option<isize> {
     use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, DeleteMenu, GetSystemMenu, MF_BYCOMMAND, MF_STRING,
-    };
     let hwnd = find_own_window(title)?;
     let plain = caption_less_frames();
     unsafe {
@@ -707,14 +704,7 @@ pub fn thin_frame(
         } else {
             SetWindowSubclass(hwnd, Some(thin_frame_proc), 0x1d6, 0);
         }
-        let menu = GetSystemMenu(hwnd, 0);
-        if !menu.is_null() {
-            DeleteMenu(menu, SC_HIDE_TO_TRAY as u32, MF_BYCOMMAND);
-            if let Some(text) = hide_item {
-                let w: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-                AppendMenuW(menu, MF_STRING, SC_HIDE_TO_TRAY, w.as_ptr());
-            }
-        }
+        progress_hide_menu(hwnd as isize, hide_item);
         // The thin frame's 2 px each side but the top, or none: a plain window is all client
         // (Windows 11 draws its 1 px border over the client's edge).
         let dpi = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
@@ -731,6 +721,25 @@ pub fn thin_frame(
     }
     Some(hwnd as isize)
 }
+
+// Keep the same Alt+Space action on the fixed and resizable custom frames.
+pub fn progress_hide_menu(hwnd: isize, label: Option<&str>) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, DeleteMenu, GetSystemMenu, MF_BYCOMMAND, MF_STRING,
+    };
+    let hwnd = hwnd as HWND;
+    unsafe {
+        let menu = GetSystemMenu(hwnd, 0);
+        if !menu.is_null() {
+            DeleteMenu(menu, SC_HIDE_TO_TRAY as u32, MF_BYCOMMAND);
+            if let Some(text) = label {
+                let w: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+                AppendMenuW(menu, MF_STRING, SC_HIDE_TO_TRAY, w.as_ptr());
+            }
+        }
+    }
+}
+
 
 /// Whether the windows whose title bar is ours are framed without a caption style
 /// ([`caption_less`], #208): on Windows 11 (build 22000 on), which rounds such a window when asked

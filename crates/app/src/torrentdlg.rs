@@ -17,11 +17,37 @@ use crate::torrents::Host;
 // `fill` takes English pixels (made where they are on screen), `text` an English pen.
 use crate::winui::{self, ButtonKind, fill_l as fill, r, text};
 
+mod qbittorrent;
+
 /// How long a magnet may take to get its file list from peers.
 pub const METADATA_WAIT: Duration = Duration::from_secs(180);
 const ROW: f32 = 17.0;
 
 type Slot = Arc<Mutex<Option<Result<Meta, String>>>>;
+
+async fn read_source(
+    magnet: Option<Source>,
+    web: Option<crate::torrents::Remote>,
+    path: String,
+    not_found: String,
+) -> Result<Source, String> {
+    match (magnet, web) {
+        (Some(magnet), _) => Ok(magnet),
+        (None, Some(web)) => crate::torrents::fetch_torrent(web).await.map(Source::File),
+        // At most sdl_torrent::MAX_TORRENT_FILE (#40): a bigger file isn't a torrent.
+        (None, None) => match tokio::task::spawn_blocking(move || {
+            sdl_torrent::read_file(std::path::Path::new(&path))
+        })
+        .await
+        {
+            Ok(Ok(bytes)) => Ok(Source::File(bytes)),
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::InvalidData => Err(
+                crate::errors::torrent(&sdl_torrent::TorrentError::NotATorrent),
+            ),
+            _ => Err(not_found),
+        },
+    }
+}
 
 crate::theme::themed! {
     // The lists' header colour (winui::LIST_HEADER).
@@ -84,6 +110,7 @@ pub struct TorrentDialog {
     /// A .torrent on the web (#39, Add URL or the browser): the request it is fetched with
     /// (the browser's cookies). One typed in the box goes as SDL's own downloads do.
     remote: Option<crate::torrents::Remote>,
+    qbittorrent: Option<qbittorrent::Handoff>,
 }
 
 /// The category of a torrent: its largest file's.
@@ -250,6 +277,7 @@ impl TorrentDialog {
             asking: None,
             asking_files: None,
             remote,
+            qbittorrent: None,
         };
         if !d.source.is_empty() {
             d.look_up(rt, ctx);
@@ -265,19 +293,7 @@ impl TorrentDialog {
         // path on a slow share froze every window).
         let path = text.trim_matches('"').to_owned();
         // A web address: fetched (#39), with the request it came with when it is that one.
-        let web = url::Url::parse(&text)
-            .ok()
-            .filter(|u| matches!(u.scheme(), "http" | "https"))
-            .map(|url| match self.remote.clone().filter(|r| r.url == url) {
-                Some(r) => r,
-                None => crate::torrents::Remote {
-                    url,
-                    parts: crate::app::RequestParts {
-                        headers: Default::default(),
-                        opts: crate::settings::own_net(),
-                    },
-                },
-            });
+        let web = self.web_source(&text);
         let not_found = crate::i18n::t("Enter a magnet link or choose a .torrent file").to_owned();
         let slot: Slot = Arc::new(Mutex::new(None));
         let progress = Arc::new(Lookup::default());
@@ -289,43 +305,15 @@ impl TorrentDialog {
             progress.clone(),
         );
         let task = rt.spawn(async move {
-            let src = match (magnet, web) {
-                (Some(m), _) => m,
-                (None, Some(web)) => match crate::torrents::fetch_torrent(web).await {
-                    Ok(bytes) => Source::File(bytes),
-                    Err(e) => {
-                        *out.lock().unwrap() = Some(Err(e));
-                        ctx.request_repaint();
-                        return;
-                    }
-                },
-                // At most sdl_torrent::MAX_TORRENT_FILE (#40): a bigger file isn't a torrent.
-                (None, None) => match tokio::task::spawn_blocking(move || {
-                    sdl_torrent::read_file(std::path::Path::new(&path))
-                })
-                .await
-                {
-                    Ok(Ok(bytes)) => Source::File(bytes),
-                    Ok(Err(e)) if e.kind() == std::io::ErrorKind::InvalidData => {
-                        let e = crate::errors::torrent(&sdl_torrent::TorrentError::NotATorrent);
-                        *out.lock().unwrap() = Some(Err(e));
-                        ctx.request_repaint();
-                        return;
-                    }
-                    _ => {
-                        *out.lock().unwrap() = Some(Err(not_found));
-                        ctx.request_repaint();
-                        return;
-                    }
-                },
-            };
-            let res = match host.session(known).await {
-                Ok(t) => t
+            let res = async {
+                let src = read_source(magnet, web, path, not_found).await?;
+                let session = host.session(known).await?;
+                session
                     .metadata(&src, METADATA_WAIT, Some(&watch))
                     .await
-                    .map_err(|e| crate::errors::torrent(&e)),
-                Err(e) => Err(e),
-            };
+                    .map_err(|e| crate::errors::torrent(&e))
+            }
+            .await;
             *out.lock().unwrap() = Some(res);
             ctx.request_repaint();
         });
@@ -338,11 +326,42 @@ impl TorrentDialog {
         self.error = None;
     }
 
+    fn web_source(&self, text: &str) -> Option<crate::torrents::Remote> {
+        url::Url::parse(text)
+            .ok()
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+            .map(|url| match self.remote.clone().filter(|r| r.url == url) {
+                Some(r) => r,
+                None => crate::torrents::Remote {
+                    url,
+                    parts: crate::app::RequestParts {
+                        headers: Default::default(),
+                        opts: crate::settings::own_net(),
+                    },
+                },
+            })
+    }
+
     pub fn show(
         &mut self,
         ctx: &egui::Context,
         rt: &tokio::runtime::Handle,
     ) -> Outcome<TorrentAdd> {
+        if let Some(handoff) = &mut self.qbittorrent {
+            match handoff.show(ctx, rt) {
+                Outcome::Open => return Outcome::Open,
+                Outcome::Done(()) => {
+                    if let Some(task) = self.lookup_task.take() {
+                        task.abort();
+                    }
+                    return Outcome::Closed;
+                }
+                Outcome::Closed => {
+                    self.qbittorrent = None;
+                    return Outcome::Open;
+                }
+            }
+        }
         let looked = self.lookup.as_ref().and_then(|s| s.lock().unwrap().take());
         if let Some(res) = looked {
             self.lookup = None;
@@ -374,14 +393,14 @@ impl TorrentDialog {
             ctx,
             "add-torrent",
             "Add torrent",
-            crate::dialogs::fluent_shell_size([600.0, 460.0]),
+            crate::dialogs::fluent_shell_size([600.0, 490.0]),
             false,
             winui::BG(),
             |ui, o| {
                 let o = crate::dialogs::fluent_shell_origin(
                     ui,
                     o,
-                    [600.0, 460.0],
+                    [600.0, 490.0],
                     "Add torrent",
                     "Choose a torrent and select the files to download",
                 );
@@ -721,6 +740,31 @@ impl TorrentDialog {
         if ready && (now || later) {
             self.start_now = Some(now);
             return Outcome::Done(());
+        }
+        let label = crate::i18n::mark("Send to qBittorrent…");
+        let enabled = !self.source.trim().is_empty();
+        if winui::button(
+            ui,
+            r(
+                o,
+                11.0,
+                459.0,
+                winui::button_fit_width(&p, label, 155.0, 570.0),
+                23.0,
+            ),
+            label,
+            kind(enabled, false),
+            false,
+            None,
+        )
+        .clicked()
+            && enabled
+        {
+            self.qbittorrent = Some(qbittorrent::Handoff::new(
+                self.source.trim().to_owned(),
+                self.web_source(self.source.trim()),
+            ));
+            ui.ctx().request_repaint();
         }
         Outcome::Open
     }

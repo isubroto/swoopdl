@@ -24,13 +24,15 @@
   // ---- Safari: the file types to hold links for (Options, as background.js keeps them) --------
 
   let patterns = [];
+  let captureEnabled = false;
   const learn = (rules) => {
     // As background.js typePatterns reads the list: names separated by spaces, `*` any run.
+    captureEnabled = Boolean(rules?.capture);
     patterns =
       rules && rules.capture
         ? String(rules.types || "")
             .split(/\s+/)
-            .filter(Boolean)
+            .filter((type) => type && type !== "*")
             .map((t) => new RegExp("^" + t.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$", "i"))
         : [];
   };
@@ -56,9 +58,14 @@
         return "";
       }
     }
-    const base = name.split("/").pop() || "";
+    let base = name.split("/").pop() || "";
+    try {
+      base = decodeURIComponent(base);
+    } catch {
+      // Keep a filename with an invalid percent escape.
+    }
     const dot = base.lastIndexOf(".");
-    return dot > 0 ? base.slice(dot + 1) : "";
+    return dot >= 0 ? base.slice(dot + 1) : "";
   };
 
   const hold = (e, a) => {
@@ -88,9 +95,9 @@
       return;
     }
     // Safari: a plain click (or Cmd/Shift: a link opened elsewhere is held the same).
-    if (SAFARI && e.type === "click" && e.button === 0 && patterns.length) {
+    if (SAFARI && e.type === "click" && e.button === 0 && captureEnabled) {
       const type = typeOf(a);
-      if (type && patterns.some((p) => p.test(type))) hold(e, a);
+      if (a.hasAttribute("download") || (type && patterns.some((p) => p.test(type)))) hold(e, a);
     }
   };
   addEventListener("click", note, true);

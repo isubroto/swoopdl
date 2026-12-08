@@ -4,6 +4,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+## [0.2.2] — eD2k and GitHub mirrors
+
 ### Added
 
 - Download and resume `ed2k://` file links from the desktop app and `swoopdl-cli` using Kelpie.
@@ -11,6 +13,17 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 - Seed completed eD2k downloads automatically with optional time and ratio limits, or start seeding from the download list.
 - Open `thunder://`, `flashget://`, and `qqdl://` links through the enclosed download address.
 - Start GitHub release asset, raw file, and source archive downloads from the first ready configured HTTPS mirror, and verify the file against a trusted SHA-256 or SHA-512 checksum.
+- Submit the Windows installer to WinGet as `SubrotoSaha.sdl` after a successful GitHub release.
+- Show packages from the latest stable GitHub release on the website and highlight a compatible installer when the browser exposes device details.
+- Add browser capture defaults for more file types, including CSV, TSV, DOCM, FLV, and subtitle files.
+- Capture browser downloads of any type by default, including files without an extension.
+- Resize download progress windows, with wider charts and tables, more visible rows, and aligned controls.
+- Send magnets and torrent files to a running qBittorrent Web UI from **Add torrent**.
+
+### Fixed
+
+- Preserve server-provided attachment filenames in Chromium. Use the final URL or a specific content type when a download arrives without an extension.
+- Apply file-type edits to the next browser download after saving Options.
 
 ## [0.2.1] — Native HLS and DASH downloads
 

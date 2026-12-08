@@ -221,6 +221,15 @@ fn push_string(out: &mut Vec<u8>, s: &[u8]) {
     out.extend_from_slice(s);
 }
 
+/// Whether this bencoded dictionary has an `info` dictionary.
+pub(super) fn has_torrent_info(bytes: &[u8]) -> bool {
+    top_level(bytes).is_some_and(|entries| {
+        entries
+            .iter()
+            .any(|&(key, value)| key == b"info" && value.starts_with(b"d"))
+    })
+}
+
 /// The top-level dictionary's entries: each key and its value's bytes.
 fn top_level(b: &[u8]) -> Option<Vec<(&[u8], &[u8])>> {
     if b.first() != Some(&b'd') {

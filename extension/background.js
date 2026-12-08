@@ -128,7 +128,7 @@ async function remoteSend(target, message) {
 // The file types the app takes by default (sdl_ipc::capture::DEFAULT_AUTO_TYPES; a test keeps
 // them the same): what is caught for another SDL when this computer has none to ask.
 const DEFAULT_TYPES =
-  "00* 3DM 3DS 3GP 3MF 7Z AAB AAC ABC ACE AFDESIGN AFPHOTO AI AIF AIFF APE APK APKM APKS APPIMAGE APPX APPXBUNDLE ARJ ARROW ARW ASF AU AVI AVRO AZW AZW3 BAK BAM BIN BLEND BZ BZ2 C4D CAB CAF CBR CBZ CCD CHD CKPT CPIO CR2 CR3 CRAM CSO DAE DAT DCM DDS DEB DFF DIVX DJVU DMG DNG DOC DOCX DSF DWG DXF EPS EPUB EXE EXR F3D F4V FASTA FASTQ FB2 FBX FEATHER FIG FITS FLAC FLATPAK FQ GCODE GCZ GEM GGML GGUF GLB GLTF GPKG GRIB GRIB2 GZ GZIP H5 HDF5 HDR IGES IGS IMG INDD IPA ISO ISZ JAR JOBLIB JSONL KERAS KRA LAS LAZ LLAMAFILE LWO LZ LZ4 LZH LZMA M2T M2TS M2V M4A M4B M4V MA MAT MAX MB MBTILES MDF MDS MID MIDI MKA MKV MLMODEL MOBI MOV MP3 MP4 MPA MPE MPEG MPG MSI MSIX MSIXBUNDLE MSP MSU MTS MXF NC NDJSON NEF NEMO NII NPY NPZ NRG NSP NSZ NUPKG OBJ ODP ODS ODT OGG OGM OGV ONNX OPUS ORC ORF OTF OVA OVF PAK PARQUET PB PBF PDF PICKLE PK3 PK4 PKG PKL PLJ PLY POTX PPS PPSX PPT PPTX PSB PSD PT PTH QCOW QCOW2 QT R0* R1* R2* R3* R4* R5* R6* R7* R8* R9* RA RAF RAR RDS RM RMVB RPM RTF RUN RVZ RW2 SAFETENSORS SEA SF2 SFZ SHP SIT SITX SKETCH SKP SLDASM SLDPRT SNAP SQLITE SQLITE3 STEP STL STP TAR TBZ TBZ2 TFLITE TGA TGZ TIF TIFF TLZ TORRENT TTA TTC TTF TXZ TZST UNITYPACKAGE USD USDA USDC USDZ VDB VDI VHD VHDX VMDK VOB VPK VSIX WAV WBFS WEBM WHL WIM WMA WMV WRL WTV WUA WV X3D XAPK XCF XCI XLS XLSB XLSM XLSX XZ Z Z0* ZIP ZIPX ZPR ZST ZTL";
+  "00* 3DM 3DS 3GP 3MF 7Z AAB AAC ABC ACE AFDESIGN AFPHOTO AI AIF AIFF ALAC APE APK APKM APKS APPIMAGE APPX APPXBUNDLE ARJ ARROW ARW ASF AU AVI AVRO AZW AZW3 BAK BAM BIN BLEND BZ BZ2 C4D CAB CAF CBR CBZ CCD CHD CKPT CPIO CR2 CR3 CRAM CSO CSV DAE DAT DCM DDS DEB DFF DIVX DJVU DMG DNG DOC DOCM DOCX DOT DOTM DOTX DSF DWG DXF EPS EPUB EXE EXR F3D F4V FASTA FASTQ FB2 FBX FEATHER FIG FITS FLAC FLATPAK FLV FQ GCODE GCZ GEM GGML GGUF GLB GLTF GPKG GRIB GRIB2 GZ GZIP H5 HDF5 HDR IGES IGS IMG INDD INI IPA ISO ISZ JAR JOBLIB JSONL KERAS KRA LAS LAZ LLAMAFILE LWO LZ LZ4 LZH LZMA M2T M2TS M2V M4A M4B M4V MA MAT MAX MB MBTILES MD MDF MDS MHTML MID MIDI MK3D MKA MKV MLMODEL MOBI MOGG MOV MP3 MP4 MPA MPE MPEG MPG MPP MSI MSIX MSIXBUNDLE MSP MSU MTS MXF NC NDJSON NEF NEMO NII NPY NPZ NRG NSP NSZ NUPKG OBJ ODP ODS ODT OGA OGG OGM OGV ONNX OPUS ORC ORF OTF OTG OTP OTT OVA OVF PAGES PAK PARQUET PB PBF PDF PICKLE PK3 PK4 PKG PKL PLJ PLY POTX PPS PPSM PPSX PPT PPTM PPTX PSB PSD PT PTH QCOW QCOW2 QT R0* R1* R2* R3* R4* R5* R6* R7* R8* R9* RA RAF RAR RDS RM RMVB RPM RTF RTFD RUN RVZ RW2 SAFETENSORS SEA SF2 SFZ SHP SIT SITX SKETCH SKP SLDASM SLDPRT SNAP SQLITE SQLITE3 SRT STEP STL STP SUB TAR TBZ TBZ2 TFLITE TGA TGZ TIF TIFF TLZ TOML TORRENT TSV TTA TTC TTF TXZ TZST UNITYPACKAGE USD USDA USDC USDZ VDB VDI VHD VHDX VMDK VOB VPK VSIX VTT WAV WBFS WEBM WHL WIM WMA WMV WOFF WOFF2 WRL WTV WUA WV X3D XAPK XCF XCI XLS XLSB XLSM XLSX XLT XLTM XLTX XZ YAML YML Z Z0* ZIP ZIPX ZPR ZST ZTL *";
 
 // Pair with the SDL at `address` with a code it shows; {ok} or {ok: false, why, left}.
 async function remotePair(address, code) {
@@ -220,7 +220,6 @@ async function storedRules() {
 
 // One question at a time: callers meanwhile get its answer.
 let asking = null;
-let lastCaptureRecheck = 0;
 // When Safari's page.js last had them asked for (once a minute at most, from every page).
 let rulesAskedAt = 0;
 function refreshRules() {
@@ -277,7 +276,7 @@ function typePatterns(list) {
 function extensionOf(name) {
   const base = name.split(/[\\/]/).pop() || "";
   const dot = base.lastIndexOf(".");
-  return dot > 0 ? base.slice(dot + 1) : "";
+  return dot >= 0 ? base.slice(dot + 1) : "";
 }
 
 // As the app matches them (sdl_ipc::capture): `*.example.com` takes the domain and its
@@ -1299,14 +1298,13 @@ async function candidate(item, url) {
   if (bypass.has(first) || postOf(first) === null) return null; // Alt; a form not to post again
   let r = await currentRules();
   if (!r) return null;
-  const name = (item.filename || "").split(/[\\/]/).pop() || addressName(url);
+  const name = downloadName(item, url) || "download";
   const type = extensionOf(name);
-  const listed = (rules) => type && typePatterns(rules.types).some((p) => p.test(type));
+  const listed = (rules) => typePatterns(rules.types).some((p) => p.test(type));
   // The host rechecks accepted offers. A cached refusal would otherwise hide a change
   // made in Options until the next regular refresh.
-  if ((!r.capture || (type && !listed(r))) && Date.now() - Math.max(r.at, lastCaptureRecheck) >= 2000) {
-    lastCaptureRecheck = Date.now();
-    r = (await withTimeout(refreshRules(), 800).catch(() => null)) || r;
+  if (!r.capture || !listed(r)) {
+    r = (await withTimeout(refreshRules(), 2000).catch(() => null)) || r;
   }
   const left = (why) => ({ left: why, name });
   if (!r.capture) return left(r.captureOff || "browser");
@@ -1358,7 +1356,12 @@ async function offer(item, url, name) {
 // The name an address gives, readable: the app saves a name as it is told it (the browsers' own
 // downloads come already named), so `My%20file.zip` would stay that.
 function addressName(url) {
-  const last = url.split(/[?#]/)[0].split("/").pop() || "";
+  let last;
+  try {
+    last = new URL(url).pathname.split("/").pop() || "";
+  } catch {
+    return "";
+  }
   try {
     return decodeURIComponent(last);
   } catch {
@@ -1366,11 +1369,44 @@ function addressName(url) {
   }
 }
 
+// Use a specific MIME type only when neither the browser nor the address supplied an extension.
+// Generic binary responses can be anything. Keep an explicit extension for the user's filters.
+const DOWNLOAD_MIME_EXT = {
+  "application/vnd.microsoft.portable-executable": "exe",
+  "application/x-msdownload": "exe",
+  "application/pdf": "pdf",
+  "application/zip": "zip",
+  "application/x-7z-compressed": "7z",
+  "application/vnd.rar": "rar",
+  "application/x-bittorrent": "torrent",
+  "text/csv": "csv",
+  "text/tab-separated-values": "tsv",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
+  "audio/flac": "flac",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/matroska": "mkv",
+  "video/x-matroska": "mkv",
+  "video/quicktime": "mov",
+};
+
+function downloadName(item, url) {
+  const filename = (item.filename || "").split(/[\\/]/).pop() || "";
+  const fromUrl = addressName(url);
+  if (extensionOf(filename)) return filename;
+  if (extensionOf(fromUrl)) return fromUrl;
+  const mime = (item.mime || "").split(";")[0].trim().toLowerCase();
+  const type = Object.hasOwn(DOWNLOAD_MIME_EXT, mime) ? DOWNLOAD_MIME_EXT[mime] : "";
+  const stem = filename || fromUrl || "download";
+  return type ? `${stem}.${type}` : filename || fromUrl;
+}
+
 async function link(url, referrer, incognito, name) {
   // What the browser opens itself (a PDF, a song) is taken only when Options say so (`opened`,
   // "Also take files the browser would open"), as in the other browsers.
   const r = await currentRules();
-  const type = extensionOf(name || url.split(/[?#]/)[0]).toUpperCase();
+  const type = extensionOf(name || addressName(url)).toUpperCase();
   if (r && r.opened === false && OPENED[type]) return { taken: false };
   const filename = name || addressName(url);
   const item = { url, referrer, incognito, ...(filename ? { filename } : {}) };
@@ -1510,7 +1546,8 @@ const OPENED = {
   WMA: ["audio/x-ms-wma"],
   WMV: ["video/x-ms-wmv"],
   AVI: ["video/x-msvideo", "video/avi"],
-  MKV: ["video/x-matroska"],
+  MKV: ["video/x-matroska", "video/matroska"],
+  WEBM: ["video/webm"],
 };
 const OPENED_RULE = 1;
 // The allow rules for exact excluded hosts follow it (ids from 2).
@@ -1540,8 +1577,8 @@ function excludedHosts() {
 
 function openedMimes(r) {
   if (!r || !r.capture || !r.opened) return [];
-  const listed = new Set(r.types.split(/\s+/).map((s) => s.toUpperCase()));
-  return [...new Set(Object.entries(OPENED).flatMap(([k, m]) => (listed.has(k) ? m : [])))];
+  const listed = typePatterns(r.types);
+  return [...new Set(Object.entries(OPENED).flatMap(([k, m]) => (listed.some((pattern) => pattern.test(k)) ? m : [])))];
 }
 
 async function syncOpenedRule() {
@@ -1560,7 +1597,8 @@ async function syncOpenedRule() {
     },
     condition: {
       resourceTypes: ["main_frame"],
-      responseHeaders: [{ header: "content-type", values: openedTypes.map((m) => `${m}*`) }],
+      responseHeaders: [{ header: "content-type", values: openedTypes.flatMap((m) => [m, `${m};*`]) }],
+      excludedResponseHeaders: [{ header: "content-disposition", values: ["attachment*"] }],
       // Options' excluded sites keep opening in the browser.
       ...(hosts.wide.length ? { excludedRequestDomains: hosts.wide } : {}),
     },
@@ -1648,18 +1686,11 @@ function answerFile(d) {
   const mime = get("content-type").split(";")[0].trim().toLowerCase();
   const cd = get("content-disposition");
   const attachment = /^attachment/i.test(cd);
-  const opened = !attachment && openedTypes.some((m) => mime.startsWith(m));
+  const opened = !attachment && openedTypes.includes(mime);
   // No type: the browser guesses from the bytes (a page, mostly); a download it becomes is
   // still seen by onCreated.
   if (!attachment && !opened && (!mime || SHOWN.test(mime))) return null;
-  let name = dispositionName(headerText(cd));
-  if (!name) {
-    try {
-      name = decodeURIComponent(pathOf(d.url).split("/").pop() || "");
-    } catch {
-      name = pathOf(d.url).split("/").pop() || "";
-    }
-  }
+  let name = dispositionName(headerText(cd)) || addressName(d.url);
   name = name.split(/[\\/]/).pop() || "";
   // The size the file will have: the length of an answer that isn't compressed on the way.
   const size = get("content-encoding") ? 0 : Number(get("content-length")) || 0;
@@ -1707,12 +1738,15 @@ async function headersReceived(d) {
   }
   const first = firstUrl(item);
   forget(decided, 120000);
-  decided.set(d.url, { at: Date.now() });
-  decided.set(first, { at: Date.now() });
   const c = await candidate(item, d.url).catch(() => null);
+  // An unnamed response can acquire its real filename once Firefox creates the download.
+  if (c && (c.left !== "file-type" || extensionOf(c.name))) {
+    decided.set(d.url, { at: Date.now() });
+    decided.set(first, { at: Date.now() });
+  }
   if (!c || c.left) {
     // A file the browser opens stays a page: there is no download to say anything about.
-    if (!file.opened) leftAlone(c, item, d.url);
+    if (!file.opened && decided.has(d.url)) leftAlone(c, item, d.url);
     return {};
   }
   const taken = await offer(item, d.url, c.name).catch(() => false);

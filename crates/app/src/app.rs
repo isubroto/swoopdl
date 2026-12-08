@@ -5062,6 +5062,20 @@ impl App {
     /// is on, whatever the automation API's switch: it may list, add and act, nothing else.
     fn answer(&mut self, cmd: &ipc::Command) -> String {
         use ipc::api::{ApiAnswer, DownloadInfo, ErrorAnswer, ListAnswer, line};
+        if !cmd.remote && cmd.query.as_deref() == Some("browser-capture-rules") {
+            let s = &self.settings;
+            return line(&(ipc::capture::CaptureRules {
+                advanced_integration: s.advanced_integration,
+                browsers: s.browsers.clone(),
+                auto_types: s.auto_types.clone(),
+                excluded_sites: s.excluded_sites.clone(),
+                excluded_addresses: s.excluded_addresses.clone(),
+                video_panel: s.video_panel,
+                video_panel_sites: s.video_panel_sites.clone(),
+                capture_opened: s.capture_opened,
+                capture_min_kb: s.capture_min_kb,
+            },));
+        }
         if cmd.pair && !cmd.remote {
             return self.pair_answer();
         }
@@ -5451,7 +5465,8 @@ impl App {
     }
 
     /// Options → OK: keep the new settings and act on what changed.
-    fn apply_options(&mut self, new: Settings) {
+    fn apply_options(&mut self, mut new: Settings) {
+        new.auto_types = crate::categories::normalize_types(&new.auto_types);
         new.publish_categories();
         if new.ed2k != self.settings.ed2k {
             new.refresh_ed2k_lists(&self.rt);

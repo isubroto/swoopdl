@@ -11,9 +11,8 @@ python tools/website/build.py --serve
 Open **http://127.0.0.1:8765/**. Build output is written to `target/site`. To use another port, add `--port 8766`. Run the command again after editing source files to rebuild the website.
 
 To reproduce GitHub project hosting, run `python tools/website/build.py --serve --base-path /swoopdl`
-and open **http://127.0.0.1:8765/swoopdl/**. The Pages workflow supplies the repository name as
-this prefix. Assets, navigation, fonts, language catalogs, and redirects all use that path.
-Root hosting remains the default; an optional `base_path` in `site.json` sets the same prefix.
+and open **http://127.0.0.1:8765/swoopdl/**. Assets, navigation, and language catalogs follow that
+prefix. The production workflow builds at the root of `https://sdl.isubroto.com.bd`.
 
 ```powershell
 python -m unittest discover -s tools/website -p test_build.py -v
@@ -34,9 +33,18 @@ The homepage uses interface illustrations with sample data. The theme gallery us
 
 ## Configure a real release
 
-Leave `site_url`, `repository`, and `release.assets` empty until real values exist. With the default configuration, the website explains that public packages are not available. It does not make external requests or manufacture download links.
+The Pages workflow uses `--github-release` to load the latest stable release and link to uploaded
+installers. Configure the custom domain under the repository's **Settings → Pages** and point
+`sdl.isubroto.com.bd` to `isubroto.github.io` with a DNS CNAME.
 
-Each optional release asset is keyed by `windows`, `linux`, or `macos` and has an absolute HTTPS `url` and a `label`. A nonempty asset list requires `release.version`. `site_url`, when set, is an HTTPS origin without a path; it enables canonical URLs, social metadata, a sitemap, and CNAME output. `repository` adds a link to the source repository. Configuration is validated before existing output is replaced.
+Local builds use the verified release links in `website/site.json`. The same links serve as a
+fallback when GitHub release metadata is unavailable. Update this snapshot when publishing a
+new release. Run `python tools/website/build.py --github-release` to preview the latest metadata.
+The builder accepts an optional `GH_TOKEN` and always links to the GitHub release archive.
+It highlights an available package when the browser exposes a compatible desktop platform and
+architecture. Visitors choose when to download.
+
+Each optional release asset is keyed by `windows`, `linux`, or `macos` and has an absolute HTTPS `url` and a `label`. An asset can list additional formats in `alternatives` using the same fields. A nonempty asset list requires `release.version`. Set `winget_id` to show a catalog lookup on the Windows card. Set `site_url` to an HTTPS origin without a path to enable canonical URLs, social metadata, a sitemap, and CNAME output. `repository` links to the source repository. The builder validates the configuration before replacing existing output.
 
 Only the builder's asset allowlist is published. Retired website content and assets are backed up locally under `target/website-redesign-backup`; those files are not shipped. Themes, languages, status, contribution information, and help guides have dedicated pages. Retired comparison URLs redirect to useful current destinations.
 

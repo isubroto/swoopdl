@@ -18,9 +18,9 @@ On Windows, select browser integration in setup and run the final-page browser s
 On Linux, use **Swoopdl Browser Setup** or the bundled shell helper. On macOS, copy the app to
 Applications, then run **Set up browser extension.command** from the disk image.
 
-Chromium browsers require **Developer mode → Load unpacked** and user approval.
-Standard Firefox uses a Mozilla-signed XPI for permanent installation. The unsigned development
-build is temporary. On macOS, Safari uses the extension inside Swoopdl.app.
+For Chromium browsers, use **Developer mode → Load unpacked** with the bundled `chromium` folder.
+For Firefox, load the bundled `sdl-firefox.xpi` through **Load Temporary Add-on** in `about:debugging`.
+Firefox removes it when it closes. On macOS, Safari uses the extension inside Swoopdl.app.
 See [browser integration](docs/browser-integration.md) and [local setup instructions](tools/extension/LOCAL-SETUP.txt).
 
 Browser capture is **off by default**. After local setup, enable **Options → General → Use

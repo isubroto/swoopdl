@@ -42,6 +42,10 @@ class WebsiteBuildTests(unittest.TestCase):
                        'linux-x86_64.deb', 'linux-x86_64.rpm', 'linux-x86_64.tar.gz'):
             self.assertIn(f'/releases/download/v0.2.1/Swoopdl-0.2.1-{suffix}', download)
         self.assertIn('winget search --id SubrotoSaha.sdl --exact --source winget', download)
+        self.assertEqual(download.count('class="package-checksum"'), 6)
+        self.assertIn('17.9 MiB', download)
+        self.assertIn('/v0.2.1/SHA256SUMS.txt', download)
+        self.assertIn('data-download-for="windows"', home)
         news = (self.output / 'news.html').read_text('utf-8')
         self.assertIn('<span translate="no">0.2.1</span>', news)
         self.assertIn(f'<span translate="no">{self.builder.SOURCE_VERSION}</span>', news)
@@ -128,7 +132,8 @@ class WebsiteBuildTests(unittest.TestCase):
         tag = 'v1.2.3'
         prefix = f'{repository}/releases/download/{tag}/'
         release = {'tag_name': tag, 'assets': [
-            {'name': 'Swoopdl-1.2.3-setup.exe', 'state': 'uploaded',
+            {'name': 'Swoopdl-1.2.3-setup.exe', 'state': 'uploaded', 'size': 2**20,
+             'digest': 'sha256:' + 'a' * 64,
              'browser_download_url': prefix + 'Swoopdl-1.2.3-setup.exe'},
             {'name': 'Swoopdl-1.2.3-linux-x86_64.AppImage', 'state': 'new',
              'browser_download_url': prefix + 'Swoopdl-1.2.3-linux-x86_64.AppImage'},
@@ -143,6 +148,8 @@ class WebsiteBuildTests(unittest.TestCase):
         page = self.builder.downloads({'repository': repository, 'release': packages})
         self.assertEqual(page.count('data-package'), 1)
         self.assertIn(prefix + 'Swoopdl-1.2.3-setup.exe', page)
+        self.assertIn('1.0 MiB', page)
+        self.assertIn('a' * 64, page)
         self.assertIn(repository + '/releases', page)
 
     def test_github_release_lists_uploaded_linux_formats_without_appimage(self):
@@ -207,6 +214,17 @@ class WebsiteBuildTests(unittest.TestCase):
             self.assertTrue('page-translations' in text, name)
             self.assertTrue('data-language-open' in text, name)
         self.assertTrue((self.output / 'assets/flow-art.svg').is_file())
+        faq = (self.output / 'faq/index.html').read_text('utf-8')
+        self.assertIn('Is Swoopdl free?', faq)
+        self.assertNotIn('http-equiv="refresh"', faq)
+        self.assertNotIn('content="noindex"', faq)
+        help_index = (self.output / 'help/index.html').read_text('utf-8')
+        self.assertNotIn('Project documentation', help_index)
+        docs_alias = (self.output / 'help/FEATURE_GAPS.html').read_text('utf-8')
+        self.assertIn('url=https://github.com/isubroto/swoopdl/blob/HEAD/docs/FEATURE_GAPS.md', docs_alias)
+        sitemap = (self.output / 'sitemap.xml').read_text('utf-8')
+        for alias in ('/faq.html', '/help/themes.html', '/help/languages.html', '/help/FEATURE_GAPS.html'):
+            self.assertNotIn(alias, sitemap)
 
     def test_language_manifest_matches_app_and_includes_rtl_locales(self):
         import json
@@ -231,19 +249,7 @@ class WebsiteBuildTests(unittest.TestCase):
         import json
         from unittest.mock import patch
 
-        # Reproduce the 0.1.7 checkout's generated help pages without changing
-        # the application version or adding documentation to an older checkout.
-        source = Path(self.temp.name) / 'source'
-        docs = source / 'docs'
-        docs.mkdir(parents=True)
-        names = {doc.name for doc in (ROOT / 'docs').glob('*.md')}
-        names.update(('FEATURE_GAPS.md', 'site-grabber.md', 'site-grabber-verification.md'))
-        for name in names:
-            (docs / name).touch()
-        original = self.builder.help_pages
-
-        with patch.object(self.builder, 'SOURCE_VERSION', '0.1.7'), \
-                patch.object(self.builder, 'help_pages', lambda root: original(source)):
+        with patch.object(self.builder, 'SOURCE_VERSION', '0.1.7'):
             self.builder.build(self.output)
         manifest = json.loads((self.output / 'locales/index.json').read_text('utf-8'))
         for code in ('bn', 'ar', 'fr'):

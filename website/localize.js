@@ -131,8 +131,16 @@
         Object.keys(item.values).forEach(function (name) { item.node.setAttribute(name, translate(item.values[name])); });
       });
       document.title = translate(originalTitle);
-      document.querySelector('[data-current-language]').textContent = active.split('-')[0].toUpperCase();
-      opener.setAttribute('aria-label', translate('Choose your language') + ': ' + language.native);
+      var shortCode = active.split('-')[0].toUpperCase();
+      document.querySelector('[data-current-language]').textContent = shortCode;
+      opener.setAttribute('aria-label', shortCode + ' · ' + translate('Choose your language') + ': ' + language.native);
+      document.querySelectorAll('[data-language-coverage]').forEach(function (badge) {
+        var code = badge.closest('[data-language-choice]').dataset.languageChoice;
+        var coverage = manifest.coverage[code];
+        var fraction = code === 'en' ? 1 : coverage && coverage.total ? coverage.translated / coverage.total : 0;
+        badge.textContent = new Intl.NumberFormat(active, {style: 'percent', maximumFractionDigits: 1}).format(fraction);
+        badge.hidden = false;
+      });
       document.querySelector('[data-translation-message]').textContent = translate('Some content is shown in English.');
       document.querySelector('[data-english-original]').textContent = translate('Read in English');
       notice.hidden = active === 'en' || missing === 0;
@@ -157,11 +165,12 @@
     manifest = value;
     function openLanguages(event) {
       if (typeof dialog.showModal !== 'function') return;
-      event.preventDefault(); renderOptions(''); search.value = ''; dialog.showModal(); search.focus();
+      event.preventDefault(); renderOptions(''); search.value = ''; dialog.showModal(); opener.setAttribute('aria-expanded', 'true'); search.focus();
     }
     opener.addEventListener('click', openLanguages);
     if (typeof dialog.showModal === 'function') {
       opener.setAttribute('role', 'button');
+      opener.setAttribute('aria-expanded', 'false');
       opener.addEventListener('keydown', function (event) { if (event.key === ' ') openLanguages(event); });
     }
     dialog.querySelector('.language-close').addEventListener('click', function () { dialog.close(); });
@@ -169,7 +178,7 @@
     dialog.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') { event.preventDefault(); dialog.close(); }
     });
-    dialog.addEventListener('close', function () { opener.focus(); });
+    dialog.addEventListener('close', function () { opener.setAttribute('aria-expanded', 'false'); opener.focus(); });
     search.addEventListener('input', function () { renderOptions(search.value); });
     document.addEventListener('click', function (event) {
       var link = event.target.closest('[data-language-choice]');

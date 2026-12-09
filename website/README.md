@@ -29,7 +29,7 @@ node --check website/main.js
 - `site.json`: optional deployment and release configuration.
 - `tools/website/content.py`: curated feature, help, FAQ, and information pages.
 
-The homepage uses interface illustrations with sample data. The theme gallery uses Windows captures of the Swoopdl desktop app with sample downloads. To refresh them, capture the themes from **View → Theme** using `tools/lab/docs-shots.ps1` with `-Show <name>=theme:<id>+@main`. Repeat with `-Dark` and replace the corresponding WebP files in `website/assets/themes/`.
+The homepage and theme gallery use Windows captures of the Swoopdl desktop app with sample downloads. To refresh them, capture the themes from **View → Theme** using `tools/lab/docs-shots.ps1` with `-Show <name>=theme:<id>+@main`. Repeat with `-Dark` and replace the corresponding WebP files in `website/assets/themes/`.
 
 ## Configure a real release
 
@@ -44,7 +44,7 @@ The builder accepts an optional `GH_TOKEN` and always links to the GitHub releas
 It highlights an available package when the browser exposes a compatible desktop platform and
 architecture. Visitors choose when to download.
 
-Each optional release asset is keyed by `windows`, `linux`, or `macos` and has an absolute HTTPS `url` and a `label`. An asset can list additional formats in `alternatives` using the same fields. A nonempty asset list requires `release.version`. Set `winget_id` to show a catalog lookup on the Windows card. Set `site_url` to an HTTPS origin without a path to enable canonical URLs, social metadata, a sitemap, and CNAME output. `repository` links to the source repository. The builder validates the configuration before replacing existing output.
+Each optional release asset is keyed by `windows`, `linux`, or `macos` and has an absolute HTTPS `url` and a `label`. Include `size` in bytes and `sha256` from the published release. Additional formats use the same fields under `alternatives`. A nonempty asset list requires `release.version`. Set `release.checksums_url` to link to the published checksum manifest. Set `winget_id` to show a catalog lookup on the Windows card. Set `site_url` to an HTTPS origin without a path to enable canonical URLs, social metadata, a sitemap, and CNAME output. `repository` links to the source repository. The builder validates the configuration before replacing existing output.
 
 Only the builder's asset allowlist is published. Retired website content and assets are backed up locally under `target/website-redesign-backup`; those files are not shipped. Themes, languages, status, contribution information, and help guides have dedicated pages. Retired comparison URLs redirect to useful current destinations.
 

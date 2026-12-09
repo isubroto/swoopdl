@@ -62,6 +62,8 @@ pub struct Tray {
     /// shell shouldn't be asked that often (a second of staleness is enough).
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     visible_checked: std::cell::Cell<Option<(bool, std::time::Instant)>>,
+    #[cfg(windows)]
+    last_registration_retry: std::cell::Cell<Option<std::time::Instant>>,
 }
 
 /// A menu entry whose text is translated.
@@ -102,6 +104,23 @@ impl Tray {
         self.visible_checked
             .set(Some((shown, std::time::Instant::now())));
         shown
+    }
+
+    #[cfg(windows)]
+    pub fn recover_registration(&self) {
+        use std::time::{Duration, Instant};
+
+        if self
+            .last_registration_retry
+            .get()
+            .is_some_and(|last| last.elapsed() < Duration::from_secs(2))
+            || self.visible()
+        {
+            return;
+        }
+        self.last_registration_retry.set(Some(Instant::now()));
+
+        crate::win32::reregister_tray_icon(&self.tray);
     }
 
     /// The icon and its menu; events wake `ctx`. None if the shell refuses the icon.
@@ -220,6 +239,8 @@ impl Tray {
             labels,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             visible_checked: Default::default(),
+            #[cfg(windows)]
+            last_registration_retry: Default::default(),
         })
     }
 

@@ -391,8 +391,7 @@ impl Progress {
                             item,
                             snap,
                             frac,
-                            body[0],
-                            extra_height,
+                            (body[0], extra_height),
                         )
                     });
                     // The system menu's "Hide to the notification area" (Alt+Space).
@@ -615,8 +614,7 @@ impl Progress {
         item: &Item,
         snap: Option<&Snapshot>,
         frac: Option<f64>,
-        width: f32,
-        extra_height: f32,
+        (width, extra_height): (f32, f32),
     ) -> Action {
         let p = ui.painter().clone();
         let page_growth = if self.details { 0.0 } else { extra_height };

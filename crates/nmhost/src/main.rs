@@ -721,12 +721,17 @@ fn serve() -> io::Result<()> {
                         ..Default::default()
                     })
                     .ok()
-                    .and_then(|reply| serde_json::from_str::<(sdl_ipc::capture::CaptureRules,)>(&reply).ok())
+                    .and_then(|reply| {
+                        serde_json::from_str::<(sdl_ipc::capture::CaptureRules,)>(&reply).ok()
+                    })
                     .map(|(rules,)| rules)
                 } else {
                     None
                 };
-                answer(m, &rules.unwrap_or_else(sdl_ipc::capture::CaptureRules::load))
+                answer(
+                    m,
+                    &rules.unwrap_or_else(sdl_ipc::capture::CaptureRules::load),
+                )
             }
             Err(e) => Reply::failed("refused", e.to_string()),
         };

@@ -1048,7 +1048,8 @@ impl Download {
                 } else if crate::ftp::is_ftp(&req.url) && opts.capture_guard.is_none() {
                     run_fresh_ftp(req, opts, sh, cancel).await
                 } else {
-                    let mut fallback = MirrorFallback::new(&req.url, &req.dest, &req.headers, &opts);
+                    let mut fallback =
+                        MirrorFallback::new(&req.url, &req.dest, &req.headers, &opts);
                     if let Some(fallback) = &mut fallback
                         && let Some(outcome) = fallback.preselect(&sh, &cancel).await?
                     {

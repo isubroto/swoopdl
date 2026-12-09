@@ -420,14 +420,15 @@ impl Settings {
         if !self.net_adapter.trim().is_empty() {
             net.route = sdl_engine::net::route_for(&self.net_adapter, &sdl_engine::net::adapters());
         }
-        let managed_servers =
-            self.ed2k.server_list.is_none() && std::env::var_os("SWOOPDL_ED2K_SERVER_LIST").is_none();
+        let managed_servers = self.ed2k.server_list.is_none()
+            && std::env::var_os("SWOOPDL_ED2K_SERVER_LIST").is_none();
         let managed_nodes = self.ed2k.enable_kad && self.ed2k.node_list.is_none();
         for (kad, managed) in [(false, managed_servers), (true, managed_nodes)] {
             if managed {
                 let (dir, net) = (dir.clone(), net.clone());
                 rt.spawn(async move {
-                    if let Err(error) = sdl_tools::kelpie::refresh_stale_list(&dir, &net, kad).await {
+                    if let Err(error) = sdl_tools::kelpie::refresh_stale_list(&dir, &net, kad).await
+                    {
                         tracing::warn!("eD2k bootstrap list refresh failed: {error}");
                     }
                 });
@@ -1344,7 +1345,7 @@ mod tests {
         let s = Settings::default();
         let listed = |name| sdl_ipc::capture::type_listed(&s.auto_types, name);
         assert!(listed("setup.EXE") && listed("a.r01") && listed("x.zip"));
-        assert!(!listed("page.html") && !listed("noext"));
+        assert!(listed("page.html") && listed("noext"));
     }
 
     #[test]

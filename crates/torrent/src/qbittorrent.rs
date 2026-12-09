@@ -96,7 +96,7 @@ pub async fn send(
         .next()
         .filter(|pair| pair.contains('='))
         .ok_or(Error::Login)?;
-    let result = submit(&http, &endpoint, &cookie, source, start).await;
+    let result = submit(&http, &endpoint, cookie, source, start).await;
     // Best effort: expiry still limits the session if the server is unreachable.
     let _ = tokio::time::timeout(Duration::from_secs(1), client.logout()).await;
     result

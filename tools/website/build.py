@@ -211,10 +211,14 @@ def downloads(config):
 
 
 def article(title, intro, blocks, label='Help', extra='', help_slug=None):
-    body = ''.join(f'<section id="section-{index}"><h2>{esc(heading)}</h2><p>{esc(copy)}</p></section>' for index, (heading, copy) in enumerate(blocks))
+    sections = []
+    for index, (heading, copy, *anchor) in enumerate(blocks):
+        heading_id = f' id="{esc(anchor[0])}"' if anchor else ''
+        sections.append(f'<section id="section-{index}"><h2{heading_id}>{esc(heading)}</h2><p>{esc(copy)}</p></section>')
+    body = ''.join(sections)
     parent = {'Help': '/help/', 'Features': '/features/'}.get(label, '/')
     marker = next((row[3] for row in FEATURES if row[1] == title), 'shield' if label == 'Swoopdl' else 'folder')
-    toc = ''.join(f'<a href="#section-{index}">{esc(heading)}</a>' for index, (heading, copy) in enumerate(blocks))
+    toc = ''.join(f'<a href="#section-{index}">{esc(block[0])}</a>' for index, block in enumerate(blocks))
     if help_slug is not None:
         return (f'<div class="container help-layout section-bottom">{help_navigation(help_slug)}'
                 f'<article class="help-content"><h1>{esc(title)}</h1><p class="lead">{esc(intro)}</p>'
@@ -357,13 +361,15 @@ def build(output=OUT, config=None, *, base_path=None):
                       extra='<a class="button" href="/download.html">Get Swoopdl ' + icon('download') + '</a>'))
     help_topics = help_pages(ROOT)
     help_labels = {slug: label for _, items in HELP_GROUPS for slug, label in items}
-    help_sections = ''.join(f'<section class="help-index-group"><h2>{esc(group)}</h2><ul>'
-                            + ''.join(f'<li><a href="/help/{slug}.html">{esc(label)}</a></li>' for slug, label in items)
-                            + '</ul></section>' for group, items in HELP_GROUPS)
+    help_sections = []
+    for group, items in HELP_GROUPS:
+        anchor = ' id="tutorials"' if group == 'Step-by-step guides' else ''
+        links = ''.join(f'<li><a href="/help/{slug}.html">{esc(label)}</a></li>' for slug, label in items)
+        help_sections.append(f'<section class="help-index-group"{anchor}><h2>{esc(group)}</h2><ul>{links}</ul></section>')
     write('/help/', 'Help center', 'Get started with Swoopdl, set up browser integration, and find download help.',
           '<div class="container help-layout section-bottom">' + help_navigation()
           + '<div class="help-content"><h1>Help center</h1><p class="lead">Find setup instructions, download guides, and troubleshooting.</p>'
-          + help_sections + '</div></div>')
+          + ''.join(help_sections) + '</div></div>')
     for slug, (title, intro, blocks) in help_topics.items():
         title = help_labels.get(slug, title)
         extra = ('<p><a class="text-link" href="/themes.html">See desktop theme screenshots</a></p>' if slug == 'themes' else '')

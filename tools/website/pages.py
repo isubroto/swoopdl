@@ -102,7 +102,11 @@ def help_pages(root):
     guides = {**HELP, **GUIDES}
     for slug, feature_slug in HELP_FEATURES.items():
         feature = next(row for row in FEATURES if row[0] == feature_slug)
-        guides[slug] = (feature[1], feature[2], [('Use this feature', feature[4]), ('Keep the basics in view', 'Check your source link, destination folder, free disk space, and any optional integration settings before starting a large task.')])
+        blocks = [('Use this feature', feature[4]), ('Keep the basics in view', 'Check your source link, destination folder, free disk space, and any optional integration settings before starting a large task.')]
+        if slug == 'browser-help':
+            setup, *_, capture = HELP['browser-integration'][2]
+            blocks = [(*setup, 'not-installed'), (*capture, 'options')]
+        guides[slug] = (feature[1], feature[2], blocks)
     for doc in (root / 'docs').glob('*.md'):
         slug = doc.stem
         if slug not in guides and slug not in HELP:

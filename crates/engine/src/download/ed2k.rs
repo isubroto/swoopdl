@@ -555,7 +555,7 @@ impl From<EngineError> for Error {
 }
 
 enum Run {
-    Local(Engine),
+    Local(Box<Engine>),
     Shared(session::SharedRun),
 }
 
@@ -585,7 +585,7 @@ impl Run {
                 Err(error)
             };
         }
-        Ok(Self::Local(engine))
+        Ok(Self::Local(Box::new(engine)))
     }
 
     async fn read(&mut self) -> Result<Message, Error> {

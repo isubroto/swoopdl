@@ -1129,8 +1129,8 @@ impl App {
         if let Some(error) = loaded.guarded_error {
             site_grabber.set_error(error);
         }
-        let ed2k_session = sdl_tools::kelpie::session_dir()
-            .map(|dir| sdl_engine::Ed2kSession::new(dir, &rt));
+        let ed2k_session =
+            sdl_tools::kelpie::session_dir().map(|dir| sdl_engine::Ed2kSession::new(dir, &rt));
         App {
             rt,
             items,
@@ -3154,7 +3154,9 @@ impl App {
             self.dirty = true;
             return;
         }
-        let opts = self.request_parts(&item.url, None, &item.context, true).opts;
+        let opts = self
+            .request_parts(&item.url, None, &item.context, true)
+            .opts;
         let url = item.url.clone();
         let file = item.dest.clone();
         let dl = {
@@ -3540,6 +3542,8 @@ impl App {
             t.set_queue(q.running);
         }
         if let Some(t) = &self.tray {
+            #[cfg(windows)]
+            t.recover_registration();
             let tip = match self.activity() {
                 Some(a) => format!("{}\n{a}", crate::MAIN_TITLE),
                 None => crate::MAIN_TITLE.to_owned(),
@@ -7103,7 +7107,9 @@ impl App {
             I("Properties", Cmd::Properties, sel, false),
         ];
         if chosen.iter().any(|i| i.url.scheme() == "ed2k")
-            && let Some(at) = entries.iter().position(|e| matches!(e, I(_, Cmd::Stop, _, _)))
+            && let Some(at) = entries
+                .iter()
+                .position(|e| matches!(e, I(_, Cmd::Stop, _, _)))
         {
             entries.insert(
                 at,

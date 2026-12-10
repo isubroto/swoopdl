@@ -233,7 +233,7 @@ p {
 }
 .button:hover {
   background:#1d4ed8;
-  box-shadow:0 5px 15px #2563eb24;
+  box-shadow:0 2px 5px #0002;
 }
 .button svg {
   width:19px;
@@ -822,7 +822,7 @@ p {
   background:var(--surface);
   border:1px solid var(--line);
   border-radius:16px;
-  box-shadow:0 7px 20px #30497714;
+  box-shadow:0 2px 6px #0001;
 }
 .queue-art {
   display:flex;
@@ -1178,7 +1178,7 @@ p {
   padding:12px;
   border:1px solid var(--line);
   border-radius:7px;
-  box-shadow:0 5px 15px #3049770a;
+  box-shadow:0 2px 5px #0001;
   font-size:9px;
 }
 .browser-download svg {
@@ -1557,29 +1557,14 @@ p {
   max-width:390px;
 }
 .setup-steps {
-  list-style:none;
-  padding:0;
+  list-style:decimal;
+  padding-inline-start:1.75rem;
   margin:0;
   display:grid;
   gap:32px;
 }
-.setup-steps li {
-  display:flex;
-  align-items:flex-start;
-  gap:18px;
-}
-.step-number {
-  display:grid;
-  place-items:center;
-  width:32px;
-  height:32px;
-  background:var(--blue-soft);
-  color:var(--primary);
-  border-radius:50%;
-  flex:none;
-  font-size:12px;
-  font-weight:750;
-}
+.setup-steps li { padding-inline-start:.5rem; }
+.setup-steps li::marker { color:var(--primary); font-weight:700; }
 .setup-steps h3 {
   font-size:18px;
   margin:3px 0 10px;
@@ -2763,4 +2748,63 @@ main::before,
 :root {
   --primary: light-dark(#1d4ed8, #8ab1ff);
   --teal: light-dark(#0b655e, #64d6c6);
+}
+
+.developer-index {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+.developer-index li,
+.developer-toc {
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.developer-index li > a { font-weight: 700; }
+.developer-index p { margin: 6px 0 0; color: var(--muted); }
+.developer-content { min-width: 0; max-width: 900px; line-height: 1.75; overflow-wrap: anywhere; }
+.developer-content h1 { font-size: clamp(2rem, 4vw, 3.4rem); line-height: 1.12; }
+.developer-content h2, .developer-content h3 { margin-block: 2rem .6rem; scroll-margin-top: 120px; }
+.developer-content a, .developer-index a { color: var(--primary); text-decoration: underline; }
+.developer-content li + li { margin-block-start: .4rem; }
+.developer-toc { margin-block: 22px; }
+.developer-toc ul { margin: 0; columns: 2 160px; }
+.developer-content pre, .developer-table {
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.developer-content pre { white-space: pre; }
+.developer-content code { font-family: ui-monospace, monospace; font-size: .9em; }
+.developer-table { padding: 0; margin-block: 1rem; }
+.developer-table table { width: 100%; border-collapse: collapse; }
+.developer-table th, .developer-table td { padding: 10px 12px; border-block-end: 1px solid var(--line); text-align: start; }
+.developer-table tbody tr:last-child td { border-block-end: 0; }
+
+.hero h1 {
+  font-size: clamp(2.25rem, 4.6vw, 4.25rem);
+  letter-spacing: -.05em;
+  text-wrap: balance;
+}
+.hero-tag {
+  border: 0;
+  background: transparent;
+  padding-inline: 0;
+}
+.benefit-grid .benefit {
+  display: block;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 1rem;
+}
+.benefit-grid .benefit-art { display: none; }
+.benefit-grid .benefit h3 { margin-block-start: 0; }
+.benefit-grid .benefit > p { margin-block-end: 1rem; }
+@media (max-width: 900px) {
+  .hero h1 { font-size: clamp(2.25rem, 7vw, 3.5rem); }
 }

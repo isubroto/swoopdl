@@ -293,6 +293,7 @@
 #. text in site_grabber/view.rs
 	Additional page origins (space separated)	Additional page origins (space separated)
 #. text in the Batch download window; text in a dialog box; text in the Options window; label in the Options window; text in a download's progress window
+#. noun: the web address (URL) pattern
 #. noun: the web address (URL)
 #. column title: the web address (URL)
 	Address	Address
@@ -2024,6 +2025,7 @@
 #. a country's name (where a download's server is)
 	Kazakhstan	Kazakhstan
 #. text in a dialog box; text in a download's progress window; text in the Add torrent window
+#. unit after an input box: kilobytes per second
 	KBytes/sec	KBytes/sec
 #. text in the Options window
 #. checkbox: closing keeps SDL running, in the notification area when available or else the taskbar, instead of quitting
@@ -2198,7 +2200,6 @@
 #. text in media_library.rs
 	Local tools	Local tools
 #. text in the Batch download window; text in a dialog box; text in a download's Properties window
-#. noun: the user name for the server (an input box follows)
 #. noun: the user name and password section
 	Login	Login
 #. checkbox in the Options window
@@ -2322,6 +2323,10 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Mayotte	Mayotte
+#. text in a dialog box
+	Measured download Mbps (0 = off)	Measured download Mbps (0 = off)
+#. text in a dialog box
+	Measured upload Mbps (0 = off)	Measured upload Mbps (0 = off)
 #. text in media_library.rs
 	Media library	Media library
 #. window title in media_library.rs
@@ -3364,6 +3369,8 @@
 #. text in remote.rs
 #. remote control page (on a phone): no pairing code is shown in SDL; "Pair a device" is SDL's button
 	SDL shows no code now. Click Pair a device there first.	SDL shows no code now. Click Pair a device there first.
+#. text in a dialog box
+	SDL: {current} · 85% target: {target}	SDL: {current} · 85% target: {target}
 #. text in huggingface/mod.rs
 	Search	Search
 #. text in huggingface/mod.rs

@@ -532,10 +532,14 @@ fn tool_snapshot(p: sdl_tools::video::Progress, url: &Url) -> sdl_engine::Snapsh
 
 impl Job {
     /// The engine's view, or one made from yt-dlp's progress (one segment, no connections).
-    fn snapshot(&self, scan_files: Option<&mut Vec<PathBuf>>) -> sdl_engine::Snapshot {
+    fn snapshot(
+        &self,
+        scan_files: Option<&mut Vec<PathBuf>>,
+        fetched: &mut Option<u64>,
+    ) -> sdl_engine::Snapshot {
         match self {
             Job::File(d) => d.snapshot(),
-            Job::Torrent(t) => t.snapshot(scan_files),
+            Job::Torrent(t) => t.snapshot(scan_files, fetched),
             Job::Remote(r) => r.snapshot(),
             Job::Video { job, url } => tool_snapshot(job.progress(), url),
             Job::Gallery { job, url } => tool_snapshot(job.progress(), url),
@@ -619,21 +623,54 @@ pub struct Live {
     pub rate: f64,
     /// An already complete torrent can run again just to seed.
     pub seed_only: bool,
-    sample: (Instant, u64),
+    sample: Option<(Instant, u64)>,
     /// The engine's last event already copied into the item's log.
     seen: u64,
 }
 
 impl Live {
     pub fn new(dl: Job, downloaded: u64) -> Self {
+        // A torrent's session counter starts at its first live snapshot, separately from
+        // already verified bytes on disk.
+        let sample = (!matches!(&dl, Job::Torrent(_))).then(|| (Instant::now(), downloaded));
         Live {
             dl,
             seed_only: false,
             seen: 0,
             rate: 0.0,
-            sample: (Instant::now(), downloaded),
+            sample,
         }
     }
+
+    fn update_rate(&mut self, now: Instant, received: Option<u64>) {
+        (self.sample, self.rate) = sample_rate(self.sample, self.rate, now, received);
+    }
+}
+
+fn sample_rate(
+    sample: Option<(Instant, u64)>,
+    rate: f64,
+    now: Instant,
+    received: Option<u64>,
+) -> (Option<(Instant, u64)>, f64) {
+    let Some(bytes) = received else {
+        return (None, 0.0);
+    };
+    let Some((at, old)) = sample.filter(|&(_, old)| old <= bytes) else {
+        return (Some((now, bytes)), 0.0);
+    };
+    let elapsed = now.duration_since(at).as_secs_f64();
+    if elapsed < 1.0 {
+        return (sample, rate);
+    }
+    let measured = (bytes - old) as f64 / elapsed;
+    let weight = 1.0 - (-elapsed / 3.0).exp();
+    let rate = if rate == 0.0 {
+        measured
+    } else {
+        rate + (measured - rate) * weight
+    };
+    (Some((now, bytes)), rate)
 }
 
 /// Entries kept in an item's event log.
@@ -759,7 +796,8 @@ impl Item {
         let Some(live) = &mut self.live else {
             return false;
         };
-        let s = live.dl.snapshot(scan_files.as_deref_mut());
+        let mut fetched = None;
+        let s = live.dl.snapshot(scan_files.as_deref_mut(), &mut fetched);
         if live.seed_only && self.url.scheme() == "ed2k" {
             if matches!(s.state, State::Done | State::Cancelled | State::Failed) {
                 self.live = None;
@@ -807,16 +845,12 @@ impl Item {
                 }
             }
         }
-        let dt = live.sample.0.elapsed().as_secs_f64();
-        if dt >= 0.5 {
-            let inst = s.downloaded.saturating_sub(live.sample.1) as f64 / dt;
-            live.rate = if live.rate == 0.0 {
-                inst
-            } else {
-                0.6 * live.rate + 0.4 * inst
-            };
-            live.sample = (Instant::now(), s.downloaded);
-        }
+        let received = if matches!(&live.dl, Job::Torrent(_)) {
+            fetched
+        } else {
+            Some(s.downloaded)
+        };
+        live.update_rate(Instant::now(), received);
         let seen = live.seen;
         for e in s.events.iter().filter(|e| e.seq > seen) {
             let at =
@@ -1245,6 +1279,23 @@ mod size_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elapsed_rate_smooths_bursts_and_drops_a_reset_counter() {
+        let now = Instant::now();
+        let baseline = Some((now, 3000));
+        let second = now + std::time::Duration::from_secs(1);
+        let (sample, rate) = sample_rate(baseline, 0.0, second, Some(4000));
+        assert_eq!(rate, 1000.0);
+        let third = second + std::time::Duration::from_secs(1);
+        let (sample, rate) = sample_rate(sample, rate, third, Some(7000));
+        assert!(rate > 1000.0 && rate < 2000.0);
+        assert_eq!(
+            sample_rate(sample, rate, third, Some(2)),
+            (Some((third, 2)), 0.0)
+        );
+        assert_eq!(sample_rate(sample, rate, third, None), (None, 0.0));
+    }
 
     #[test]
     fn video_chapter_options_survive_a_save_and_default_off_for_old_jobs() {

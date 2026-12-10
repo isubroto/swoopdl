@@ -78,7 +78,7 @@ impl CategoryDialog {
             Target::New => String::new(),
         };
         let modern = crate::theme::modern_layout();
-        let win_fluent = matches!(crate::theme::current().id.as_ref(), "win" | "fluent");
+        let win_fluent = crate::theme::layout().slim_meters;
         let client = if win_fluent {
             [628.0, 408.0]
         } else if modern {

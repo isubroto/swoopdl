@@ -1,50 +1,5 @@
 {
   "site_url": "https://sdl.isubroto.com.bd",
   "repository": "https://github.com/isubroto/swoopdl",
-  "winget_id": "SubrotoSaha.sdl",
-  "release": {
-    "version": "0.2.1",
-    "assets": {
-      "windows": {
-        "url": "https://github.com/isubroto/swoopdl/releases/download/v0.2.1/Swoopdl-0.2.1-setup.exe",
-        "label": "Windows x64 installer",
-        "size": 18776432,
-        "sha256": "819b9ef7760c46b18a69f3696aa9ce5328e7325b7989ed2083b2b732f05e1561"
-      },
-      "linux": {
-        "url": "https://github.com/isubroto/swoopdl/releases/download/v0.2.1/Swoopdl-0.2.1-linux-x86_64.AppImage",
-        "label": "Linux x86-64 AppImage",
-        "alternatives": [
-          {
-            "url": "https://github.com/isubroto/swoopdl/releases/download/v0.2.1/Swoopdl-0.2.1-linux-x86_64.deb",
-            "label": "Debian / Ubuntu (.deb)",
-            "size": 19189154,
-            "sha256": "a845c839088cc5cf44c4b19d809e3353c03f149a22c2145b2b875b22ab248b84"
-          },
-          {
-            "url": "https://github.com/isubroto/swoopdl/releases/download/v0.2.1/Swoopdl-0.2.1-linux-x86_64.rpm",
-            "label": "Fedora / openSUSE (.rpm)",
-            "size": 24929342,
-            "sha256": "657c7e73df73e901abf3cb471e5373277855356b1f6553d1b31175319654ed9c"
-          },
-          {
-            "url": "https://github.com/isubroto/swoopdl/releases/download/v0.2.1/Swoopdl-0.2.1-linux-x86_64.tar.gz",
-            "label": "Portable archive (.tar.gz)",
-            "size": 24958778,
-            "sha256": "eed6ec8221549d63612514dc2a641e06afedc440c708211168e1aa14b858520d"
-          }
-        ],
-        "size": 23828984,
-        "sha256": "852702bc78ab664f1f92b8b0d7b9281af5a1285e389647608dab49f45c11a36b"
-      },
-      "macos": {
-        "url": "https://github.com/isubroto/swoopdl/releases/download/v0.2.1/Swoopdl-0.2.1-macos-arm64-experimental.dmg",
-        "label": "Apple Silicon DMG",
-        "size": 17025383,
-        "sha256": "abdc20ed0144b1f0483873fedd7bc0d5959ae2dc9f4061d8f37f64e198afe810"
-      }
-    },
-    "checksums_url": "https://github.com/isubroto/swoopdl/releases/download/v0.2.1/SHA256SUMS.txt",
-    "windows_untrusted_signer": true
-  }
+  "winget_id": "SubrotoSaha.sdl"
 }

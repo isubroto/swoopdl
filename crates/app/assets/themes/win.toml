@@ -7,6 +7,17 @@ inherits = "classic"
 icon-set = "metro"
 icons = "mono"
 
+[layout]
+dialogs = "modern"
+borderless-buttons = true
+workspace = "spacious"
+selection-marker = true
+large-egui-text = true
+slim-meters = true
+variable-ui-font = true
+connection-cards = true
+speed-panel = "history"
+
 [controls]
 button = "fluent"
 check = "fluent"
@@ -28,6 +39,7 @@ radius = 4
 "radius.popup" = 8
 "border" = 1
 "focus-line" = 2
+"progress.transfer-height" = 10
 "list.row" = 40
 "list.header" = 36
 "font.dialog" = 13
@@ -66,6 +78,7 @@ warning = "#FFD27A"
 success = "#81D7A1"
 
 [light]
+"speed.trace" = "#0D728A"
 "tree-chevrons" = true
 "access-keys-always" = false
 "focus-line-straight" = false
@@ -159,6 +172,7 @@ success = "#81D7A1"
 "highlight.pressed" = "#D7EAF9"
 
 [dark]
+"speed.trace" = "#65D0CA"
 "tree-chevrons" = true
 "access-keys-always" = false
 "focus-line-straight" = false

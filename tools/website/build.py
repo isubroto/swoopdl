@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the Swoopdl website. Run with --serve for an offline local preview.
+"""Build the Swoopdl website with the latest stable GitHub release.
 
 Only curated website content and approved assets are published. Optional production
-URLs live in website/site.json. Use --github-release to load published assets.
+URLs live in website/site.json. Use --offline to build without network access.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ import shutil
 import sys
 import tomllib
 from urllib.parse import urlsplit
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
@@ -28,6 +28,7 @@ WEB = ROOT / 'website'
 OUT = ROOT / 'target/site'
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from content import FEATURES, FAQ, LEGAL
+from developer import developer_pages
 import localization
 from pages import HELP_GROUPS, THEMES, extra_pages, help_pages
 
@@ -155,10 +156,14 @@ def github_release(repository):
     request = Request(f'https://api.github.com/repos{parts.path}/releases/latest', headers=headers)
     try:
         with urlopen(request, timeout=15) as response:
-            return release_packages(repository, json.load(response))
-    except (URLError, TimeoutError, ValueError):
-        print('Could not load GitHub release assets. The releases link stays available.', file=sys.stderr)
-        return None
+            packages = release_packages(repository, json.load(response))
+    except HTTPError as error:
+        if error.code == 404:
+            return {'version': '', 'assets': {}}
+        raise
+    if packages is None:
+        raise ValueError('The latest GitHub release has no supported, uploaded Swoopdl packages.')
+    return packages
 
 
 def github_stars(repository):
@@ -192,13 +197,17 @@ def faq_html(items=FAQ):
     ) + '</div>'
 
 
+def version_tuple(version):
+    return tuple(map(int, version.split('.'))) if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) else ()
+
+
 def feature_cards(items=FEATURES, release_version=''):
     def status(slug):
         if slug == 'systems':
             return '<p class="feature-status">Experimental on macOS</p>'
         if slug == 'browser-extension':
             return '<p class="feature-status">Manual browser setup</p>'
-        if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', release_version) and tuple(map(int, release_version.split('.'))) >= (0, 2, 1):
+        if version_tuple(release_version) >= (0, 2, 1):
             return f'<p class="feature-status">Available in <span translate="no">v{esc(release_version)}</span></p>'
         return ''
 
@@ -224,8 +233,9 @@ def grouped_features(release_version):
     groups = ''.join(f'<section class="feature-group"><h2>{group}</h2>'
                      + feature_cards((by_slug[slug] for slug in slugs.split()), release_version) + '</section>'
                      for group, slugs in FEATURE_GROUPS.items())
-    if SOURCE_VERSION == '0.2.2' and release_version == '0.2.1':
-        groups += ('<section class="feature-group"><h2>Source only <span translate="no">(0.2.2)</span></h2>'
+    published = version_tuple(release_version)
+    if SOURCE_VERSION == '0.2.2' and published and published < version_tuple(SOURCE_VERSION):
+        groups += (f'<section class="feature-group"><h2>Source only <span translate="no">({SOURCE_VERSION})</span></h2>'
                    '<p>Resumable eD2k downloads and verified GitHub mirrors are in the development source.</p>'
                    '<p><a class="text-link" href="/news.html">See development status</a></p></section>')
     return groups
@@ -291,18 +301,22 @@ def downloads(config):
                       f'<p><code translate="no">winget search --id {esc(winget_id)} --exact --source winget</code></p>'
                       '<p><a href="https://learn.microsoft.com/windows/package-manager/winget/search">WinGet search guide</a></p></div>')
         if system == 'windows' and asset:
-            if release.get('windows_untrusted_signer'):
-                extras += '<p class="small-note">Windows may report that the installer’s signing certificate is untrusted.</p>'
-            extras += ('<p class="small-note">Windows SmartScreen may warn if it does not recognize the installer or its publisher. '
-                       'Check the installer’s digital signature and compare its SHA-256 before opening it.</p>')
+            extras += ('<p class="small-note">Windows may warn about an unrecognized installer or an untrusted signing certificate. '
+                       'Check the digital signature and compare the SHA-256 before opening it.</p>')
         rows.append(f'<article class="platform-card" id="{system}"><span class="platform-icon">{icon(mark)}</span><h2>{name}</h2><p class="platform-sub">{sub}</p>{action}{extras}</article>')
     releases = ''
     if config['repository']:
         releases = f'<p class="source-version"><a href="{esc(config["repository"].rstrip("/") + "/releases")}">All releases and package formats</a></p>'
+        if not available:
+            releases = f'<p><a class="button" href="{esc(latest_release_url(config))}">Latest release on GitHub</a></p>' + releases
     if checksum_url := safe_url(release.get('checksums_url')):
         releases += f'<p class="source-version"><a href="{esc(checksum_url)}">Download SHA256SUMS.txt</a></p>'
     platform_grid = '<div class="platform-grid">' + ''.join(rows) + '</div>'
-    return notice + platform_grid + releases
+    return notice + (platform_grid if available or not config['repository'] else '') + releases
+
+
+def latest_release_url(config):
+    return config['repository'].rstrip('/') + '/releases/latest'
 
 
 def article(title, intro, blocks, label='Help', extra='', help_slug=None, figures=None):
@@ -483,7 +497,7 @@ def build(output=OUT, config=None, *, base_path=None):
         footer = footer.replace('[[SUPPORT_LINKS]]', f'<a href="{repository}/issues/new?template=bug.yml">Report a bug</a><a href="/help/troubleshooting.html">Get support</a><a href="{repository}">Source repository</a>')
     footer = footer.replace('[[SUPPORT_LINKS]]', '')
     navigation = ('<a href="/features/">Features</a><a href="/themes.html">Themes</a>'
-                  '<a href="/download.html">Download</a><a href="/help/">Help</a><a href="/faq/">FAQ</a>' + github_link)
+                  '<a href="/download.html">Download</a><a href="/help/">Help</a><a href="/developers/">Developers</a><a href="/faq/">FAQ</a>' + github_link)
     header = header.replace('[[NAVIGATION]]', navigation)
 
     def write(path, title, description, body=None, template=None, canonical=None):
@@ -494,10 +508,8 @@ def build(output=OUT, config=None, *, base_path=None):
         replacements = {'META': metadata(title, description, canonical or path, config), 'HEADER': header, 'FOOTER': footer,
                         'THEME': THEME, 'VERSION': f'<span translate="no">{esc(SOURCE_VERSION)}</span>', 'DOWNLOADS': downloads(config),
                         'FAQ': faq_html(), 'FEATURES': feature_cards(FEATURES[:9]), 'HERO_DOWNLOADS': hero_downloads(config),
-                        'RELEASES_LINK': f'<a href="{esc(config["repository"])}/releases">View GitHub releases</a>' if config['repository'] else '',
+                        'RELEASES_LINK': f'<a href="{esc(latest_release_url(config))}">Latest release on GitHub</a>' if config['repository'] else '',
                         'RELEASE_NOTE': ('Published release [[PUBLISHED_VERSION]]. Choose an available package.' if published else release_fallback),
-                        'CLOSING_TITLE': ('Your next file.<br>Right this way.' if published else 'Good things.<br>Coming down the line.'),
-                        'CLOSING_COPY': ('Choose your platform and get started with Swoopdl.' if published else 'Swoopdl is taking shape. Check availability and get ready.'),
                         'DOWNLOAD_ANSWER': esc(download_answer), 'PACKAGE_HELP': esc(package_help),
                         'PUBLISHED_VERSION': f'<span translate="no">{esc(published_version)}</span>'}
         for key, value in replacements.items():
@@ -554,11 +566,17 @@ def build(output=OUT, config=None, *, base_path=None):
         ('Copyright and credits', 'Copyright © 2026 Ahmed Nefzaoui and contributors. Modified distributions retain existing authorship and license notices. The approved Swoopdl visual identity is provided in the source checkout.'),
         ('This website', 'The website uses Plus Jakarta Sans by Tokotype under the SIL Open Font License 1.1. Fonts are self-hosted.')], label='Swoopdl', extra=license_extra))
     extra_pages(write, article, icon, esc)
+    developer_pages(ROOT, write, config['repository'], {
+        f'docs/{slug}.md': f'/help/{slug}.html' for slug in help_topics
+    })
 
     # Keep useful old routes working without publishing old copy or screenshots.
     aliases = {'/benchmark.html': '/features/acceleration.html', '/idm-alternative.html': '/features/',
                '/features/import-idm.html': '/features/', '/faq.html': '/faq/',
-               '/help/themes.html': '/themes.html', '/help/languages.html': '/languages.html'}
+               '/help/themes.html': '/themes.html', '/help/languages.html': '/languages.html',
+               '/help/theme-reference.html': '/developers/theme-reference.html',
+               '/help/ARCHITECTURE.html': '/developers/architecture.html',
+               '/help/SOURCE_GUIDE.html': '/developers/source-guide.html'}
     for doc in (ROOT / 'docs').glob('*.md'):
         route = '/help/' + doc.stem + '.html'
         if route not in pages and route not in aliases:
@@ -583,12 +601,12 @@ def build(output=OUT, config=None, *, base_path=None):
     (output / 'robots.txt').write_text(robots, 'utf-8')
     (output / '.nojekyll').write_text('', 'utf-8')
     download_answer = download_answer.replace('[[PUBLISHED_VERSION]]', published_version)
-    (output / 'llms.txt').write_text(('# Swoopdl\n\nFree, open-source desktop download manager. ' + download_answer + '\n\n- Features: /features/\n- Availability and setup: /download.html\n- Help: /help/\n- License: /license.html\n').replace(': /', ': ' + config['base_path'] + '/'), 'utf-8')
+    (output / 'llms.txt').write_text(('# Swoopdl\n\nFree, open-source desktop download manager. ' + download_answer + '\n\n- Features: /features/\n- Availability and setup: /download.html\n- Help: /help/\n- Developer documentation: /developers/\n- License: /license.html\n').replace(': /', ': ' + config['base_path'] + '/'), 'utf-8')
     # Rewrite before collecting translation marks so localized links keep the same mount.
     for page in output.rglob('*.html'):
         page.write_text(prefix_urls(page.read_text('utf-8'), config['base_path']), 'utf-8')
     localization.publish(output)
-    print(f'Built {len(pages)} pages offline -> {output}')
+    print(f'Built {len(pages)} pages -> {output}')
     return output
 
 
@@ -597,20 +615,27 @@ def main():
     parser.add_argument('--serve', action='store_true', help='Serve the generated website locally')
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--base-path', help='URL prefix for project hosting, for example /swoopdl')
-    parser.add_argument('--github-release', action='store_true', help='Load the latest stable GitHub release')
+    release_mode = parser.add_mutually_exclusive_group()
+    release_mode.add_argument('--github-release', action='store_true', help='Require a successful GitHub release lookup')
+    release_mode.add_argument('--offline', action='store_true', help='Build without looking up GitHub metadata')
     args = parser.parse_args()
     config = json.loads((WEB / 'site.json').read_text('utf-8-sig'))
     if args.base_path is not None:
         config['base_path'] = args.base_path
     config = configuration(config)
-    if args.github_release:
-        release = github_release(config['repository'])
-        if release:
-            if release['version'] == config.get('release', {}).get('version'):
-                # Keep verified release-specific notices when GitHub supplies fresh asset metadata.
-                release = {**config['release'], **release}
-            config['release'] = release
-        config['github_stars'] = github_stars(config['repository'])
+    repository = config['repository']
+    if args.github_release and not repository:
+        parser.error('--github-release requires a configured repository')
+    if repository and not args.offline:
+        try:
+            config['release'] = github_release(repository)
+        except (URLError, TimeoutError, ValueError) as error:
+            message = f'Could not load the latest GitHub release: {error}'
+            if args.github_release:
+                parser.exit(1, message + '\n')
+            print(message + '. Using the GitHub releases link.', file=sys.stderr)
+        else:
+            config['github_stars'] = github_stars(repository)
     build(config=config)
     if args.serve:
         handler = functools.partial(PreviewHandler, directory=str(OUT), base_path=config['base_path'])

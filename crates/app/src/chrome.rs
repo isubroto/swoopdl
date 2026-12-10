@@ -1470,7 +1470,7 @@ fn fluent_command_image(icon: Icon, ink: Color32) -> Option<egui::Image<'static>
 fn fluent_category_ink(role: &str) -> Color32 {
     let dark = crate::theme::dark();
     // Independent Mac sidebar palette: only selected when the Mac theme is active.
-    if crate::theme::current().id == "mac" {
+    if crate::theme::mac_workspace() {
         return match (dark, role) {
             (true, "cat-compressed" | "cat-unfinished") => rgb(255, 197, 98),
             (false, "cat-compressed" | "cat-unfinished") => rgb(147, 91, 0),
@@ -1544,7 +1544,7 @@ pub enum ToolbarEvent {
 /// Paint the etch (y 20, 21) and the toolbar band (y 22–91).
 /// Client y where the panes (Categories, list) start: below the toolbar band, in both modes.
 pub fn pane_top() -> f32 {
-    if matches!(crate::theme::current().id.as_ref(), "fluent" | "mac") {
+    if crate::theme::branded_workspace() {
         64.0
     } else if crate::theme::modern_layout() {
         90.0
@@ -1584,9 +1584,18 @@ fn fluent_toolbar_compact(
     let avail = (width - 2.0 * pad - (n - 1.0) * gap).max(0.0);
     let button_w = (avail / n).max(0.0);
     let font = winui::segoe();
+    let primary_label = crate::i18n::tc("toolbar", buttons[0].1);
+    let primary_width = (text_width_font(&p, font.clone(), primary_label).ceil() + 33.0)
+        .clamp(button_w, button_w * 1.6);
+    let other_width = if buttons.len() > 1 {
+        (avail - primary_width) / (n - 1.0)
+    } else {
+        button_w
+    };
     let mut event = None;
+    let mut x = o.x + pad;
     for (i, (icon, label, enabled)) in buttons.iter().enumerate() {
-        let x = o.x + pad + i as f32 * (button_w + gap);
+        let button_w = if i == 0 { primary_width } else { other_width };
         let dropdown = matches!(icon, Icon::StartQueue | Icon::StopQueue | Icon::AddTorrent);
         let drop_w = if dropdown { 13.0 } else { 0.0 };
         let btn = Rect::from_min_size(pos2(x, top + 6.0), vec2(button_w, 43.0));
@@ -1594,8 +1603,15 @@ fn fluent_toolbar_compact(
         let response = ui.interact(rc, egui::Id::unique(("tb", i)), winui::pointer_only());
         let label_full = crate::i18n::tc("toolbar", label);
         let label_room = (button_w - 33.0 - drop_w).max(0.0);
-        let shown = winui::ellipsize(&p, &font, label_full, label_room);
-        let response = if shown != label_full {
+        let show_label = text_width_font(&p, font.clone(), label_full).ceil() <= label_room;
+        winui::expose(
+            &response,
+            egui::Role::Button,
+            label_full,
+            *enabled || dropdown,
+            None,
+        );
+        let response = if !show_label {
             response.on_hover_text(label_full)
         } else {
             response
@@ -1627,17 +1643,21 @@ fn fluent_toolbar_compact(
                     c.toolbar_hot
                 },
             );
-            p.rect_stroke(
-                rc,
-                8.0,
-                Stroke::new(1.0, c.toolbar_hot_border),
-                egui::StrokeKind::Inside,
-            );
+            if !crate::theme::layout().borderless_buttons {
+                p.rect_stroke(
+                    rc,
+                    8.0,
+                    Stroke::new(1.0, c.toolbar_hot_border),
+                    egui::StrokeKind::Inside,
+                );
+            }
         }
-        let icon_size = (button_w - 9.0).clamp(0.0, 20.0);
+        let action_width = (button_w - drop_w).max(0.0);
+        let icon_x = if show_label { 13.0 } else { action_width / 2.0 };
+        let icon_size = (action_width - 8.0).clamp(0.0, 20.0);
         if icon_size >= 8.0 {
             let icon_rect = winui::rect(Rect::from_center_size(
-                pos2(x + 13.0, top + 27.5),
+                pos2(x + icon_x, top + 27.5),
                 vec2(icon_size, icon_size),
             ));
             if i == 0 && *enabled {
@@ -1654,13 +1674,13 @@ fn fluent_toolbar_compact(
                 icon.image(false).paint_at(ui, icon_rect);
             }
         }
-        if button_w > 34.0 {
+        if show_label {
             text_font(
                 &p,
                 font.clone(),
                 x + 28.0,
                 top + 33.0,
-                &shown,
+                label_full,
                 if i == 0 && *enabled {
                     c.button_accent_text
                 } else if *enabled {
@@ -1702,6 +1722,7 @@ fn fluent_toolbar_compact(
                 ToolbarEvent::Click(i)
             });
         }
+        x += button_w + gap;
     }
     event
 }
@@ -1712,7 +1733,7 @@ pub fn toolbar(
     width: f32,
     buttons: &[(Icon, &str, bool)],
 ) -> Option<ToolbarEvent> {
-    if matches!(crate::theme::current().id.as_ref(), "fluent" | "mac") {
+    if crate::theme::branded_workspace() {
         return fluent_toolbar_compact(ui, o, width, buttons);
     }
     let p = ui.painter().clone();
@@ -1729,7 +1750,7 @@ pub fn toolbar(
     );
     // Spacious presets use the UI font; compact presets retain Tahoma labels.
     let fluent = crate::theme::modern_layout();
-    let branded = matches!(crate::theme::current().id.as_ref(), "fluent" | "mac");
+    let branded = crate::theme::branded_workspace();
     let font = if fluent {
         winui::segoe()
     } else {
@@ -1894,7 +1915,14 @@ pub fn toolbar(
                 p.rect_stroke(
                     r,
                     hover_radius,
-                    egui::Stroke::new(1.0, border_c),
+                    egui::Stroke::new(
+                        1.0,
+                        if crate::theme::layout().borderless_buttons {
+                            Color32::TRANSPARENT
+                        } else {
+                            border_c
+                        },
+                    ),
                     egui::StrokeKind::Inside,
                 );
             };
@@ -2088,7 +2116,7 @@ pub fn categories(
     let p = ui.painter().clone();
     let fluent = crate::theme::modern_layout();
     let borderless_selection = crate::theme::borderless_selection();
-    let branded = matches!(crate::theme::current().id.as_ref(), "fluent" | "mac");
+    let branded = crate::theme::branded_workspace();
     let row_h = if fluent { 39.0 } else { 16.0 };
     let inset = (row_h - 16.0) / 2.0;
     let heading_h = if fluent { 44.0 } else { 18.0 };

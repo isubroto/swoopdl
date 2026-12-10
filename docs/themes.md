@@ -2,9 +2,9 @@
 
 [← Back to docs index](README.md)
 
-A theme changes how SDL looks and keeps everything where it was: the same windows, menus and
-buttons in the same places, drawn in other colours, shapes and icons. Each theme has a light and
-a dark side.
+A theme controls SDL's colours, fonts, sizes, icons, control styles and layout presets. Each
+theme has a light and dark palette. A custom theme can combine IDM-style dialogs with the modern
+workspace and speed panel, or use modern dialogs with classic controls.
 
 ## Pick one
 
@@ -12,12 +12,10 @@ Open **View → Theme** and click a theme: the whole window changes at once, not
 **View → Dark Mode support** and **View → Always dark** then choose its light or dark side, as
 for the classic look ([Dark mode](getting-started.md#dark-mode)).
 
-The built-in themes are **Classic** (SDL's own look, the default), **Native** (your system's
-accent colour and contrast), **High contrast**, and the style themes **Metro**, **Adwaita**,
-**Breeze**, **Luna**, **Aero** and **Aqua**, each with its own control shapes and icons, and on
-Windows its own title bar. [Getting started](getting-started.md#themes) describes each one; the
-website's [Themes page](https://isubroto.github.io/swoopdl/themes.html) shows them all, light and
-dark.
+The selectable presets are **Swoopdl Fluent** (default), **IDM Classic**, **Win**, **Mac**,
+**Metro**, **Aqua**, and **High contrast**. Use their IDs `fluent`, `classic`, `win`, `mac`,
+`metro`, `aqua`, and `high-contrast` in a custom theme's `inherits` field. Existing files can
+still inherit the retired `adwaita`, `breeze`, `luna`, `aero`, and `native` IDs.
 
 ## Where theme files go
 
@@ -104,8 +102,15 @@ everything else comes from the theme it `inherits`:
 
 ```toml
 name = "Harbour"
-inherits = "classic"
-icons = "color"
+inherits = "fluent"
+icons = "mono"
+
+[layout]
+dialogs = "idm"
+settings = "follow-dialogs"
+workspace = "spacious"
+speed-panel = "history"
+compact-progress = false
 
 [seeds.light]
 background = "#eef3f6"
@@ -121,16 +126,28 @@ accent = "#5cc3e6"
 
 [sizes]
 radius = 6
+"speed.radius" = 8
+"speed.plot-height" = 64
 
 [controls]
 focus = "ring"
+
+[light]
+"speed.trace" = "#0f6c8c"
+"speed.plot" = "#ffffff"
+
+[dark]
+"speed.trace" = "#5cc3e6"
+"speed.plot" = "#0e171d"
 ```
 
 - **`name`** — what **View → Theme** lists; the file's name when there is none.
-- **`inherits`** — the theme yours starts from: `classic` (the default when it's left out), a
-  built-in theme's id (`metro`, `adwaita`, `breeze`, `luna`, `aero`, `aqua`, `high-contrast`), or
-  another theme file in the same folder, by its file name without `.toml`. A file that inherits
-  another can be inherited in turn; a theme can't inherit itself.
+- **`inherits`** — the theme yours starts from. Omit it for `classic`. Use a built-in ID or the
+  ID of a custom theme in the same themes folder. Inheritance can span several themes. Cycles
+  and chains longer than eight custom parents fail to load.
+- **`[layout]`** — choose the dialog, Settings, workspace and progress panel styles. Layout
+  options inherit independently. Win and Mac keep their own palettes with the same speed-panel
+  layout.
 - **`[seeds]`** — a handful of colours (`background`, `surface`, `header`, `text`, `accent`,
   `selection`, `error`, `warning`, `success`) that SDL spreads over every control.
   `[seeds.light]` and `[seeds.dark]` give each side its own.
@@ -145,9 +162,9 @@ focus = "ring"
   original Mac symbols; `icons = "mono"` keeps them readable in light and dark themes.
 - **`contrast = "high"`** — strengthens every edge and text colour on top of the rest.
 
-Supported colour roles, sizes and control styles are defined in
-[themefile.rs](../crates/app/src/themefile.rs). The built-in themes are written the same way:
-[read them on GitHub](https://github.com/isubroto/swoopdl/tree/main/crates/app/assets/themes).
+Use the [theme reference](theme-reference.md) to look up every supported layout setting, control
+style, colour role and size. The [built-in TOML files](../crates/app/assets/themes) also work as
+starting points.
 
 A key SDL doesn't know, or a value it can't read, is skipped and written to SDL's log (the `logs`
 folder beside the themes folder), so a file made for a newer SDL still loads. A file that isn't
@@ -163,21 +180,47 @@ their colours; `-symbolic.svg` and `-symbolic.png` ones, as GNOME and KDE name t
 theme's text colour. An icon the set lacks is drawn as the classic look draws it. The full list of
 names is in [themeicons.rs](https://github.com/isubroto/swoopdl/blob/main/crates/app/src/themeicons.rs) (`NEEDS`).
 
+### Dialogs and speed panel
+
+- Set `dialogs = "idm"` for the original layout or `"modern"` for modern task dialogs. Use
+  `settings = "follow-dialogs"` to match Settings, or choose either style explicitly.
+- Set `speed-panel = "off"` for the status rows, `"summary"` for a speed and ETA panel, or
+  `"history"` for the panel with a 60-second graph.
+- Set `compact-progress = false` to open the full view. Users can switch views while the
+  speed panel is enabled.
+- Use `dialogs.*`, `speed.*`, `progress.*` and `connections.*` colour roles to tune each
+  surface. Dotted keys must be quoted in TOML. Set shared colours in `[colors]` and override
+  either mode in `[light]` or `[dark]`.
+
+The theme API covers SDL's shared painters and the documented layout presets. The OS still draws
+native window elements and system choosers. Task actions, field order within a preset, and geometry
+with no documented size key follow SDL's layout.
+
 ## Make one
 
 1. **View → Theme → Open themes folder**, and make a new `.toml` file there (any text editor).
 2. Start from the example above: change the seeds' colours, then add roles and sizes as you go.
 3. Pick it in **View → Theme**, and look at both sides: **View → Always dark** on and off. Check
    that text is readable and the focus mark visible in both.
+4. Check Add URL, Settings, and the compact and full download views. Resize the progress window
+   and check long labels. Re-select the theme after each edit and look for warnings in SDL's logs.
 
 To ask an AI assistant for a theme, provide the example above and the built-in theme files,
 then describe the colours and controls you want.
 
 ## Share it
 
-Made something others would like? Open a
-[pull request](https://github.com/isubroto/swoopdl/pulls) that adds it to
-`crates/app/assets/themes`, with:
+Share a single TOML file when your theme inherits a built-in and uses built-in icons. For a theme
+with artwork, zip its named folder containing `theme.toml` and `icons/`. Recipients should
+extract the folder under **Open themes folder**. Include any custom parent theme and give each
+theme a unique ID. Keep that ID stable across updates so users retain their selection.
+
+Include a README with the theme name, author, license and minimum SDL version. Include
+screenshots of both modes and list any parent themes. For artwork, add a `SOURCES.txt` with
+credits and license details. These packages can be shared as files today.
+
+To propose a built-in preset, open a [pull request](https://github.com/isubroto/swoopdl/pulls)
+that adds it to `crates/app/assets/themes`, with:
 
 - the `.toml` file, and its folder of icons if it has one;
 - screenshots of the main window in its light and its dark side;

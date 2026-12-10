@@ -78,11 +78,8 @@ pub fn tahoma() -> FontId {
     if modern_dialog_font() {
         return segoe();
     }
-    if modern_compact_dialog_font() {
-        return FontId::proportional(13.0);
-    }
-    if matches!(crate::theme::current().id.as_ref(), "fluent" | "win") {
-        return FontId::proportional(13.0);
+    if modern_compact_dialog_font() || crate::theme::layout().modern_dialogs {
+        return FontId::proportional(crate::theme::metrics().font_dialog);
     }
     FontId::new(
         crate::theme::metrics().font_dialog,
@@ -92,8 +89,8 @@ pub fn tahoma() -> FontId {
 
 /// Tahoma Bold −13: the Options pages' header titles.
 pub fn tahoma_bold() -> FontId {
-    if matches!(crate::theme::current().id.as_ref(), "fluent" | "win") {
-        return FontId::proportional(14.0);
+    if crate::theme::layout().modern_dialogs {
+        return FontId::proportional(crate::theme::metrics().font_dialog_bold);
     }
     if modern_compact_dialog_font() {
         return FontId::proportional(13.0);
@@ -106,8 +103,8 @@ pub fn tahoma_bold() -> FontId {
 
 /// Tahoma Bold −16: a window's headline (the browser extension's, the helpers').
 pub fn tahoma_title() -> FontId {
-    if matches!(crate::theme::current().id.as_ref(), "fluent" | "win") {
-        return FontId::proportional(19.0);
+    if crate::theme::layout().modern_dialogs {
+        return FontId::proportional(crate::theme::metrics().font_title);
     }
     FontId::new(
         crate::theme::metrics().font_title,
@@ -513,6 +510,10 @@ fn fit_audit(p: &Painter, drawn: Rect, text: &str) {
     let (file, seen, passes) = &mut *audit;
     let lang = crate::i18n::code();
     let clip = p.clip_rect();
+    let shown = drawn.intersect(clip);
+    if shown.width() <= 0.0 || shown.height() <= 0.0 {
+        return;
+    }
     if (drawn.left() < clip.left() - 1.0 || drawn.right() > clip.right() + 1.0)
         && seen.insert(text.to_owned())
     {
@@ -536,10 +537,6 @@ fn fit_audit(p: &Painter, drawn: Rect, text: &str) {
     let pass = passes.entry(viewport).or_insert((pass_nr, Vec::new()));
     if pass.0 != pass_nr {
         *pass = (pass_nr, Vec::new());
-    }
-    let shown = drawn.intersect(clip);
-    if shown.width() <= 0.0 || shown.height() <= 0.0 {
-        return;
     }
     for (layer, other, other_text) in &pass.1 {
         let both = shown.intersect(*other);
@@ -709,7 +706,7 @@ pub fn label_into(
 
 /// `s` with its single line breaks joined (a space, or nothing between letters of scripts
 /// written without spaces: Chinese, Japanese, Thai…), blank lines kept as paragraph breaks.
-fn reflow(s: &str) -> String {
+pub(crate) fn reflow(s: &str) -> String {
     let spaceless = |c: char| {
         matches!(c as u32,
             0x0E00..=0x0EFF   // Thai, Lao
@@ -1929,7 +1926,7 @@ pub fn field_frame(p: &Painter, rc: Rect, look: FieldLook) {
     );
     // Graphite Current fields use a single flat border. The real keyboard-focus
     // underline is painted independently by `focus_bottom`, never removed.
-    if crate::theme::current().id != "fluent" {
+    if !crate::theme::layout().flat_controls {
         hline(
             p,
             rc.left() + radius,
@@ -1943,11 +1940,15 @@ pub fn field_frame(p: &Painter, rc: Rect, look: FieldLook) {
 /// How far along something is, as IDM shows a download: its green fill on a track (themed: the
 /// track was light in dark mode too), the controls' rounded corners. `fraction` in 0..=1.
 pub fn meter(p: &Painter, rc: Rect, fraction: f32) {
+    meter_with_slim_height(p, rc, fraction, 6.0);
+}
+
+fn meter_with_slim_height(p: &Painter, rc: Rect, fraction: f32, slim_height: f32) {
     let radius = control_radius().min(rc.height() / 4.0).floor();
     let c = crate::theme::colors();
     // Fluent paints a calm, centered progress track; other themes keep their original meters.
-    if matches!(crate::theme::current().id.as_ref(), "fluent" | "win") {
-        let height = rc.height().clamp(0.0, 6.0);
+    if crate::theme::layout().slim_meters {
+        let height = slim_height.max(1.0).min(rc.height());
         if rc.width() <= 0.0 || height <= 0.0 {
             return;
         }
@@ -1984,8 +1985,13 @@ pub fn meter(p: &Painter, rc: Rect, fraction: f32) {
 /// Unlike the small shared `meter`, this one fills an intentionally taller track.
 /// Classic, Win and other themes retain their existing meter rendering.
 pub fn transfer_meter(p: &Painter, rc: Rect, fraction: f32) {
-    if crate::theme::current().id != "fluent" {
-        meter(p, rc, fraction);
+    if !crate::theme::layout().flat_controls {
+        meter_with_slim_height(
+            p,
+            rc,
+            fraction,
+            crate::theme::metrics().transfer_track_height,
+        );
         return;
     }
     if rc.width() <= 0.0 || rc.height() <= 0.0 {
@@ -3648,6 +3654,20 @@ pub fn multiline_light(
             resp
         });
     let resp = out.inner;
+    // The editor's content may be taller than its scrolling field. Publish the field's
+    // visible bounds so assistive tools do not hit the text box over controls below it.
+    let visible = rc.intersect(ui.clip_rect());
+    if visible.is_positive() {
+        ui.ctx().accesskit_node_builder(resp.id, |node| {
+            node.set_bounds(egui::accesskit::Rect {
+                x0: f64::from(visible.left()),
+                y0: f64::from(visible.top()),
+                x1: f64::from(visible.right()),
+                y1: f64::from(visible.bottom()),
+            });
+        });
+    }
+    name_from_caption(&resp);
     // Where the caret took it (typing past the bottom), then the wheel and the bar.
     off = out.state.clamped_offset().y;
     let (total, page) = (out.content_size.y, inner.height());
@@ -3822,7 +3842,18 @@ fn button_face(
         resp
     };
     if resp.has_focus() || (default_focus && ui.ctx().memory(|m| m.focused().is_none())) {
-        focus_ring_round(ui.painter(), rc.shrink(2.0), (radius - 2.0).max(0.0));
+        if crate::theme::layout().borderless_buttons {
+            if keyboard_in_use(ui.ctx()) {
+                let half_width = (rc.width() * 0.2).min(9.0);
+                let marker = Rect::from_center_size(
+                    pos2(rc.center().x, rc.bottom() - 3.0),
+                    vec2(half_width * 2.0, 2.0),
+                );
+                p.rect_filled(marker, 1.0, face.text);
+            }
+        } else {
+            focus_ring_round(p, rc.shrink(2.0), (radius - 2.0).max(0.0));
+        }
     }
     if cut {
         resp.on_hover_text(label.replace('&', ""))
@@ -3855,6 +3886,10 @@ fn paint_button(
         // Mac OS X's push buttons are round at the ends.
         ButtonLook::Aqua => (rc.height() / 2.0).floor(),
     };
+    if crate::theme::layout().borderless_buttons && shape != Shape::DropDown {
+        p.rect_filled(rc, radius, face.fill);
+        return radius;
+    }
     let Some(shine) = Shine::of_button(look) else {
         p.rect_filled(rc, radius, face.fill);
         p.rect_stroke(
@@ -3866,8 +3901,7 @@ fn paint_button(
         // Fluent: one solid face plus one outline, not a simulated raised bottom edge.
         // This shared painter covers buttons in Settings, dialogs, menus and main UI.
         // All event handlers, disabled states and keyboard focus rings remain intact.
-        if crate::theme::current().id != "fluent" && (shape != Shape::Small || rc.height() >= 14.0)
-        {
+        if !crate::theme::layout().flat_controls && (shape != Shape::Small || rc.height() >= 14.0) {
             let inset = if shape == Shape::Small { radius } else { 3.0 };
             hline(
                 p,
@@ -3934,6 +3968,11 @@ struct Face {
 /// A button's colours for `kind` in `state`, from `c` (a theme's variant). The states are
 /// decided here, once for every button: the pressed one flattens its bottom edge.
 fn button_colors(kind: ButtonKind, state: State, c: &crate::palette::Palette) -> Face {
+    let kind = if kind == ButtonKind::Default && crate::theme::layout().borderless_buttons {
+        ButtonKind::Accent
+    } else {
+        kind
+    };
     button_colors_in(kind, state, c, crate::theme::current().controls.button)
 }
 

@@ -8,7 +8,7 @@ Each running download has its own progress window. It opens when the download st
 
 ![The progress window](images/progress.webp)
 
-In Fluent and Win, the progress window opens in compact view with the speed, time left, progress, and download controls. Select **Full view** for connection details, the speed limiter, and completion options. In Fluent, Full view also shows the last 60 seconds of speed readings collected while the window was open.
+In Fluent, Win, and Mac, the progress window opens in compact view with the speed, time left, progress, and download controls. Select **Full view** for connection details, the last 60 seconds of speed readings, the speed limiter, and completion options. A custom theme can choose the panel and the initial view.
 
 The **Download status** tab shows:
 
@@ -158,6 +158,28 @@ In the same window, tick **Limit all downloads together to** and set the speed. 
 Tick **Only while I'm using the computer** to apply it only while you use the mouse or keyboard. After a minute without input, SDL goes back to full speed.
 
 ![Speed Limiter settings](images/speed-limiter.webp)
+
+### Download priority and the 85% target
+
+Measure your internet connection while it is idle. Enter **Measured download Mbps** in
+**Downloads → Speed Limiter → Settings**. SDL shows its combined transfer rate beside a target
+of 85% of that reference. Use the measured speed of the internet connection in Mbps. Enter
+`0` to disable the target.
+
+New HTTP(S) downloads can open additional connections when SDL's aggregate rate stays below the
+target and the server supports byte ranges. With the factory connection setting, priority starts at
+eight connections and can grow to sixteen. Explicit site connection limits, other configured
+connection ceilings, and the server's learned limit still apply. Transfers with an active
+speed cap do not open priority connections. SDL can use capacity above the target.
+
+Enter **Measured upload Mbps** to leave upstream headroom for acknowledgements while a download
+is active. SDL limits its combined torrent uploads to 85% of that upstream reference during this
+time and also honors a lower upload limit you set. Normal upload settings resume after
+downloads stop.
+
+A fast connection can still be bottlenecked by a server, torrent peers, Wi-Fi, a VPN, disk speed,
+or other traffic. The target drives SDL's transfer decisions and provides a reference for the
+measured rate. Link capacity and system resources remain shared with other applications.
 
 ### For one download
 

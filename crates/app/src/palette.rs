@@ -102,6 +102,7 @@ macro_rules! palette {
             pub tree_chevrons: bool,
             /// The progress window's segment bar.
             pub segments: Segments,
+            pub(crate) component_colors: [Option<Color32>; COMPONENT_COLORS.len()],
             $(#[doc = $doc] pub $field: Color32,)*
         }
 
@@ -116,7 +117,7 @@ macro_rules! palette {
             pub fn role(&self, key: &str) -> Option<Color32> {
                 match key {
                     $($key => Some(self.$field),)*
-                    _ => None,
+                    _ => component_color_index(key).and_then(|index| self.component_colors[index]),
                 }
             }
 
@@ -124,7 +125,11 @@ macro_rules! palette {
             pub fn set_role(&mut self, key: &str, c: Color32) -> bool {
                 match key {
                     $($key => { self.$field = c; true })*
-                    _ => false,
+                    _ => {
+                        let Some(index) = component_color_index(key) else { return false };
+                        self.component_colors[index] = Some(c);
+                        true
+                    },
                 }
             }
 
@@ -136,11 +141,42 @@ macro_rules! palette {
                     access_keys_always: dark,
                     tree_chevrons: dark,
                     segments: classic_segments(dark),
+                    component_colors: [None; COMPONENT_COLORS.len()],
                     $($field: if dark { $dark } else { $light },)*
                 }
             }
         }
     };
+}
+
+pub const COMPONENT_COLORS: &[&str] = &[
+    "speed.panel",
+    "speed.border",
+    "speed.plot",
+    "speed.grid",
+    "speed.trace",
+    "speed.text",
+    "speed.muted",
+    "dialogs.header",
+    "dialogs.icon",
+    "dialogs.body",
+    "dialogs.accent",
+    "connections.panel",
+    "connections.border",
+    "connections.stripe",
+    "progress.status-accent",
+    "progress.limiter-accent",
+    "progress.completion-accent",
+];
+
+fn component_color_index(key: &str) -> Option<usize> {
+    COMPONENT_COLORS.iter().position(|name| *name == key)
+}
+
+impl Palette {
+    pub fn component_color(&self, key: &str, fallback: Color32) -> Color32 {
+        self.role(key).unwrap_or(fallback)
+    }
 }
 
 palette! {
@@ -369,6 +405,16 @@ metrics! {
     menu_item_radius: "radius.menu-item", "Corner radius of a menu item under the pointer" = 4.0;
     widget_radius: "radius.egui", "Corner radius of egui's own widgets" = 2.0;
     popup_radius: "radius.popup", "Corner radius of tooltips" = 4.0;
+    speed_radius: "speed.radius", "Corner radius of the speed panel" = 10.0;
+    speed_plot_radius: "speed.plot-radius", "Corner radius of the speed plot" = 4.0;
+    speed_plot_height: "speed.plot-height", "Height of the speed plot (24 to 160 points)" = 44.0;
+    speed_value_size: "speed.value-size", "Font size for full-view speed and ETA (12 to 30 points)" = 25.0;
+    speed_trace_width: "speed.trace-width", "Speed trace line width (0.5 to 6 points)" = 1.8;
+    transfer_track_height: "progress.transfer-height", "Height of the download progress track when slim-meters is enabled" = 6.0;
+    dialog_header_radius: "dialogs.header-radius", "Modern dialog header corner radius" = 12.0;
+    dialog_icon_radius: "dialogs.icon-radius", "Modern dialog icon tile corner radius" = 10.0;
+    dialog_panel_radius: "dialogs.panel-radius", "Modern dialog content card corner radius" = 9.0;
+    connections_radius: "connections.radius", "Connection details card corner radius" = 4.0;
     border: "border", "Width of a control's border" = 1.0;
     focus_line: "focus-line", "Height of a focused text box's accent line" = 2.0;
     chevron_width: "chevron.width", "Stroke width of a drop-down's chevron" = 1.2;
@@ -597,6 +643,131 @@ pub struct Theme {
     pub icon_set: Option<Cow<'static, str>>,
     /// How each kind of control is drawn.
     pub controls: Controls,
+    pub layout: Layout,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeedPanel {
+    Off,
+    Summary,
+    History,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceAccent {
+    None,
+    Fluent,
+    Mac,
+}
+
+/// Presentation options shared by built-in themes and their descendants.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub modern_dialogs: bool,
+    pub settings_dialog: Option<bool>,
+    pub settings_forms: Option<bool>,
+    pub dialog_accents: bool,
+    pub spacious_workspace: bool,
+    pub workspace_accent: WorkspaceAccent,
+    pub selection_marker: bool,
+    pub large_egui_text: bool,
+    pub flat_popups: bool,
+    pub flat_controls: bool,
+    pub borderless_buttons: bool,
+    pub slim_meters: bool,
+    pub variable_ui_font: bool,
+    pub connection_cards: bool,
+    pub connection_stripes: bool,
+    pub speed_panel: SpeedPanel,
+    pub compact_progress: bool,
+}
+
+impl Layout {
+    pub const CLASSIC: Self = Self {
+        modern_dialogs: false,
+        settings_dialog: None,
+        settings_forms: None,
+        dialog_accents: false,
+        spacious_workspace: false,
+        workspace_accent: WorkspaceAccent::None,
+        selection_marker: false,
+        large_egui_text: false,
+        flat_popups: false,
+        flat_controls: false,
+        borderless_buttons: false,
+        slim_meters: false,
+        variable_ui_font: false,
+        connection_cards: false,
+        connection_stripes: false,
+        speed_panel: SpeedPanel::Off,
+        compact_progress: true,
+    };
+
+    pub fn set(&mut self, key: &str, value: &serde_json::Value) -> bool {
+        match key {
+            "dialogs" => match value.as_str() {
+                Some("idm") => self.modern_dialogs = false,
+                Some("modern") => self.modern_dialogs = true,
+                _ => return false,
+            },
+            "settings" => match value.as_str() {
+                Some("idm") => self.settings_dialog = Some(false),
+                Some("modern") => self.settings_dialog = Some(true),
+                Some("follow-dialogs") => self.settings_dialog = None,
+                _ => return false,
+            },
+            "settings-forms" => match value.as_bool() {
+                Some(modern) => self.settings_forms = Some(modern),
+                None => return false,
+            },
+            "workspace" => match value.as_str() {
+                Some("compact") => self.spacious_workspace = false,
+                Some("spacious") => self.spacious_workspace = true,
+                _ => return false,
+            },
+            "workspace-accent" => match value.as_str() {
+                Some("none") => self.workspace_accent = WorkspaceAccent::None,
+                Some("fluent") => self.workspace_accent = WorkspaceAccent::Fluent,
+                Some("mac") => self.workspace_accent = WorkspaceAccent::Mac,
+                _ => return false,
+            },
+            "speed-panel" => match value.as_str() {
+                Some("off") => self.speed_panel = SpeedPanel::Off,
+                Some("summary") => self.speed_panel = SpeedPanel::Summary,
+                Some("history") => self.speed_panel = SpeedPanel::History,
+                _ => return false,
+            },
+            _ => {
+                let target = match key {
+                    "dialog-accents" => &mut self.dialog_accents,
+                    "selection-marker" => &mut self.selection_marker,
+                    "large-egui-text" => &mut self.large_egui_text,
+                    "flat-popups" => &mut self.flat_popups,
+                    "flat-controls" => &mut self.flat_controls,
+                    "borderless-buttons" => &mut self.borderless_buttons,
+                    "slim-meters" => &mut self.slim_meters,
+                    "variable-ui-font" => &mut self.variable_ui_font,
+                    "connection-cards" => &mut self.connection_cards,
+                    "connection-stripes" => &mut self.connection_stripes,
+                    "compact-progress" => &mut self.compact_progress,
+                    _ => return false,
+                };
+                let Some(flag) = value.as_bool() else {
+                    return false;
+                };
+                *target = flag;
+            }
+        }
+        true
+    }
+
+    pub fn modern_settings(self) -> bool {
+        self.settings_dialog.unwrap_or(self.modern_dialogs)
+    }
+
+    pub fn modern_settings_forms(self) -> bool {
+        self.modern_settings() && self.settings_forms.unwrap_or(true)
+    }
 }
 
 impl Theme {
@@ -616,6 +787,7 @@ pub static CLASSIC: Theme = Theme {
     icons: IconStyle::Color,
     icon_set: None,
     controls: Controls::CLASSIC,
+    layout: Layout::CLASSIC,
 };
 
 /// The built-in themes that don't change by themselves, the default first: the classic look

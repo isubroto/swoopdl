@@ -144,18 +144,22 @@ impl Batch {
             Some(Err(e)) => (&[], Some(*e)),
             None => (&[], None),
         };
+        let size = [
+            474.0,
+            387.0 + crate::dialogs::grow_extra(ctx, "batch-intro"),
+        ];
         let outcome = window(
             ctx,
             "batch",
             "Batch download",
-            crate::dialogs::fluent_shell_size([474.0, 387.0]),
+            crate::dialogs::fluent_shell_size(size),
             false,
             LIGHT_BG(),
             |ui, o| {
                 let o = crate::dialogs::fluent_shell_origin(
                     ui,
                     o,
-                    [474.0, 387.0],
+                    size,
                     "Batch download",
                     "Create a sequence of download links",
                 );
@@ -185,21 +189,23 @@ impl Batch {
         why: Option<&'static str>,
     ) -> Outcome<()> {
         let p = ui.painter().clone();
+        let line_height = (winui::tahoma().size + 3.0).max(13.0);
         let lines = winui::paragraph(
             &p,
             o.x + 11.0,
             o.y + 17.0,
-            crate::i18n::t(
+            &winui::reflow(crate::i18n::t(
                 "It's possible to add a group of sequential file names like img001.jpg, img002.jpg, etc.,\nimg100.jpg to SDL download queue. Use the asterisk wildcard for the file name pattern.",
-            ),
+            )),
             LIGHT_TEXT(),
             o.x + 470.0,
-            13.0,
+            line_height,
         );
-        text(
+        let example_y = 17.0 + line_height * lines as f32;
+        let example_lines = winui::paragraph(
             &p,
             o.x + 11.0,
-            o.y + 17.0 + 13.0 * lines as f32,
+            o.y + example_y,
             &crate::i18n::fmt(
                 // i18n: {address} = an example web address with a * in the file name
                 crate::i18n::t("For example:  {address}"),
@@ -209,18 +215,34 @@ impl Batch {
                 )],
             ),
             LIGHT_TEXT(),
+            o.x + 464.0,
+            line_height,
         );
+        let extra =
+            (example_y + line_height * example_lines.saturating_sub(1) as f32 - 58.0).max(0.0);
+        crate::dialogs::grow_px(ui.ctx(), "batch-intro", extra);
+        let o = o + vec2(0.0, extra);
+        let label = |ui: &Ui, key: &str, value: &str, x, baseline, end, color| {
+            let (rect, cut) = winui::text_fit(&p, o.x + x, o.y + baseline, value, color, o.x + end);
+            if cut {
+                winui::full_on_hover(ui, rect, key, value);
+            }
+        };
         // i18n: noun: the web address (URL) pattern
-        text(
-            &p,
-            o.x + 11.0,
-            o.y + 86.0,
-            crate::i18n::t("Address"),
+        let address = crate::i18n::t("Address");
+        let field_left = (11.0 + winui::text_width(&p, address).ceil() + 8.0).clamp(59.0, 160.0);
+        label(
+            ui,
+            "batch-address",
+            address,
+            11.0,
+            86.0,
+            field_left - 5.0,
             LIGHT_TEXT(),
         );
         let edit = winui::edit_light(
             ui,
-            r(o, 59.0, 72.0, 405.0, 21.0),
+            r(o, field_left, 72.0, 464.0 - field_left, 21.0),
             &mut self.address,
             true,
             false,
@@ -310,8 +332,21 @@ impl Batch {
             true,
         );
         let on = self.auth;
+        let color = if on {
+            LIGHT_TEXT()
+        } else {
+            winui::LIGHT_DISABLED()
+        };
         // i18n: noun: the user name for the server (an input box follows)
-        winui::label(&p, o.x + 85.0, o.y + 236.0, crate::i18n::t("Login"), on);
+        label(
+            ui,
+            "batch-login",
+            crate::i18n::t("Login"),
+            23.0,
+            236.0,
+            111.0,
+            color,
+        );
         winui::edit_light(
             ui,
             r(o, 116.0, 221.0, 117.0, 23.0),
@@ -319,7 +354,15 @@ impl Batch {
             on,
             false,
         );
-        winui::label(&p, o.x + 290.0, o.y + 236.0, crate::i18n::t("Password"), on);
+        label(
+            ui,
+            "batch-password",
+            crate::i18n::t("Password"),
+            247.0,
+            236.0,
+            337.0,
+            color,
+        );
         winui::password_light(ui, r(o, 342.0, 221.0, 113.0, 23.0), &mut self.password, on);
 
         // Preview: first, second and last file.

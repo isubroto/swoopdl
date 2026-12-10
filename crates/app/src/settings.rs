@@ -142,6 +142,9 @@ pub struct Settings {
     pub global_limit_on: bool,
     pub global_limit_kb: u64,
     pub global_only_active: bool,
+    /// Measured internet capacity, in decimal megabits per second. Zero disables the reference.
+    pub bandwidth_down_mbps: u32,
+    pub bandwidth_up_mbps: u32,
     /// Options → Connection → "Default max. conn. number" (IDM default 8).
     pub max_connections: u32,
     /// Beyond IDM (issue #12): "Allow more than 32 connections" raises the ceiling of that
@@ -458,6 +461,8 @@ impl Default for Settings {
             limiter_on_startup: false,
             global_limit_on: false,
             global_limit_kb: 500,
+            bandwidth_down_mbps: 0,
+            bandwidth_up_mbps: 0,
             global_only_active: false,
             max_connections: 8,
             many_connections: false,
@@ -736,6 +741,23 @@ impl Settings {
         use sdl_engine::Proxy;
         let profile = self.host_profile(url);
         opts.max_connections = self.connections_for(url);
+        opts.priority = None;
+        if self.bandwidth_down_mbps != 0
+            && matches!(url.scheme(), "http" | "https")
+            && self.connection_override(url).is_none()
+        {
+            let initial = opts.max_connections;
+            // The factory default can grow when link calibration is enabled. Preserve any
+            // other user-selected connection limit as the ceiling.
+            if initial == sdl_engine::Options::default().max_connections {
+                opts.max_connections = (initial * 2).min(self.connection_limit());
+            }
+            opts.priority = Some(sdl_engine::download::DownloadPriority {
+                initial_connections: initial.clamp(1, 8),
+                target_bytes_per_second: bandwidth_target(self.bandwidth_down_mbps),
+                aggregate_rate: None,
+            });
+        }
         opts.max_retries = profile
             .and_then(|profile| profile.retries)
             .unwrap_or_else(|| sdl_engine::Options::default().max_retries);
@@ -905,6 +927,12 @@ impl Settings {
     /// Connections for a download from `url`: a server exception (Options → Connection), else
     /// the default; never more than `connection_limit` (a hand-edited file can hold anything).
     pub fn connections_for(&self, url: &url::Url) -> u32 {
+        self.connection_override(url)
+            .unwrap_or(self.max_connections)
+            .clamp(1, self.connection_limit())
+    }
+
+    fn connection_override(&self, url: &url::Url) -> Option<u32> {
         let host = url.host_str().unwrap_or("").to_ascii_lowercase();
         self.host_profile(url)
             .and_then(|profile| profile.connections)
@@ -914,8 +942,6 @@ impl Settings {
                     .find(|(server, _)| host_matches(&host, server))
                     .map(|(_, n)| *n)
             })
-            .unwrap_or(self.max_connections)
-            .clamp(1, self.connection_limit())
     }
 
     /// The Sites Logins entry for `url`: its site/path is a prefix of the address (without the
@@ -1008,6 +1034,21 @@ impl Settings {
         self.torrent_upload_on
             .then_some(self.torrent_upload_kb.max(1) * 1024)
     }
+
+    /// Leave upstream room for download acknowledgements while a transfer is active.
+    pub fn torrent_upload_budget(&self, downloading: bool) -> Option<u64> {
+        let configured = self.torrent_upload_limit();
+        if !downloading || self.bandwidth_up_mbps == 0 {
+            return configured;
+        }
+        let budget = bandwidth_target(self.bandwidth_up_mbps);
+        Some(configured.map_or(budget, |limit| limit.min(budget)))
+    }
+}
+
+/// 85% of a measured link rate. ISP megabits use decimal units.
+pub fn bandwidth_target(mbps: u32) -> u64 {
+    u64::from(mbps) * 106_250
 }
 
 /// DNS mode numbers (`Settings::dns_mode`) as the engine's.
@@ -1193,6 +1234,30 @@ pub fn own_net() -> sdl_engine::Options {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+
+    #[test]
+    fn calibrated_priority_uses_link_capacity_and_preserves_explicit_limits() {
+        let mut settings = super::Settings {
+            bandwidth_down_mbps: 100,
+            bandwidth_up_mbps: 20,
+            ..Default::default()
+        };
+        let url = url::Url::parse("https://example.test/file").unwrap();
+        let context = sdl_ipc::Command::default();
+        let mut options = sdl_engine::Options::default();
+        settings.apply_host_transfer(&url, &context, &mut options);
+        assert_eq!(options.max_connections, 16);
+        assert_eq!(
+            options.priority.as_ref().unwrap().target_bytes_per_second,
+            10_625_000
+        );
+        assert_eq!(settings.torrent_upload_budget(true), Some(2_125_000));
+        assert_eq!(settings.torrent_upload_budget(false), None);
+        settings.conn_exceptions.push(("example.test".into(), 2));
+        settings.apply_host_transfer(&url, &context, &mut options);
+        assert_eq!(options.max_connections, 2);
+        assert!(options.priority.is_none());
+    }
 
     #[test]
     fn transfer_workspace_preferences_round_trip_independently() {

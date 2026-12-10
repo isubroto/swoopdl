@@ -21,7 +21,7 @@ pub enum Outcome<T> {
 /// The shared spacious task-dialog geometry is used by Swoopdl Fluent and Win.
 /// Preserve the existing Win dialog geometry from Preview 01.
 pub(crate) fn fluent_active() -> bool {
-    matches!(crate::theme::current().id.as_ref(), "fluent" | "win")
+    crate::theme::layout().modern_dialogs
 }
 
 /// A restrained functional accent for the shared Graphite Current dialog header.
@@ -84,11 +84,20 @@ pub(crate) fn fluent_shell_origin(
     let c = crate::theme::colors();
     // Share a quiet graphite header between the download and secondary workflows.
     // Colored leading rails communicate type, without adding texture or new hitboxes.
-    let fluent_brand = crate::theme::current().id == "fluent";
-    p.rect_filled(r(origin, 12.0, 12.0, base[0], 68.0), 12.0, c.egui_widget);
-    p.rect_filled(r(origin, 28.0, 23.0, 44.0, 44.0), 10.0, c.menu_hot);
+    let fluent_brand = crate::theme::layout().dialog_accents;
+    let m = crate::theme::metrics();
+    p.rect_filled(
+        r(origin, 12.0, 12.0, base[0], 68.0),
+        m.dialog_header_radius,
+        c.component_color("dialogs.header", c.egui_widget),
+    );
+    p.rect_filled(
+        r(origin, 28.0, 23.0, 44.0, 44.0),
+        m.dialog_icon_radius,
+        c.component_color("dialogs.icon", c.menu_hot),
+    );
     if fluent_brand {
-        let accent = fluent_flow_accent(title);
+        let accent = c.component_color("dialogs.accent", fluent_flow_accent(title));
         p.rect_filled(r(origin, 12.0, 12.0, 4.0, 68.0), 2.0, accent);
         p.rect_filled(r(origin, 36.0, 23.0, 28.0, 3.0), 1.5, accent);
     }
@@ -111,11 +120,15 @@ pub(crate) fn fluent_shell_origin(
     // The File Info body already contains editable controls: give it a single quiet surface
     // rather than stacking a second container around each existing group box.
     if title == "Download File Info" {
-        p.rect_filled(r(origin, 12.0, 88.0, base[0], base[1]), 12.0, c.egui_panel);
+        p.rect_filled(
+            r(origin, 12.0, 88.0, base[0], base[1]),
+            m.dialog_panel_radius,
+            c.component_color("dialogs.body", c.egui_panel),
+        );
     }
     winui::text_font(
         p,
-        egui::FontId::proportional(20.0),
+        egui::FontId::proportional(m.font_heading),
         origin.x + 88.0,
         origin.y + 41.0,
         crate::i18n::t(title),
@@ -788,13 +801,23 @@ impl AddUrl {
                 let c = crate::theme::colors();
                 // Header is deliberately separate from the form: a shared 44-point icon
                 // tile, 20-point title and quieter supporting text are reused by all flows.
-                p.rect_filled(r(o, 20.0, 18.0, 632.0, 82.0), 12.0, c.egui_widget);
-                if crate::theme::current().id == "fluent" {
-                    p.rect_filled(r(o, 20.0, 18.0, 4.0, 82.0), 2.0, c.accent);
+                let m = crate::theme::metrics();
+                let accent = c.component_color("dialogs.accent", c.accent);
+                p.rect_filled(
+                    r(o, 20.0, 18.0, 632.0, 82.0),
+                    m.dialog_header_radius,
+                    c.component_color("dialogs.header", c.egui_widget),
+                );
+                if crate::theme::layout().dialog_accents {
+                    p.rect_filled(r(o, 20.0, 18.0, 4.0, 82.0), 2.0, accent);
                 }
-                p.rect_filled(r(o, 36.0, 35.0, 48.0, 48.0), 12.0, c.menu_hot);
-                if crate::theme::current().id == "fluent" {
-                    p.rect_filled(r(o, 44.0, 35.0, 32.0, 3.0), 1.5, c.accent);
+                p.rect_filled(
+                    r(o, 36.0, 35.0, 48.0, 48.0),
+                    m.dialog_icon_radius,
+                    c.component_color("dialogs.icon", c.menu_hot),
+                );
+                if crate::theme::layout().dialog_accents {
+                    p.rect_filled(r(o, 44.0, 35.0, 32.0, 3.0), 1.5, accent);
                 }
                 crate::icons::Icon::AddUrl
                     .image(true)
@@ -2466,6 +2489,8 @@ pub struct SpeedSettings {
     pub global_on: bool,
     pub global_kb: String,
     pub only_active: bool,
+    bandwidth_down: String,
+    bandwidth_up: String,
     /// How much taller the note is than IDM's three lines (a longer translation): the rows
     /// below it and the window move down by this much (from the frame before).
     note_extra: f32,
@@ -2478,6 +2503,8 @@ pub struct SpeedChoice {
     pub global_on: bool,
     pub global_kb: u64,
     pub only_active: bool,
+    pub bandwidth_down_mbps: u32,
+    pub bandwidth_up_mbps: u32,
 }
 
 impl SpeedSettings {
@@ -2488,24 +2515,26 @@ impl SpeedSettings {
             global_on: s.global_limit_on,
             global_kb: s.global_limit_kb.to_string(),
             only_active: s.global_only_active,
+            bandwidth_down: s.bandwidth_down_mbps.to_string(),
+            bandwidth_up: s.bandwidth_up_mbps.to_string(),
             note_extra: 0.0,
         }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context) -> Outcome<SpeedChoice> {
+    pub fn show(&mut self, ctx: &egui::Context, current: f64) -> Outcome<SpeedChoice> {
         let extra = self.note_extra;
         window(
             ctx,
             "speed-settings",
             "Speed Limiter settings",
-            fluent_shell_size([453.0, 197.0 + extra]),
+            fluent_shell_size([453.0, 294.0 + extra]),
             false,
             winui::LIGHT_BG(),
             |ui, o| {
                 let o = fluent_shell_origin(
                     ui,
                     o,
-                    [453.0, 197.0 + extra],
+                    [453.0, 294.0 + extra],
                     "Speed Limiter settings",
                     "Set per-file and overall transfer limits",
                 );
@@ -2543,9 +2572,18 @@ impl SpeedSettings {
                 );
                 // Wrapped inside the window (IDM's English runs to x 440); a translation longer than three
                 // lines pushes the rest down and the window grows.
-                let lines =
-                    winui::paragraph(&p, o.x + 11.0, o.y + 47.0, note, black, o.x + 449.0, 13.0);
-                self.note_extra = lines.saturating_sub(3) as f32 * 13.0;
+                let line_height = (winui::tahoma().size + 3.0).max(13.0);
+                let note = winui::reflow(note);
+                let lines = winui::paragraph(
+                    &p,
+                    o.x + 11.0,
+                    o.y + 47.0,
+                    &note,
+                    black,
+                    o.x + 449.0,
+                    line_height,
+                );
+                self.note_extra = (lines.saturating_sub(1) as f32 * line_height - 26.0).max(0.0);
                 let o = o + vec2(0.0, self.note_extra);
                 winui::checkbox_light(
                     ui,
@@ -2562,12 +2600,12 @@ impl SpeedSettings {
                     &mut self.global_on,
                     "Limit all downloads together to",
                     true,
-                    Some(o.x + 196.0),
+                    Some(o.x + 292.0),
                 );
                 let on = self.global_on;
                 winui::number_field(
                     ui,
-                    r(o, 196.0, 116.0, 60.0, 23.0),
+                    r(o, 292.0, 116.0, 60.0, 23.0),
                     &mut self.global_kb,
                     1,
                     9_999_999,
@@ -2576,13 +2614,12 @@ impl SpeedSettings {
                 );
                 let c = if on { black } else { winui::LIGHT_DISABLED() };
                 // i18n: unit after an input box: kilobytes per second
-                winui::text(
-                    &p,
-                    o.x + 264.0,
-                    o.y + 131.0,
-                    crate::i18n::t("KBytes/sec"),
-                    c,
-                );
+                let unit = crate::i18n::t("KBytes/sec");
+                let (rect, cut) =
+                    winui::text_fit(&p, o.x + 360.0, o.y + 131.0, unit, c, o.x + 442.0);
+                if cut {
+                    winui::full_on_hover(ui, rect, "global-limit-unit", unit);
+                }
                 winui::checkbox_light(
                     ui,
                     o + vec2(29.0, 143.0),
@@ -2590,9 +2627,51 @@ impl SpeedSettings {
                     "Only while I'm using the computer",
                     on,
                 );
+                winui::etched_h(&p, o.x + 11.0, o.y + 160.0, 431.0);
+                for (y, label, field) in [
+                    (
+                        169.0,
+                        crate::i18n::t("Measured download Mbps (0 = off)"),
+                        &mut self.bandwidth_down,
+                    ),
+                    (
+                        198.0,
+                        crate::i18n::t("Measured upload Mbps (0 = off)"),
+                        &mut self.bandwidth_up,
+                    ),
+                ] {
+                    let (rect, cut) =
+                        winui::text_fit(&p, o.x + 11.0, o.y + y + 15.0, label, black, o.x + 357.0);
+                    if cut {
+                        winui::full_on_hover(ui, rect, label, label);
+                    }
+                    winui::number_field(
+                        ui,
+                        r(o, 369.0, y, 73.0, 23.0),
+                        field,
+                        0,
+                        100_000,
+                        true,
+                        winui::LIGHT_BG(),
+                    );
+                }
+                let down = winui::number_in(&self.bandwidth_down, 0, 100_000) as u32;
+                if down != 0 {
+                    let target = crate::model::rate(crate::settings::bandwidth_target(down) as f64);
+                    let current = crate::model::rate(current);
+                    let label = crate::i18n::fmt(
+                        crate::i18n::t("SDL: {current} · 85% target: {target}"),
+                        &[("current", &current), ("target", &target)],
+                    );
+                    let (rect, cut) =
+                        winui::text_fit(&p, o.x + 11.0, o.y + 243.0, &label, black, o.x + 442.0);
+                    if cut {
+                        winui::full_on_hover(ui, rect, "bandwidth-target", &label);
+                    }
+                }
                 let ok = winui::button_light(
                     ui,
-                    r(o, 285.0, 164.0, 73.0, 21.0),
+                    r(o, 285.0, 261.0, 73.0, 21.0),
                     "OK",
                     ButtonKind::Default,
                     true,
@@ -2600,7 +2679,7 @@ impl SpeedSettings {
                 .clicked();
                 let cancel = winui::button_light(
                     ui,
-                    r(o, 369.0, 164.0, 73.0, 21.0),
+                    r(o, 369.0, 261.0, 73.0, 21.0),
                     "Cancel",
                     ButtonKind::Normal,
                     false,
@@ -2615,6 +2694,8 @@ impl SpeedSettings {
                         global_on: self.global_on,
                         global_kb: winui::number_in(&self.global_kb, 1, 9_999_999),
                         only_active: self.only_active,
+                        bandwidth_down_mbps: down,
+                        bandwidth_up_mbps: winui::number_in(&self.bandwidth_up, 0, 100_000) as u32,
                     })
                 } else {
                     Outcome::Open

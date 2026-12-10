@@ -1,9 +1,13 @@
 """Integration checks for the public website and its release configuration."""
 import importlib.util
+import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
 from html.parser import HTMLParser
+from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,28 +34,53 @@ class WebsiteBuildTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.output = Path(self.temp.name) / 'site'
 
-    def test_default_build_shows_published_packages_and_winget_lookup_offline(self):
+    def test_offline_build_links_to_latest_release(self):
         self.builder.build(self.output)
-        home = (self.output / 'index.html').read_text('utf-8')
         download = (self.output / 'download.html').read_text('utf-8')
-        self.assertIn('Big downloads.', home)
-        self.assertIn('https://github.com/isubroto/swoopdl/releases', download)
-        self.assertEqual(download.count('data-package'), 3)
-        self.assertIn('<span translate="no">0.2.1</span>', download)
-        for suffix in ('setup.exe', 'macos-arm64-experimental.dmg', 'linux-x86_64.AppImage',
-                       'linux-x86_64.deb', 'linux-x86_64.rpm', 'linux-x86_64.tar.gz'):
-            self.assertIn(f'/releases/download/v0.2.1/Swoopdl-0.2.1-{suffix}', download)
-        self.assertIn('winget search --id SubrotoSaha.sdl --exact --source winget', download)
-        self.assertEqual(download.count('class="package-checksum"'), 6)
-        self.assertIn('17.9 MiB', download)
-        self.assertIn('/v0.2.1/SHA256SUMS.txt', download)
-        self.assertIn('data-download-for="windows"', home)
-        news = (self.output / 'news.html').read_text('utf-8')
-        self.assertIn('<span translate="no">0.2.1</span>', news)
-        self.assertIn(f'<span translate="no">{self.builder.SOURCE_VERSION}</span>', news)
-        self.assertIn('https://sdl.isubroto.com.bd/', home)
-        self.assertNotIn('downloadUrl', home)
+        self.assertIn('https://github.com/isubroto/swoopdl/releases/latest', download)
+        self.assertNotIn('data-package', download)
+        self.assertNotIn('Not published yet', download)
         self.assertEqual((self.output / 'CNAME').read_text().strip(), 'sdl.isubroto.com.bd')
+
+    def test_latest_release_replaces_package_data_across_the_site(self):
+        repository = 'https://github.com/isubroto/swoopdl'
+        api_url = 'https://api.github.com/repos/isubroto/swoopdl/releases/latest'
+        for version in ('2.3.4', '2.3.5'):
+            with self.subTest(version=version):
+                prefix = f'{repository}/releases/download/v{version}/'
+                filename = f'Swoopdl-{version}-setup.exe'
+                response = {'tag_name': 'v' + version, 'assets': [
+                    {'name': filename, 'state': 'uploaded', 'browser_download_url': prefix + filename,
+                     'size': 3 * 2**20, 'digest': 'sha256:' + 'a' * 64},
+                    {'name': 'SHA256SUMS.txt', 'state': 'uploaded', 'browser_download_url': prefix + 'SHA256SUMS.txt'},
+                ]}
+                with patch.object(self.builder, 'urlopen', return_value=io.BytesIO(json.dumps(response).encode())) as request:
+                    release = self.builder.github_release(repository)
+                self.assertEqual(request.call_args.args[0].full_url, api_url)
+                self.builder.build(self.output, {'repository': repository, 'release': release,
+                                                 'winget_id': 'SubrotoSaha.sdl'})
+                home = (self.output / 'index.html').read_text('utf-8')
+                self.assertIn('data-download-for="windows"', home)
+                self.assertIn(prefix + filename, home)
+                self.assertIn('"softwareVersion": "' + version + '"', home)
+                download = (self.output / 'download.html').read_text('utf-8')
+                self.assertEqual(download.count('data-package'), 1)
+                self.assertIn('3.0 MiB', download)
+                self.assertIn('a' * 64, download)
+                self.assertIn(prefix + 'SHA256SUMS.txt', download)
+                self.assertIn('winget search --id SubrotoSaha.sdl --exact --source winget', download)
+                for path in ('faq/index.html', 'help/getting-started.html', 'news.html', 'llms.txt'):
+                    self.assertIn(version, (self.output / path).read_text('utf-8'), path)
+        self.assertNotIn('2.3.4', home)
+
+    def test_github_release_distinguishes_no_release_from_lookup_error(self):
+        repository = 'https://github.com/isubroto/swoopdl'
+        url = 'https://api.github.com/repos/isubroto/swoopdl/releases/latest'
+        with patch.object(self.builder, 'urlopen', side_effect=HTTPError(url, 404, 'Not Found', {}, None)):
+            self.assertEqual(self.builder.github_release(repository), {'version': '', 'assets': {}})
+        with patch.object(self.builder, 'urlopen', side_effect=HTTPError(url, 403, 'Rate limited', {}, None)):
+            with self.assertRaises(HTTPError):
+                self.builder.github_release(repository)
 
     def test_generated_pages_have_no_inherited_branding_or_external_tracking(self):
         self.builder.build(self.output)
@@ -78,6 +107,24 @@ class WebsiteBuildTests(unittest.TestCase):
                 if parts.path.endswith('/'):
                     path = path / 'index.html'
                 self.assertTrue(path.exists(), f'{page.relative_to(self.output)}: {url}')
+
+    def test_developer_manuals_publish_full_docs_and_cross_links(self):
+        self.builder.build(self.output, base_path='/swoopdl')
+        index = (self.output / 'developers/index.html').read_text('utf-8')
+        self.assertIn('href="/swoopdl/contributing.html"', index)
+        self.assertIn('href="/swoopdl/developers/architecture.html"', index)
+        self.assertIn('href="/swoopdl/developers/website.html"', index)
+        guide = (self.output / 'developers/themes.html').read_text('utf-8')
+        self.assertIn('href="/swoopdl/developers/theme-reference.html"', guide)
+        self.assertIn('href="#share-it"', guide)
+        self.assertIn('id="share-it"', guide)
+        self.assertIn('<pre dir="ltr" translate="no"><code>', guide)
+        reference = (self.output / 'developers/theme-reference.html').read_text('utf-8')
+        self.assertIn('<table><thead>', reference)
+        self.assertIn('speed.plot-height</code>', reference)
+        self.assertIn('workspace-accent</code>', reference)
+        contributing = (self.output / 'contributing.html').read_text('utf-8')
+        self.assertIn('cargo clippy --workspace --all-targets --locked -- -D warnings', contributing)
 
     def test_project_pages_keep_assets_navigation_and_locales_under_the_base_path(self):
         import json

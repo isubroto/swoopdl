@@ -26,7 +26,7 @@ This page records where current behavior is implemented. Use it to check documen
 | Help links and update feeds | [Help implementation](../crates/app/src/help.rs) | Repository, website, and support links use optional build-time values. Automatic update checks require a configured feed; a development build may have none. |
 | Command-line entry | [CLI launcher](../crates/cli/src/main.rs), [commands](../crates/cli/src/lib.rs) | `swoopdl-cli` launches the companion app with CLI arguments. Document commands from the parser and current help. |
 | MCP entry | [MCP executable](../crates/mcp/src/main.rs) | The executable serves MCP over standard input/output and forwards requests to the app. Presence does not prove any particular assistant configuration was tested. |
-| Website content | [Site builder](../tools/website/build.py) | `build_help` reads `docs/*.md`; `build_news` separately reads `CHANGELOG.md`. User documentation is not generated from changelog entries. |
+| Website content | [Site builder](../tools/website/build.py), [developer manuals](../tools/website/developer.py) | Help uses curated website copy. Developer pages render a defined set of repository Markdown files. |
 | CI and publication | [CI](../.github/workflows/ci.yml), [release workflow](../.github/workflows/release.yml) | Read current triggers, conditions, and required jobs. A workflow definition alone does not establish a successful release. |
 
 ## Checks for documentation changes

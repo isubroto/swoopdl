@@ -211,10 +211,11 @@
   let raf = 0;
   let scan = 0;
   let lastLayout = -Infinity;
-  // Kept on screen while the keyboard is on it (not after a mouse click: that leaves focus too),
-  // or on the video's player (its own controls).
+  // Fullscreen players may keep focus throughout playback. Keep the overlay up only while
+  // its own controls have keyboard focus. Outside fullscreen, player focus also reveals it.
   const keyboardOn = () =>
-    Boolean(shadow.activeElement && shadow.activeElement.matches(":focus-visible")) || playerFocused();
+    Boolean(shadow.activeElement && shadow.activeElement.matches(":focus-visible")) ||
+    (!document.fullscreenElement && playerFocused());
   let focusedPlayer = null;
   const playerFocused = () =>
     Boolean(video && focusedPlayer && document.activeElement === focusedPlayer &&
@@ -615,7 +616,9 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
       return;
     }
     lastLayout = now;
-    const onButton = root.matches(":hover");
+    const fullscreen = document.fullscreenElement;
+    const inFullscreen = fullscreen && fullscreen !== video && fullscreen.contains(video);
+    const onButton = !inFullscreen && root.matches(":hover");
     if (!video.isConnected || !eligible(video)) {
       if (!held && lastRect && !isDismissed(video)) held = hold();
       const r = held && held.r;
@@ -664,7 +667,8 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
   function look() {
     scan = 0;
-    if (!active || document.hidden || locallyHidden || dragging || menuOpen || keyboardOn() || root.matches(":hover")) return;
+    if (!active || document.hidden || locallyHidden || dragging || menuOpen || keyboardOn() ||
+        (!document.fullscreenElement && root.matches(":hover"))) return;
     const v = Date.now() - lastMove <= IDLE_MS && videoAt(pointer.x, pointer.y);
     if (!v) return;
     if (panelStale()) {
@@ -991,6 +995,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
     removeEventListener("pointerout", onPointerOut, true);
     removeEventListener("keydown", onTab, true);
     document.removeEventListener("visibilitychange", queueLook);
+    document.removeEventListener("fullscreenchange", onFullscreenChange);
     root.remove();
     allowed = false;
     video = null;
@@ -1028,7 +1033,8 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
       tabOn = 0;
       return;
     }
-    if (video && playerFocused() && root.style.getPropertyValue("display") === "block") {
+    if (video && playerFocused() && allowed && !locallyHidden && eligible(video) && attach()) {
+      show(video);
       go.focus();
       e.preventDefault();
     }
@@ -1040,8 +1046,10 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
       focusedPlayer.focus();
     }
   });
-  document.addEventListener("fullscreenchange", () => {
+  function onFullscreenChange() {
+    if (document.fullscreenElement) lastMove = Date.now();
     if (video && pill.classList.contains("shown")) show(video);
-  });
+  }
+  document.addEventListener("fullscreenchange", onFullscreenChange);
   addEventListener("blur", () => hide());
 })();

@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use crate::palette::{CLASSIC, Metrics, Palette, Theme};
+use crate::palette::{CLASSIC, Layout, Metrics, Palette, Theme, WorkspaceAccent};
 
 static DARK: AtomicBool = AtomicBool::new(true);
 
@@ -43,12 +43,28 @@ pub fn preferred_id(id: &str) -> &str {
 
 /// The spacious workspace layout for modern themes; Mac has independent materials.
 pub fn modern_layout() -> bool {
-    matches!(current().id.as_ref(), "fluent" | "aqua" | "win" | "mac")
+    layout().spacious_workspace
 }
 
 /// These themes use an accent marker for keyboard focus on a selected row.
 pub fn borderless_selection() -> bool {
-    matches!(current().id.as_ref(), "fluent" | "win" | "mac")
+    layout().selection_marker
+}
+
+pub fn layout() -> &'static Layout {
+    &current().layout
+}
+
+pub fn branded_workspace() -> bool {
+    layout().workspace_accent != WorkspaceAccent::None
+}
+
+pub fn fluent_workspace() -> bool {
+    layout().workspace_accent == WorkspaceAccent::Fluent
+}
+
+pub fn mac_workspace() -> bool {
+    layout().workspace_accent == WorkspaceAccent::Mac
 }
 
 /// The active theme.
@@ -634,7 +650,7 @@ fn ui_font() -> Option<Vec<u8>> {
         // Win uses the system-provided Segoe UI Variable when installed on Windows 11.
         // Never bundle or redistribute Microsoft's font; fall back on earlier systems.
         let dir = font_dir();
-        if current().id == "win"
+        if layout().variable_ui_font
             && let Ok(variable) = std::fs::read(dir.join("SegUIVar.ttf"))
         {
             return Some(variable);
@@ -778,7 +794,7 @@ fn load_fonts(ctx: &egui::Context, all: bool) {
             .map(|(ours, _)| *ours)
             .collect();
     };
-    let branded = current().id == "fluent";
+    let branded = fluent_workspace();
     if let Some((old, old_all, old_branded)) = loaded.as_ref()
         && *old_all == all
         && *old_branded == branded
@@ -813,7 +829,7 @@ fn fonts(ctx: &egui::Context, code: &str, all: bool) {
     // Fluent typography: use an already installed Poppins font, never ship or fetch a font.
     // SWOOPDL_UI_FONT_DIR permits a user-provided installation outside the repository.
     // Keep the system and script fonts as fallbacks so mixed scripts and accessibility work.
-    if current().id == "fluent" {
+    if fluent_workspace() {
         let custom = std::env::var_os("SWOOPDL_UI_FONT_DIR").map(std::path::PathBuf::from);
         #[cfg(windows)]
         let user_fonts = std::env::var_os("LOCALAPPDATA")
@@ -935,7 +951,7 @@ fn sharp_text(defs: &mut egui::FontDefinitions) {
 /// egui's text sizes from the theme (tooltips, multi-line boxes).
 fn text_styles(ctx: &egui::Context) {
     let m = metrics();
-    let fluent = matches!(current().id.as_ref(), "fluent" | "win" | "mac");
+    let fluent = layout().large_egui_text;
     let small = if fluent {
         m.font_small.max(12.0)
     } else {
@@ -964,7 +980,29 @@ fn text_styles(ctx: &egui::Context) {
     });
 }
 
+struct ButtonTheme;
+
+impl egui::theme::StyleProvider<egui::widget_style::ButtonStyle> for ButtonTheme {
+    fn style(
+        &mut self,
+        args: &egui::widget_style::StyleArgs<'_>,
+    ) -> egui::widget_style::ButtonStyle {
+        use egui::class::HasClasses as _;
+
+        let mut style: egui::widget_style::ButtonStyle = egui::theme::DefaultStyle.style(args);
+        // The active frame is also egui's focus indicator.
+        if layout().borderless_buttons
+            && !args.classes.has_class(&egui::ComboBox::CLASS)
+            && args.state != egui::widget_style::WidgetState::Active
+        {
+            style.atom_layout.frame.stroke.color = egui::Color32::TRANSPARENT;
+        }
+        style
+    }
+}
+
 pub fn apply(ctx: &egui::Context) {
+    ctx.add_widget_theme::<egui::widget_style::ButtonStyle>(ButtonTheme);
     add_script_fallback(ctx);
     load_fonts(ctx, false);
     // A press held for a while is still a click when let go over the control, as in Windows
@@ -1012,7 +1050,7 @@ pub fn apply_theme(ctx: &egui::Context) {
         if c.egui_widget_border != egui::Color32::TRANSPARENT {
             v.widgets.inactive.bg_stroke = Stroke::new(1.0, c.egui_widget_border);
         }
-        v.window_corner_radius = if matches!(theme.id.as_ref(), "fluent" | "aqua" | "win" | "mac") {
+        v.window_corner_radius = if theme.layout.spacious_workspace {
             radius(m.popup_radius)
         } else {
             CornerRadius::same(0)
@@ -1022,7 +1060,7 @@ pub fn apply_theme(ctx: &egui::Context) {
         v.window_stroke = Stroke::new(1.0, c.egui_window_border);
         // Fluent uses flat layers even for egui-owned tooltips, menus and popups.
         // All other themes retain their native era shadows unchanged.
-        if theme.id == "fluent" {
+        if theme.layout.flat_popups {
             v.window_shadow = egui::epaint::Shadow::NONE;
             v.popup_shadow = egui::epaint::Shadow::NONE;
         }

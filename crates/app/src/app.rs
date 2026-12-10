@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -570,10 +572,6 @@ pub struct App {
     accountant: crate::torrents::Accountant,
     account_at: Instant,
     account_saved: Instant,
-    /// Each running torrent's bytes from peers as last seen (by item id), and the torrents'
-    /// smoothed speed with when it was measured (`torrent_speed`, for the global cap).
-    torrent_fetched: HashMap<u64, u64>,
-    torrent_speed: (f64, Instant),
     /// The torrents' share of the global cap as last set, and when (`apply_global_limit`).
     torrent_cap: (Option<u64>, Instant),
     /// File downloads' smoothed speed, when measured, and the global limiter's byte count
@@ -616,6 +614,8 @@ pub struct App {
     exit_requested: bool,
     /// The global speed cap shared by every download (Speed Limiter settings).
     global: std::sync::Arc<sdl_engine::limiter::Limiter>,
+    /// Measured aggregate traffic, shared with downloads considering priority connections.
+    download_rate: Arc<AtomicU64>,
     /// Connection caps learned per host, shared by every download.
     host_limits: std::sync::Arc<sdl_engine::hosts::HostLimits>,
     /// Scheduler → Download limits: traffic in the window, and what the limit holds back.
@@ -1214,8 +1214,6 @@ impl App {
             accountant: Default::default(),
             account_at: Instant::now(),
             account_saved: Instant::now(),
-            torrent_fetched: HashMap::new(),
-            torrent_speed: (0.0, Instant::now()),
             torrent_cap: (None, Instant::now()),
             file_speed: (0.0, Instant::now(), 0),
             blocklist_busy: Default::default(),
@@ -1238,6 +1236,7 @@ impl App {
             turn_off: None,
             exit_requested: false,
             global: std::sync::Arc::new(sdl_engine::limiter::Limiter::new(None)),
+            download_rate: Arc::new(AtomicU64::new(0)),
             host_limits: Default::default(),
             quota: Default::default(),
             limit_notice: None,
@@ -1386,7 +1385,7 @@ impl App {
                     egui::vec2(1.0, 1.0),
                 ))
                 .center();
-                if crate::theme::current().id == "fluent" {
+                if crate::theme::fluent_workspace() {
                     // Two offset document cards and a transfer arrow, drawn with
                     // static primitives. No textures, animation or repaint loop.
                     let back = egui::Rect::from_center_size(
@@ -1517,7 +1516,7 @@ impl App {
     fn status_strip(&self, ui: &Ui, o: Pos2, w: f32, h: f32, shown: usize) {
         let p = ui.painter();
         let top = o.y + h - strip_height();
-        if crate::theme::current().id == "fluent" {
+        if crate::theme::fluent_workspace() {
             // Quiet status strip: subtle separation, without a boxed dashboard widget.
             let c = crate::theme::colors();
             p.line_segment(
@@ -1546,7 +1545,7 @@ impl App {
         );
         if let Some(right) = self.activity() {
             winui::text_right(p, o.x + w - 10.0, baseline, &right, winui::MUTED());
-        } else if crate::theme::current().id == "fluent" && w > 340.0 {
+        } else if crate::theme::fluent_workspace() && w > 340.0 {
             // i18n: the status strip when no transfer is currently running.
             let idle = crate::i18n::t("No active transfers");
             winui::text_right(p, o.x + w - 12.0, baseline, idle, winui::MUTED());
@@ -2229,8 +2228,9 @@ impl App {
     fn torrent_tick(&mut self) {
         let cfg = crate::torrents::state_dir().and_then(|d| self.settings.torrent_config(d));
         self.torrent_host.set_config(cfg);
+        let downloading = self.items.iter().any(active_download);
         self.torrent_host
-            .set_upload(self.settings.torrent_upload_limit());
+            .set_upload(self.settings.torrent_upload_budget(downloading));
         self.torrent_outcomes();
         self.torrent_accounts();
         self.rss_tick();
@@ -2831,6 +2831,9 @@ impl App {
             ..Options::default()
         };
         self.settings.apply_host_transfer(url, context, &mut opts);
+        if let Some(priority) = &mut opts.priority {
+            priority.aggregate_rate = Some(self.download_rate.clone());
+        }
         RequestParts { headers, opts }
     }
 
@@ -3313,7 +3316,12 @@ impl App {
         let active = true;
         let rate = (s.global_limit_on && (!s.global_only_active || active))
             .then(|| s.global_limit_kb.max(1) * 1024);
-        let torrents = self.torrent_speed();
+        let torrents = self
+            .items
+            .iter()
+            .filter(|i| matches!(i.live.as_ref().map(|l| &l.dl), Some(model::Job::Torrent(_))))
+            .map(Item::rate)
+            .sum();
         let files = self.file_speed();
         // The torrents' limit moves in eighths of the cap, at most every 3 s: librqbit starts
         // each new limit with a second's burst, so following the other side's speed closely
@@ -3363,38 +3371,6 @@ impl App {
         }
         self.file_speed = (speed, now, taken);
         speed
-    }
-
-    /// The torrents' download speed together, bytes/s, smoothed over about two seconds (from
-    /// the bytes librqbit says each fetched; it counts from 0 again each time a torrent
-    /// resumes, so a smaller count is all new).
-    fn torrent_speed(&mut self) -> f64 {
-        let now = Instant::now();
-        let mut seen = HashMap::new();
-        let mut new = 0u64;
-        for i in &self.items {
-            let Some(model::Job::Torrent(run)) = i.live.as_ref().map(|l| &l.dl) else {
-                continue;
-            };
-            let Some(fetched) = run.fetched() else {
-                continue;
-            };
-            if let Some(&before) = self.torrent_fetched.get(&i.id) {
-                new += fetched.checked_sub(before).unwrap_or(fetched);
-            }
-            seen.insert(i.id, fetched);
-        }
-        self.torrent_fetched = seen;
-        let dt = now.duration_since(self.torrent_speed.1).as_secs_f64();
-        self.torrent_speed.1 = now;
-        if dt > 0.0 {
-            let k = 1.0 - (-dt / 2.0).exp();
-            self.torrent_speed.0 += (new as f64 / dt - self.torrent_speed.0) * k;
-        }
-        if self.torrent_fetched.is_empty() {
-            self.torrent_speed.0 = 0.0;
-        }
-        self.torrent_speed.0
     }
 
     /// Progress of all running downloads together (bytes done / bytes in all), None when
@@ -7787,7 +7763,7 @@ impl App {
             let width = (w - list_left - 7.0).max(0.0);
             let c = crate::theme::colors();
             let p = ui.painter();
-            let branded = matches!(crate::theme::current().id.as_ref(), "fluent" | "mac");
+            let branded = crate::theme::branded_workspace();
             let panel = winui::rect(egui::Rect::from_min_size(
                 pos2(left, top),
                 egui::vec2(width, header_height),
@@ -7849,7 +7825,7 @@ impl App {
             let font = if compact {
                 winui::segoe()
             } else {
-                egui::FontId::proportional(20.0)
+                egui::FontId::proportional(crate::theme::metrics().font_heading)
             };
             let text_width = (width
                 - heading_inset
@@ -7861,29 +7837,31 @@ impl App {
                     18.0
                 })
             .max(0.0);
+            let subtitle = crate::i18n::t("Manage downloaded files, queues and transfers");
+            let subtitle_font = winui::segoe();
+            let show_subtitle = !compact
+                && winui::text_width_font(p, subtitle_font.clone(), subtitle) <= text_width;
             let shown = winui::ellipsize(p, &font, &title, text_width);
+            let title_baseline = if show_subtitle {
+                top + 30.0
+            } else {
+                winui::baseline_in(top + control_top, control_height)
+            };
             winui::text_font(
                 p,
                 font,
                 left + heading_inset,
-                top + if compact { 26.0 } else { 30.0 },
+                title_baseline,
                 &shown,
                 c.text,
             );
-            if !compact {
-                let subtitle_font = winui::segoe();
-                let subtitle = winui::ellipsize(
-                    p,
-                    &subtitle_font,
-                    crate::i18n::t("Manage downloaded files, queues and transfers"),
-                    text_width,
-                );
+            if show_subtitle {
                 winui::text_font(
                     p,
                     subtitle_font,
                     left + heading_inset,
                     top + 52.0,
-                    &subtitle,
+                    subtitle,
                     c.muted,
                 );
             }
@@ -10084,7 +10062,8 @@ impl App {
             }
         }
         if let Some(d) = &mut self.speed_settings {
-            match d.show(ctx) {
+            let rate = self.download_rate.load(Ordering::Relaxed) as f64;
+            match d.show(ctx, rate) {
                 Outcome::Open => {}
                 Outcome::Closed => self.speed_settings = None,
                 Outcome::Done(c) => {
@@ -10093,6 +10072,8 @@ impl App {
                     self.settings.global_limit_on = c.global_on;
                     self.settings.global_limit_kb = c.global_kb;
                     self.settings.global_only_active = c.only_active;
+                    self.settings.bandwidth_down_mbps = c.bandwidth_down_mbps;
+                    self.settings.bandwidth_up_mbps = c.bandwidth_up_mbps;
                     self.speed_settings = None;
                     self.apply_speed_limit();
                     self.dirty = true;
@@ -10289,6 +10270,13 @@ impl App {
         self.poll(ctx);
         self.tick_file_refresh(ctx);
         self.poll_remote_torrents();
+        let rate: f64 = self
+            .items
+            .iter()
+            .filter(|item| active_download(item))
+            .map(Item::rate)
+            .sum();
+        self.download_rate.store(rate as u64, Ordering::Relaxed);
         // What failed in any window, told here (dialogs::tell).
         if let Some((title, text)) = dialogs::told().pop() {
             self.notice = Some((title, text));
@@ -10541,6 +10529,10 @@ fn share(cap: u64, other: f64) -> u64 {
         cap.saturating_sub(other as u64)
     };
     rest.max(half).max(1024)
+}
+
+fn active_download(item: &Item) -> bool {
+    item.status == Status::Downloading && item.live.as_ref().is_some_and(|live| !live.seed_only)
 }
 
 #[cfg(test)]

@@ -16,6 +16,18 @@ inherits = "classic"
 icon-set = "mac"
 icons = "mono" # Tint the Mac symbols with the theme's text colour.
 
+[layout]
+dialogs = "modern"
+borderless-buttons = true
+workspace = "spacious"
+settings = "modern"
+workspace-accent = "mac"
+selection-marker = true
+large-egui-text = true
+connection-cards = true
+connection-stripes = true
+speed-panel = "history"
+
 [controls]
 button = "fluent"
 check = "fluent"
@@ -26,6 +38,7 @@ caption = "system"
 focus = "ring"
 
 [sizes]
+"connections.radius" = 8
 radius = 10
 "radius.button" = 14   # >= half the button height reads as the macOS 26/27 capsule; lower it if your painter does not clamp.
 "radius.part" = 8
@@ -38,6 +51,10 @@ radius = 10
 "list.header" = 30
 "font.ui" = 14
 "font.ui.bold" = 14
+"font.dialog" = 13
+"font.dialog.bold" = 14
+"font.title" = 19
+"font.heading" = 20
 "font.body" = 14
 "font.small" = 12
 
@@ -64,6 +81,7 @@ warning = "#FF9F0A"
 success = "#30D158"
 
 [light]
+"speed.trace" = "#0D728A"
 tree-chevrons = true
 # Sidebar and content
 tree = "#EFEFF1"
@@ -162,6 +180,7 @@ link = "#0068DA"
 "scroll.thumb.pressed" = "#86868B"
 
 [dark]
+"speed.trace" = "#65D0CA"
 tree-chevrons = true
 tree = "#242426"
 "tree.frame" = "#3A3A3C"

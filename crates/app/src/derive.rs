@@ -203,6 +203,7 @@ pub fn derive(s: &Seeds) -> Palette {
         access_keys_always: false,
         tree_chevrons: dark,
         segments,
+        component_colors: [None; crate::palette::COMPONENT_COLORS.len()],
         window: bg,
         text,
         text_disabled: disabled,

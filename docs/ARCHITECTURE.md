@@ -2,7 +2,7 @@
 
 How Swoopdl's pieces fit together.
 
-For implementation evidence, defaults, and packaging availability, see the [documentation source map](SOURCE_GUIDE.md). The website's help pages come from `docs/*.md`; its changelog-derived news page is a separate output. Source inspection establishes implementation, while tests and package inspection establish what was verified and shipped.
+For implementation evidence, defaults, and packaging availability, see the [documentation source map](SOURCE_GUIDE.md). The website publishes selected repository manuals in its developer section and uses curated copy for its help pages. Source inspection establishes implementation. Tests and package inspection establish what was verified and shipped.
 
 ## Crates
 
@@ -23,8 +23,8 @@ For implementation evidence, defaults, and packaging availability, see the [docu
 | `crates/torrent` | `sdl-torrent` | BitTorrent and magnet links through librqbit |
 | `crates/labserver` | `sdl-labserver` | An HTTP Range server with a request log and fault injection, and an FTP/FTPS server with its own faults, for tests and benchmarks |
 | `extension/` | — | The Chromium (MV3) and Firefox extension |
-| `docs/` | — | The user guide and tutorials, this file, the benchmark data; the website makes the guide its help pages, which Help opens |
-| `website/` | — | swoopdl.com's own pages (home, download, features, themes, FAQ); `tools/website/build.py` adds the help from `docs/` and the news from the CHANGELOG, in 22 languages, and GitHub Pages publishes it |
+| `docs/` | — | User guides, tutorials, architecture, theme authoring and reference, and benchmark data |
+| `website/` | — | Public site templates, styles, scripts, assets, and translation catalogs. `tools/website/build.py` generates the site for GitHub Pages. |
 
 Dependencies point inward: `app`, `cli`, `mcp`, `nmhost` and `remote` use `engine` and `ipc`; the engine knows
 nothing of the UI. The app sees the engine only through its events (progress, segment table
@@ -82,7 +82,7 @@ light and a dark palette, metrics, control styles and an icon style (`palette.rs
   `"list.row"`, `"caption"`…), a description and the classic look's light and dark values,
   written out (the classic look isn't derived). The shared painters (`winui.rs`, `chrome.rs`,
   `list.rs`, `scrollbar.rs`) read them through `theme::colors()` and `theme::metrics()` and decide
-  each control's states from them; no painting code holds a colour of its own.
+  each control's states from the shared roles and any component-specific overrides.
 - **Derived palettes.** `derive.rs` makes a whole palette from a few seeds (background, surface,
   text, accent…), mixing every other role in OKLab and keeping WCAG contrast (4.5:1 for text, 3:1
   for edges); High contrast strengthens every edge on top. `native.rs` seeds the Native theme from
@@ -101,7 +101,10 @@ light and a dark palette, metrics, control styles and an icon style (`palette.rs
   `cat-music`…, SVG or PNG at 16, 24, 32 and 48 px, `-symbolic` ones inked in the text colour)
   where the classic look draws its own; a need the set lacks keeps the classic icon.
 
-Where a window puts its controls stays its layout. So do the icons
+The theme's `[layout]` table selects IDM-style or modern dialogs, workspace presentation, and the
+download speed panel. See the [theme authoring guide](themes.md) and [key reference](theme-reference.md).
+
+The system supplies the icons
 before file names (`fileicons.rs`): the Windows shell's system image lists, macOS Finder's
 (NSWorkspace), the Linux desktop's icon theme (`xdgicons.rs`, shared-mime-info and the Icon
 Theme Specification). Each type is looked up once per pixel size, on a background thread. Tango's

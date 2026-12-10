@@ -1018,6 +1018,13 @@ export async function videoFocus(session) {
   if (!(await session.evaluate('document.querySelector("sdl-video-button").parentNode === document.fullscreenElement'))) throw new Error("button is outside fullscreen player");
   await idle();
   if (await shown()) throw new Error("#480: mouse focus keeps the fullscreen video button visible after idle");
+  await session.mouse((fs.l + fs.r) / 2 + 24, (fs.t + fs.b) / 2);
+  const overlay = await until("the fullscreen button after pointer movement", 5000, shown);
+  await session.mouse((overlay.l + overlay.r) / 2, (overlay.t + overlay.b) / 2);
+  await idle();
+  if (await shown()) throw new Error("fullscreen button stayed visible under an idle pointer");
+  await session.mouse((fs.l + fs.r) / 2 + 48, (fs.t + fs.b) / 2);
+  await until("the fullscreen button after leaving its previous position", 5000, shown);
   await session.evaluate("document.exitFullscreen()");
 
   // Tab into the player from a preceding control, without a pointer over the video.

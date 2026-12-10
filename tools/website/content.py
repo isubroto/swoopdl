@@ -23,7 +23,7 @@ FEATURES = [
     ('remote', 'Control from another device.', 'Use the optional remote interface on your local network.', 'browser', 'Remote access is off until enabled. Pair only devices you trust, keep access credentials private, and avoid exposing the service directly to the public internet.'),
     ('server', 'Run without a desktop.', 'A headless mode supports server-based download workflows.', 'terminal', 'Headless and container operation require configuration. Review storage paths, permissions, network exposure, and authentication before starting the service.'),
     ('command-line', 'A place in your workflow.', 'Use command-line tools for repeatable download tasks.', 'terminal', 'Build the CLI from the source checkout and run its help command for the options available in that build. Keep URLs and credentials out of shared shell history.'),
-    ('ai-assistants', 'Connect your own tools.', 'Automation interfaces support integrations with other applications.', 'terminal', 'The source includes automation and MCP support. Enable only the interfaces you need and give connected tools only the access appropriate to your workflow.'),
+    ('ai-assistants', 'Connect AI assistants through MCP.', 'Automation interfaces support integrations with other applications.', 'terminal', 'The source includes automation and MCP support. Enable only the interfaces you need and give connected tools only the access appropriate to your workflow.'),
     ('crash-reports', 'You choose what to share.', 'Review diagnostic information when something goes wrong.', 'shield', 'The application does not automatically send crash reports. Review report contents before sharing. Remove private links and credentials from any report.'),
     ('debrid', 'Bring your supported account.', 'Connect supported debrid services through application settings.', 'link', 'Service availability, account requirements, subscriptions, and limits are set by each provider. Add only accounts you own and review the provider terms.'),
     ('tray', 'Keep the desktop clear.', 'Manage background downloads from the system tray where supported.', 'download', 'Closing a window and quitting the application can behave differently. Review the application tray options before leaving downloads unattended.'),
@@ -36,7 +36,7 @@ FAQ = [
     ('Which operating systems does it support?', 'The application is developed for Windows and Linux. macOS support is experimental. Availability and testing can differ between builds.'),
     ('Does browser integration work automatically?', 'No. Run the local browser setup, approve the extension, and then enable advanced browser integration in Swoopdl. Capture is off by default.'),
     ('Can I resume an interrupted download?', 'For servers that support resuming, Swoopdl saves download state so work can continue after an interruption. The source file must still be available and unchanged.'),
-    ('Does this website track me?', 'No analytics or third-party tracking scripts are included. Your theme preference is stored locally in your browser. A future hosting provider may keep ordinary server logs.'),
+    ('Does this website track me?', 'No analytics or third-party tracking scripts are included. Your theme preference is stored locally in your browser. GitHub Pages hosts this site and may keep ordinary server logs.'),
 ]
 
 HELP = {
@@ -44,18 +44,21 @@ HELP = {
         ('Get the application', '[[PACKAGE_HELP]] If you already have a source checkout, follow its README to build Swoopdl on your operating system.'),
         ('Add your first link', 'Open Swoopdl and choose Add URL. Paste the direct file link, review the destination and file name, then start the download.'),
         ('Stay in control', 'Use pause and resume for supported downloads. Organize related files in a queue, or set a speed limit to leave room for other applications.')]),
-    'browser-integration': ('Your browser. Your choice.', 'Set up browser integration locally, with your approval.', [
+    'browser-integration': ('Your browser. Your choice.', 'Browser integration hands supported downloads to Swoopdl. You can still paste links into the application with Add URL if you skip setup.', [
         ('Start with the local helper', 'Application packages include extension files. Run the browser setup helper provided with your package. It registers the native messaging connection; it does not install a store extension automatically.'),
         ('Chromium browsers', 'Open the browser extensions page, enable Developer mode, and use Load unpacked to select the bundled chromium folder.'),
         ('Firefox', 'Open about:debugging#/runtime/this-firefox, choose Load Temporary Add-on, and select the bundled sdl-firefox.xpi. Load it again after restarting Firefox.'),
-        ('Enable capture when ready', 'In Swoopdl, open Options, then General. Enable Use advanced browser integration and select the browsers you want. Capture starts off disabled. Safari integration is not included.')]),
+        ('Safari on Apple Silicon', 'Open the installed Swoopdl app, then enable the Swoopdl extension in Safari → Settings → Extensions. Experimental builds may require Safari’s developer testing setting.'),
+        ('Enable capture when ready', 'In Swoopdl, open Options, then General. Enable Use advanced browser integration and select the browsers you want. Capture starts off disabled.'),
+        ('Verify the connection', 'Open the Swoopdl toolbar popup and confirm it reports a connection. With capture enabled, download a small file and confirm that it opens in Swoopdl. If it stays in the browser, run the setup helper again and check that the extension and capture are enabled.')]),
     'connections-and-speed': ('Find your comfortable speed.', 'Understand parallel connections, speed limits, and resume.', [
         ('Parallel connections', 'The engine can split a supported file into parts. A server that ignores range requests uses a single connection instead. More connections do not guarantee more speed.'),
         ('Share your bandwidth', 'Set a speed limit when you need room for calls or other applications. A remote server can also limit your transfer rate.'),
         ('Resume with care', 'Keep the partial file and its saved state together. Resuming depends on server support and the original file remaining available and unchanged.')]),
     'queues-and-scheduler': ('Downloads that fit your day.', 'Group files and choose a convenient time to download.', [
         ('Create a queue', 'Put related downloads in a queue and choose how many should run at once.'),
-        ('Choose your window', 'Configure start and stop times in the scheduler. Leave Swoopdl running and make sure the computer stays awake.'),
+        ('Choose your window', 'Configure start and stop times in the scheduler. Leave Swoopdl running and make sure the computer stays awake.', 'the-scheduler-window'),
+        ('Wake the computer to run a queue', 'Set a start time and enable Wake the computer to run a queue. Leave Swoopdl running and the computer asleep. On Windows, the active power plan must allow wake timers.', 'wake-the-computer-to-run-a-queue'),
         ('Review finishing actions', 'If you enable shutdown or another finishing action, check that it will not interrupt other work.')]),
     'troubleshooting': ('Get moving again.', 'A few checks for a download that needs attention.', [
         ('Check the link', 'Open the original source in your browser. Download links can expire or require a sign-in. Refresh the link if needed.'),
@@ -68,7 +71,7 @@ LEGAL = {
     'privacy': ('Your downloads are your business.', 'Privacy', [
         ('This website', 'This website serves its fonts, scripts, and images locally. It includes no analytics, advertising, or tracking scripts. Theme preference is saved in your browser local storage and is not sent to a server.'),
         ('The application', 'The application makes network requests needed for downloads and enabled features. Sources, torrent peers, configured services, and helper-tool providers may receive the connection information needed for those requests. Review a provider privacy policy before using it.'),
-        ('Reports and hosting', 'Crash reports are not automatically uploaded. Review diagnostic information before sharing it. A hosting provider may keep ordinary access logs.')]),
+        ('Reports and hosting', 'Crash reports are not automatically uploaded. Review diagnostic information before sharing it. GitHub Pages hosts this site and may keep ordinary access logs.')]),
     'security': ('A little care goes a long way.', 'Security', [
         ('Get files from their source', 'Download software from a source you trust and compare checksums when available. A matching checksum confirms file integrity, not that a file is harmless.'),
         ('Protect your accounts', 'Keep service credentials and private download links private. Pair only trusted devices with optional remote access and avoid exposing local services publicly.'),

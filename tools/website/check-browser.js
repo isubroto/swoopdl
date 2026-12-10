@@ -18,8 +18,7 @@ async (page) => {
   };
   try {
     await visit('/', 'he');
-    const ready = preview.locator('.queue-art > span').first().locator('small');
-    check(await ready.evaluate(node => !!node.querySelector('[lang="en"]') || node.getAttribute('lang') === 'en'), 'Partial English has explicit language');
+    check(await preview.locator('[data-english-fallback][lang="en"]').count() > 0, 'Partial English has explicit language');
     await choose('ar');
     check(await preview.locator('[data-preview-description]').evaluate(node => !node.hasAttribute('lang')), 'Arabic preview has no stale English language');
     await choose('he');
@@ -29,7 +28,7 @@ async (page) => {
     await preview.locator('.desktop-nav a[href*="features"]').click();
     await preview.waitForFunction(() => document.documentElement.lang === 'bn');
     check(preview.url().includes('lang=bn'), 'Language retained in navigation');
-    const featureLinks = await preview.locator('main .feature-card').evaluateAll(nodes => nodes.map(node => node.href));
+    const featureLinks = await preview.locator('main .feature-card h3 a').evaluateAll(nodes => nodes.map(node => node.href));
     check(featureLinks.length === 26 && new Set(featureLinks).size === 26, 'Every feature appears once after localization');
     await preview.goto('http://127.0.0.1:8765/help/');
     await preview.waitForFunction(() => document.documentElement.lang === 'bn');
@@ -49,11 +48,12 @@ async (page) => {
     check(await preview.locator('html').getAttribute('dir') === 'ltr', 'French direction');
     await choose('en');
     check(await preview.locator('h1').textContent() === 'Help center', 'English restored');
-    const helpLinks = await preview.locator('.help-navigation a').evaluateAll(nodes => nodes.map(node => node.href));
+    const helpLinks = await preview.locator('[data-directory] .help-index-group a').evaluateAll(nodes => nodes.map(node => node.href));
     for (const url of helpLinks) {
       const response = await preview.goto(url);
       check(response.ok(), 'Help route loads: ' + url);
-      check(await preview.locator('.help-navigation a').count() === helpLinks.length, 'Shared help menu: ' + url);
+      if (!new URL(url).pathname.startsWith('/help/')) continue;
+      check(await preview.locator('.help-navigation a').count() === helpLinks.length + 1, 'Shared help menu: ' + url);
       check(await preview.locator('.help-navigation [aria-current="page"]').evaluateAll(nodes =>
         nodes.length === 1 && new URL(nodes[0].href).pathname === location.pathname), 'Current help page: ' + url);
       check(await preview.locator('.help-toc a').evaluateAll(nodes =>
@@ -64,6 +64,19 @@ async (page) => {
     await screenshots.evaluateAll(nodes => nodes.forEach(node => node.loading = 'eager'));
     await preview.waitForFunction(() => [...document.querySelectorAll('.theme-previews img')].every(img => img.naturalWidth));
     check(await screenshots.count() === 14, 'Seven desktop themes in light and dark');
+    check(await preview.locator('.theme-previews img:visible').count() === 7, 'Gallery shows one appearance per theme');
+    await preview.locator('input[value="dark"]').check();
+    await preview.locator('[data-gallery-link]:visible').first().click();
+    check(await preview.locator('.gallery-dialog').evaluate(node => node.open), 'Gallery opens full-size preview');
+    await preview.keyboard.press('Escape');
+    check(await preview.locator('[data-gallery-link]:visible').first().evaluate(node => document.activeElement === node), 'Gallery returns focus');
+    await visit('/help/', 'en');
+    await preview.locator('[data-directory-search]').fill('bandwidth');
+    check(await preview.locator('[data-directory] li:visible').count() === 1, 'Help topic search filters the directory');
+    await visit('/languages.html', 'en');
+    await preview.locator('[data-directory-search]').fill('Bangla');
+    check(await preview.locator('.language-card:visible').count() === 1, 'Language search filters the directory');
+    check(await preview.locator('.language-card:visible [data-language-coverage]').isVisible(), 'Language coverage shown');
     let layouts = 0;
     for (const language of ['en', 'bn', 'ar', 'fr', 'de', 'zh-hans']) {
       for (const path of ['/', '/features/', '/download.html', '/themes.html', '/languages.html', '/help/guide-first-download.html', '/privacy.html', '/404.html']) {

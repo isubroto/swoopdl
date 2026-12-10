@@ -14,8 +14,13 @@
     button.setAttribute('aria-label', tr(dark ? 'Switch to light theme' : 'Switch to dark theme'));
     button.setAttribute('aria-pressed', String(dark));
     button.setAttribute('title', tr(dark ? 'Switch to light theme' : 'Switch to dark theme'));
-    var chromeColor = document.querySelector('meta[name="theme-color"]');
-    if (chromeColor) chromeColor.setAttribute('content', dark ? '#101722' : '#F8FAFC');
+    var manual = root.hasAttribute('data-theme');
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta, index) {
+      var variant = index === 0 ? 'light' : 'dark';
+      meta.media = manual ? (variant === currentTheme() ? 'all' : 'not all') : '(prefers-color-scheme: ' + variant + ')';
+    });
+    var heroSource = document.querySelector('.hero-screenshot source');
+    if (heroSource) heroSource.media = manual ? (dark ? 'all' : 'not all') : '(prefers-color-scheme: dark)';
   }
   if (button) {
     button.hidden = false;
@@ -97,22 +102,99 @@
   }
 
   var mobileNote = document.querySelector('[data-mobile-note]');
-  if (mobileNote) {
-    var agent = navigator.userAgent;
-    var mobile = /android|iphone|ipad|ipod|mobile/i.test(agent) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    mobileNote.hidden = !mobile;
-    if (!mobile) {
-      var platform = '';
-      if (/windows/i.test(agent) && /\bx64\b|WOW64/i.test(agent)) platform = 'windows';
-      else if (/linux/i.test(agent) && /\bx86_64\b/i.test(agent)) platform = 'linux';
-      else if (/macintosh/i.test(agent) && /\b(?:arm64|aarch64)\b/i.test(agent)) platform = 'macos';
-      var card = platform && document.getElementById(platform);
-      var badge = card && card.querySelector('[data-recommended]');
-      if (badge) {
-        badge.hidden = false;
-        card.parentNode.prepend(card);
-      }
+  var agent = navigator.userAgent;
+  var mobile = /android|iphone|ipad|ipod|mobile/i.test(agent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (mobileNote) mobileNote.hidden = !mobile;
+  function recommend(platform) {
+    var card = document.getElementById(platform);
+    var badge = card && card.querySelector('[data-recommended]');
+    if (badge) {
+      badge.hidden = false;
+      card.classList.add('is-recommended');
+      card.parentNode.prepend(card);
+    }
+    var download = document.querySelector('[data-download-for="' + platform + '"]');
+    if (download) {
+      document.querySelector('[data-download-default]').hidden = true;
+      download.hidden = false;
+    }
+  }
+  if (!mobile && (mobileNote || document.querySelector('[data-download-default]'))) {
+    var desktop = /windows/i.test(agent) ? 'windows' : /macintosh/i.test(agent) ? 'macos' :
+      /linux/i.test(agent) ? 'linux' : '';
+    if (desktop && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+      navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness']).then(function (device) {
+        if (device.bitness === '64' && (desktop === 'macos' ? device.architecture === 'arm' : device.architecture === 'x86')) {
+          recommend(desktop);
+        }
+      }).catch(function () { /* Keep the package chooser when architecture is unavailable. */ });
+    } else if (desktop && !/\b(?:arm64|aarch64)\b/i.test(agent) && /\b(?:x64|x86_64|WOW64)\b/i.test(agent) && desktop !== 'macos') {
+      recommend(desktop);
+    } else if (desktop === 'macos' && /\b(?:arm64|aarch64)\b/i.test(agent)) {
+      recommend(desktop);
+    }
+  }
+
+  var helpNavigation = document.querySelector('[data-help-navigation]');
+  if (helpNavigation) {
+    var wideHelp = window.matchMedia('(min-width: 761px)');
+    if (wideHelp.matches) helpNavigation.open = true;
+    wideHelp.addEventListener('change', function () { helpNavigation.open = wideHelp.matches; });
+  }
+
+  document.querySelectorAll('[data-directory]').forEach(function (directory) {
+    var search = directory.querySelector('[data-directory-search]');
+    var groups = directory.querySelectorAll('.help-index-group');
+    var entries = directory.querySelectorAll('.help-index-group li, .language-card');
+    var names = Array.from(entries, function (entry) { return entry.textContent; });
+    search.closest('label').hidden = false;
+    function filterDirectory() {
+      var query = search.value.trim().toLocaleLowerCase();
+      var matches = 0;
+      entries.forEach(function (entry, index) {
+        entry.hidden = !(entry.textContent + ' ' + names[index]).toLocaleLowerCase().includes(query);
+        if (!entry.hidden) matches++;
+      });
+      groups.forEach(function (group) { group.hidden = !group.querySelector('li:not([hidden])'); });
+      directory.querySelector('[data-directory-empty]').hidden = matches > 0;
+    }
+    search.addEventListener('input', filterDirectory);
+    document.addEventListener('swoopdl:language', filterDirectory);
+  });
+
+  var gallery = document.querySelector('[data-gallery]');
+  if (gallery) {
+    var controls = gallery.querySelector('.gallery-controls');
+    var dialog = gallery.querySelector('dialog');
+    var image = dialog.querySelector('img');
+    var trigger;
+    function showPreviews(mode) {
+      controls.querySelector('[value="' + mode + '"]').checked = true;
+      gallery.querySelectorAll('[data-theme-preview]').forEach(function (preview) {
+        preview.hidden = preview.dataset.themePreview !== mode;
+      });
+    }
+    controls.hidden = false;
+    gallery.classList.add('is-filtered');
+    showPreviews(currentTheme());
+    controls.addEventListener('change', function (event) { showPreviews(event.target.value); });
+    if (typeof dialog.showModal === 'function') {
+      gallery.addEventListener('click', function (event) {
+        var link = event.target.closest('[data-gallery-link]');
+        if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        trigger = link;
+        image.src = link.href;
+        image.alt = link.querySelector('img').alt;
+        dialog.showModal();
+      });
+      dialog.querySelector('button').addEventListener('click', function () { dialog.close(); });
+      dialog.addEventListener('click', function (event) { if (event.target === dialog) dialog.close(); });
+      dialog.addEventListener('close', function () {
+        image.removeAttribute('src');
+        trigger.focus();
+      });
     }
   }
   document.querySelectorAll('.desktop-nav a, .mobile-menu nav a').forEach(function (link) {

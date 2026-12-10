@@ -26,7 +26,7 @@ chrono.workspace = true
 craft-atomic.workspace = true
 dirs.workspace = true
 eframe.workspace = true
-egui.workspace = true
+egui = { workspace = true, features = ["experimental"] }
 egui_extras.workspace = true
 image = { workspace = true, features = ["jpeg"] }
 craft-i18n.workspace = true

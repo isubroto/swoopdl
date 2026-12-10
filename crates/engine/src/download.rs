@@ -53,6 +53,8 @@ const FLUSH_HOLD_MAX: usize = 256 << 20;
 const SHED_GRACE: Duration = Duration::from_secs(2);
 const SHED_RATIO: u64 = 4;
 const SHED_LEFT: Duration = Duration::from_secs(2);
+/// Reopen a confirmed HTTP range if the body goes quiet while it still owes bytes.
+const RANGE_IDLE_TIMEOUT: Duration = Duration::from_secs(8);
 /// A download starts with one connection per this many bytes (at most `max_connections`).
 const INITIAL_PIECE: u64 = 64 * 1024;
 /// A pending connection is taken over after this many first-byte times of the probe (and never
@@ -74,6 +76,9 @@ pub struct Options {
     /// Max simultaneous connections. IDM's default is 8 (notes/ENGINE.md §4). Read through
     /// [`Options::connections`], which keeps it in `1..=MAX_CONNECTIONS_UNLOCKED`.
     pub max_connections: u32,
+    /// Give a ranged HTTP download more lanes if its measured rate is below the target.
+    /// `max_connections` stays the hard limit.
+    pub priority: Option<DownloadPriority>,
     /// Smallest half a split may leave. IDM split pieces down to ≤ 12.6 KB (lab S4, D-007).
     pub min_split: u64,
     pub connect_timeout: Duration,
@@ -237,12 +242,21 @@ fn parse_direct_url(text: &str) -> Result<Url, url::ParseError> {
 pub const DEFAULT_USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko";
 
+#[derive(Clone, Debug)]
+pub struct DownloadPriority {
+    pub initial_connections: u32,
+    pub target_bytes_per_second: u64,
+    /// Optional aggregate receive rate for a caller managing several transfers.
+    pub aggregate_rate: Option<Arc<std::sync::atomic::AtomicU64>>,
+}
+
 impl Default for Options {
     fn default() -> Self {
         Options {
             ed2k: Ed2kOptions::default(),
             ed2k_session: None,
             max_connections: 8,
+            priority: None,
             min_split: 12 * 1024,
             connect_timeout: Duration::from_secs(30),
             read_timeout: Duration::from_secs(30),
@@ -377,7 +391,7 @@ pub enum Error {
     /// An FTP server's refusal: its reply code and text.
     #[error("the FTP server answered {code} {text}")]
     FtpReply { code: u32, text: String },
-    /// A network failure outside HTTP (FTP's sessions): `cause` as the system words it.
+    /// A network failure reported directly by the engine or the operating system.
     #[error("{}", describe_net(*.kind, .cause))]
     Net { kind: NetKind, cause: String },
     /// A site's own refusal (Google Drive's quota page, its sign-in wall, a folder link, #34):
@@ -1048,7 +1062,8 @@ impl Download {
                 } else if crate::ftp::is_ftp(&req.url) && opts.capture_guard.is_none() {
                     run_fresh_ftp(req, opts, sh, cancel).await
                 } else {
-                    let mut fallback = MirrorFallback::new(&req.url, &req.dest, &req.headers, &opts);
+                    let mut fallback =
+                        MirrorFallback::new(&req.url, &req.dest, &req.headers, &opts);
                     if let Some(fallback) = &mut fallback
                         && let Some(outcome) = fallback.preselect(&sh, &cancel).await?
                     {
@@ -1151,7 +1166,6 @@ impl Download {
             queue_limit: tokio::sync::watch::Sender::new(queue_limit),
             best_speed: Default::default(),
             flushing: Default::default(),
-            held: Default::default(),
         });
         let task = tokio::spawn(f(shared.clone(), cancel.clone()));
         Download {
@@ -1255,9 +1269,6 @@ struct Shared {
     /// The resume save is flushing the part file to the disk right now (`save_state`): the
     /// connections hold what they receive (`hold_cap`).
     flushing: std::sync::atomic::AtomicBool,
-    /// Bytes received and claimed but not yet written, in the connections' buffers: shown as
-    /// downloaded (they are), but never saved as such.
-    held: std::sync::atomic::AtomicU64,
 }
 
 impl Shared {
@@ -1291,7 +1302,7 @@ impl Shared {
         let mut s = self.view.lock().unwrap().clone();
         s.server = self.seen.lock().unwrap().get();
         if let Some(p) = self.planner.lock().unwrap().as_ref() {
-            s.downloaded = p.downloaded() + self.held.load(Ordering::Relaxed);
+            s.downloaded = p.received();
             s.segments = p
                 .segments()
                 .iter()
@@ -2979,13 +2990,25 @@ async fn supervise(ctx: Arc<Ctx>, first: Option<Body>) -> Result<(), Error> {
     // they would cut it into slivers and fetch some twice (benchmark 2026-10-30: 256 KiB took
     // 13-19 requests; IDM, which ramps up in waves, took 4). Later splits still go down to
     // `min_split` as connections free up.
-    let size = ctx.shared.with_planner(|p| p.size());
+    let (size, received) = ctx.shared.with_planner(|p| (p.size(), p.received()));
     let by_size = u32::try_from(size.div_ceil(INITIAL_PIECE)).unwrap_or(u32::MAX);
     let max = max.min(by_size.max(1)).max(1);
+    let priority = ctx.opts.priority.as_ref().filter(|priority| {
+        ctx.ftp.is_none()
+            && ctx.opts.post.is_none()
+            && priority.target_bytes_per_second > 0
+            && priority.initial_connections.max(2) < max
+    });
+    let initial = priority.map_or(max, |p| p.initial_connections.max(2));
+    let now = tokio::time::Instant::now();
+    let mut sample = (now, received);
+    let interval = Duration::from_secs(1);
+    let mut measure = tokio::time::interval_at(now + interval, interval);
+    measure.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     // A POST the server hasn't shown to take ranges: one connection, until a 206 says the
     // others may follow (a second POST may do the form's work twice).
     let mut held = ctx.wait_for_ranges;
-    while next_id < if held { 1 } else { max } {
+    while next_id < if held { 1 } else { initial } {
         set.spawn(worker(ctx.clone(), next_id, None));
         next_id += 1;
     }
@@ -3001,6 +3024,33 @@ async fn supervise(ctx: Arc<Ctx>, first: Option<Body>) -> Result<(), Error> {
                 while next_id < max {
                     set.spawn(worker(ctx.clone(), next_id, None));
                     next_id += 1;
+                }
+                continue;
+            }
+            () = async { measure.tick().await; }, if priority.is_some() && next_id < max => {
+                let now = tokio::time::Instant::now();
+                let received = ctx.shared.with_planner(|p| p.received());
+                let elapsed = now.duration_since(sample.0).as_secs_f64();
+                let rate = received.saturating_sub(sample.1) as f64 / elapsed;
+                sample = (now, received);
+                let target = priority.expect("the measurement is enabled");
+                let aggregate = target.aggregate_rate.as_ref()
+                    .map_or(0, |rate| rate.load(Ordering::Relaxed));
+                let ceiling = ctx.opts.host_limits.as_ref()
+                    .and_then(|limits| limits.cap(&host))
+                    .map_or(max, |cap| cap.min(max));
+                let left = size.saturating_sub(received);
+                if ctx.ranges.load(Ordering::Relaxed) == RANGES_YES
+                    && !rate_limited(&ctx)
+                    && rate.max(aggregate as f64) < target.target_bytes_per_second as f64
+                    && left as f64 > rate.max((4 * INITIAL_PIECE) as f64)
+                {
+                    let extra = (next_id / 2).max(1);
+                    let wanted = (next_id + extra).min(ceiling);
+                    while next_id < wanted {
+                        set.spawn(worker(ctx.clone(), next_id, None));
+                        next_id += 1;
+                    }
                 }
                 continue;
             }
@@ -3398,7 +3448,23 @@ async fn receive(
                 flush(ctx, id, &mut pos, &mut buf).await?;
                 return Err(Error::Cancelled);
             }
-            n = body.chunk() => n,
+            n = async {
+                if ctx.opts.shed_slow
+                    && ctx.opts.post.is_none()
+                    && matches!(&body, Body::Http(_))
+                    && ctx.ranges.load(Ordering::Relaxed) == RANGES_YES
+                    && ctx.opts.read_timeout > RANGE_IDLE_TIMEOUT
+                {
+                    tokio::time::timeout(RANGE_IDLE_TIMEOUT, body.chunk())
+                        .await
+                        .unwrap_or_else(|_| Err(Error::Net {
+                            kind: NetKind::Timeout,
+                            cause: "HTTP range stopped sending data".into(),
+                        }))
+                } else {
+                    body.chunk().await
+                }
+            } => n,
         };
         let (ended, err) = match next {
             Ok(Some(mut chunk)) => {
@@ -3468,7 +3534,6 @@ async fn receive(
                     limits.working(ctx.target().url.host_str().unwrap_or(""), now);
                 }
                 buf.extend_from_slice(&chunk[..n as usize]);
-                ctx.shared.held.fetch_add(n, Ordering::Relaxed);
                 received += n;
                 if checked.elapsed() >= Duration::from_millis(500) {
                     checked = std::time::Instant::now();
@@ -3539,16 +3604,19 @@ fn note_best(ctx: &Ctx, received: u64, on_net: Duration) {
 /// with the others fails once they are all stuck on slow paths), with a lot left at its pace.
 /// Never while a speed limit makes connections slow on purpose.
 fn should_shed(ctx: &Ctx, id: WorkerId, speed: u64, elapsed: Duration, at: u64) -> bool {
-    let limited = ctx.shared.limiter.get().is_some()
-        || ctx.opts.global.as_ref().is_some_and(|g| g.get().is_some())
-        || ctx.shared.queue_limit.borrow().is_some();
-    if !ctx.opts.shed_slow || limited || elapsed < SHED_GRACE {
+    if !ctx.opts.shed_slow || rate_limited(ctx) || elapsed < SHED_GRACE {
         return false;
     }
     let best = ctx.shared.best_speed.load(Ordering::Relaxed);
     let left = ctx.shared.with_planner(|p| p.room(id, at)).unwrap_or(0);
     speed.saturating_mul(SHED_RATIO) < best
         && left as f64 / speed.max(1) as f64 > SHED_LEFT.as_secs_f64()
+}
+
+fn rate_limited(ctx: &Ctx) -> bool {
+    ctx.shared.limiter.get().is_some()
+        || ctx.opts.global.as_ref().is_some_and(|g| g.get().is_some())
+        || ctx.shared.queue_limit.borrow().is_some()
 }
 
 /// Write the claimed bytes in `buf` at `pos` and commit them. `Some(end)` when the segment is
@@ -3565,14 +3633,12 @@ async fn flush(
         let file = ctx.file.clone();
         let at = *pos;
         let slow = ctx.opts.slow_flush.clone();
-        let written = tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
             let _waits_for_flush = slow.as_ref().map(|s| s.gate.read().unwrap());
             write_all_at(&file, at, &data)
         })
         .await
-        .expect("writer panicked");
-        ctx.shared.held.fetch_sub(n, Ordering::Relaxed);
-        written?;
+        .expect("writer panicked")?;
     }
     *pos += n;
     ctx.shared.conn(id, |c| c.downloaded += n);

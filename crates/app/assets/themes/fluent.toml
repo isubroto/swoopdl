@@ -7,6 +7,20 @@ inherits = "classic"
 icon-set = "fluent"
 icons = "mono"
 
+[layout]
+dialogs = "modern"
+dialog-accents = true
+workspace = "spacious"
+workspace-accent = "fluent"
+selection-marker = true
+large-egui-text = true
+flat-popups = true
+flat-controls = true
+borderless-buttons = true
+slim-meters = true
+connection-cards = true
+speed-panel = "history"
+
 [controls]
 button = "fluent"
 check = "fluent"
@@ -17,6 +31,7 @@ caption = "system"
 focus = "ring"
 
 [sizes]
+"connections.radius" = 10
 # Radius steps by hierarchy. Nested radius <= parent (menu-item 6 in popup 10).
 radius = 6
 "radius.button" = 6
@@ -71,6 +86,7 @@ warning = "#FFA270"
 success = "#6FD0A0"
 
 [light]
+"speed.trace" = "#0D728A"
 tree-chevrons = true
 tree = "#FBFCFC"
 "tree.frame" = "#D3DBE2"
@@ -183,6 +199,7 @@ link = "#25547F"
 "highlight.pressed" = "#CBDBEA"
 
 [dark]
+"speed.trace" = "#65D0CA"
 tree-chevrons = true
 tree = "#171C22"
 "tree.frame" = "#313B47"

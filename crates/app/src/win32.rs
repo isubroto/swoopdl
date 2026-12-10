@@ -22,6 +22,19 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_NCHITTEST, WS_EX_DLGMODALFRAME, WS_THICKFRAME,
 };
 
+/// Ask tray-icon's Explorer-restart handler to register the existing icon again.
+pub(crate) fn reregister_tray_icon(tray: &tray_icon::TrayIcon) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, RegisterWindowMessageW};
+
+    // SAFETY: the message name is NUL-terminated and `tray` owns the target window.
+    unsafe {
+        let message = RegisterWindowMessageW(windows_sys::w!("TaskbarCreated"));
+        if message != 0 {
+            PostMessageW(tray.window_handle(), message, 0, 0);
+        }
+    }
+}
+
 struct Find {
     pid: u32,
     title: Vec<u16>,
@@ -739,7 +752,6 @@ pub fn progress_hide_menu(hwnd: isize, label: Option<&str>) {
         }
     }
 }
-
 
 /// Whether the windows whose title bar is ours are framed without a caption style
 /// ([`caption_less`], #208): on Windows 11 (build 22000 on), which rounds such a window when asked

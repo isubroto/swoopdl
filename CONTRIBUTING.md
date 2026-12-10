@@ -48,11 +48,13 @@ After adding or changing translatable text, regenerate the catalog with `python 
 
 ## Website and guide changes
 
-The site builder turns `docs/*.md` into help pages, reads website content from `website/`, and builds the news page separately from `CHANGELOG.md`.
+The site builder reads curated help and site copy from `tools/website/` and `website/`. It
+publishes selected Markdown manuals as developer documentation. Edit the Markdown source to
+update a developer guide.
 
 ```sh
-python -m pip install markdown==3.10
-python tools/website/build.py
+python tools/website/build.py --offline
+python -m unittest discover -s tools/website -p test_build.py -v
 python tools/shots/make.py check
 ```
 

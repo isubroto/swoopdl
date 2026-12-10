@@ -472,6 +472,16 @@ pub fn parse(
                 None => warnings.push(format!("icons: {value} is not color, mono or accent")),
             },
             "sizes" => sizes(value, &mut theme, &mut warnings),
+            "layout" => match value.as_object() {
+                Some(table) => {
+                    for (key, value) in table {
+                        if !theme.layout.set(key, value) {
+                            warnings.push(format!("layout.{key}: invalid value {value}"));
+                        }
+                    }
+                }
+                None => warnings.push("layout: not a table".into()),
+            },
             "controls" => match value.as_object() {
                 Some(table) => {
                     for (k, v) in table {
@@ -542,7 +552,9 @@ fn seeds(v: &Value, theme: &mut Theme, warnings: &mut Vec<String>) {
             given = true;
         }
         if given {
-            *pal = crate::derive::derive(&s);
+            let mut derived = crate::derive::derive(&s);
+            derived.component_colors = pal.component_colors;
+            *pal = derived;
         }
     }
     for w in found {
@@ -649,6 +661,44 @@ mod tests {
     fn toml_theme(id: &str, text: &str) -> Result<Loaded, String> {
         let v: Value = toml::from_str(text).map_err(|e| e.to_string())?;
         parse(id, &v, |base| load_in(Path::new("nowhere"), base, 1))
+    }
+
+    #[test]
+    fn custom_layout_and_component_colors_inherit_independently() {
+        use crate::palette::SpeedPanel;
+
+        let loaded = toml_theme(
+            "harbour",
+            r##"
+            inherits = "fluent"
+            [layout]
+            dialogs = "idm"
+            speed-panel = "summary"
+            compact-progress = false
+            [dark]
+            "speed.trace" = "#00aa99"
+            [sizes]
+            "speed.plot-height" = 80
+        "##,
+        )
+        .unwrap();
+        assert!(loaded.warnings.is_empty());
+        let theme = loaded.theme;
+        assert!(!theme.layout.modern_dialogs);
+        assert!(!theme.layout.modern_settings());
+        assert!(theme.layout.spacious_workspace);
+        assert!(theme.layout.connection_cards);
+        assert_eq!(theme.layout.speed_panel, SpeedPanel::Summary);
+        assert!(!theme.layout.compact_progress);
+        assert_eq!(theme.metrics.speed_plot_height, 80.0);
+        assert_eq!(
+            theme.dark.role("speed.trace"),
+            palette::parse_hex("#00aa99")
+        );
+        assert_eq!(
+            theme.light.role("speed.trace"),
+            palette::parse_hex("#0d728a")
+        );
     }
 
     #[test]

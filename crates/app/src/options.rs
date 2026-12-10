@@ -324,7 +324,7 @@ impl OptionsDialog {
         let modal = self.sub.is_some() || self.cat_edit.is_some() || self.restore_ask.is_some();
         // The Fluent design keeps the original twelve page painters, but presents them
         // inside a spacious, separate navigation shell. Other themes remain pixel-identical.
-        let fluent = crate::theme::modern_layout();
+        let fluent = crate::theme::layout().modern_settings();
         let client = if fluent {
             crate::dialogs::shown_size(ctx, [1010.0, 720.0])
         } else {
@@ -343,7 +343,7 @@ impl OptionsDialog {
                 let at = ORDER.iter().position(|p| *p == self.page).unwrap_or(0);
                 let by_key = winui::tab_keys(ui, ORDER.len(), at).map(|i| ORDER[i]);
                 let page_o = o;
-                if crate::theme::current().id.as_ref() == "fluent" {
+                if fluent && crate::theme::layout().dialog_accents {
                     graphite_settings_shell(ui, o, client);
                 } else if fluent {
                     let p = ui.painter();
@@ -368,14 +368,22 @@ impl OptionsDialog {
                 }
                 let nav_choice = if fluent {
                     let navigation = r(o, 0.0, 0.0, 229.0, client[1] - 64.0);
+                    let nav_height = 544.0;
+                    let nav_width = navigation.width()
+                        - if nav_height > navigation.height() + 0.5 {
+                            crate::scrollbar::THICK
+                        } else {
+                            0.0
+                        };
                     ui.scope_builder(egui::UiBuilder::new().max_rect(navigation), |ui| {
                         crate::scale::pane(
                             ui,
                             egui::Id::unique("fluent-settings-nav"),
-                            vec2(229.0, 544.0),
+                            vec2(nav_width, nav_height),
                             |ui, origin| {
-                                let _surface = winui::Surface::enter(origin.x, origin.x + 229.0);
-                                fluent_options_nav(ui, origin, self.page)
+                                let _surface =
+                                    winui::Surface::enter(origin.x, origin.x + nav_width);
+                                fluent_options_nav(ui, origin, self.page, nav_width)
                             },
                         )
                     })
@@ -408,10 +416,7 @@ impl OptionsDialog {
                                     && !(matches!(
                                         self.page,
                                         2 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | REMOTE_PAGE
-                                    ) && matches!(
-                                        crate::theme::current().id.as_ref(),
-                                        "win" | "fluent"
-                                    ))
+                                    ) && crate::theme::layout().modern_settings_forms())
                                 {
                                     modern_legacy_page_surface(ui, page_origin, self.page);
                                 }
@@ -419,10 +424,7 @@ impl OptionsDialog {
                                     && !(matches!(
                                         self.page,
                                         2 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | REMOTE_PAGE
-                                    ) && matches!(
-                                        crate::theme::current().id.as_ref(),
-                                        "win" | "fluent"
-                                    )))
+                                    ) && crate::theme::layout().modern_settings_forms()))
                                 .then(winui::ModernCompactDialogFont::enter);
                                 self.paint_page(ui, page_origin, downloads);
                             },
@@ -558,7 +560,7 @@ impl OptionsDialog {
 
     fn general(&mut self, ui: &mut Ui, o: Pos2) {
         let p = ui.painter().clone();
-        let fluent = crate::theme::modern_layout();
+        let fluent = crate::theme::layout().modern_settings();
         header(
             ui,
             o,
@@ -938,7 +940,7 @@ impl OptionsDialog {
     }
 
     fn file_types(&mut self, ui: &mut Ui, o: Pos2) {
-        if crate::theme::modern_layout() {
+        if crate::theme::layout().modern_settings() {
             self.file_types_modern(ui, o);
             return;
         }
@@ -1185,7 +1187,7 @@ impl OptionsDialog {
     }
 
     fn save_to(&mut self, ui: &mut Ui, o: Pos2, downloads: &std::path::Path) {
-        if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") {
+        if crate::theme::layout().modern_settings_forms() {
             self.save_to_modern(ui, o, downloads);
             return;
         }
@@ -1715,7 +1717,7 @@ impl OptionsDialog {
     }
 
     fn downloads(&mut self, ui: &mut Ui, o: Pos2) {
-        if crate::theme::modern_layout() {
+        if crate::theme::layout().modern_settings() {
             self.downloads_modern(ui, o);
             return;
         }
@@ -1864,7 +1866,7 @@ impl OptionsDialog {
     }
 
     fn connection(&mut self, ui: &mut Ui, o: Pos2) {
-        if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") {
+        if crate::theme::layout().modern_settings_forms() {
             self.connection_modern(ui, o);
             return;
         }
@@ -3078,12 +3080,12 @@ impl OptionsDialog {
     }
 
     fn proxy(&mut self, ui: &mut Ui, o: Pos2) {
-        if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") {
+        if crate::theme::layout().modern_settings_forms() {
             self.proxy_modern(ui, o);
             return;
         }
         let p = ui.painter().clone();
-        let modern = crate::theme::modern_layout();
+        let modern = crate::theme::layout().modern_settings();
         if modern {
             header(
                 ui,
@@ -3367,7 +3369,7 @@ impl OptionsDialog {
             .map(|(_, a)| a.clone())
             .unwrap_or_default();
         let p = ui.painter().clone();
-        let modern = matches!(crate::theme::current().id.as_ref(), "win" | "fluent");
+        let modern = crate::theme::layout().modern_settings_forms();
         if modern {
             settings_card(ui, o, 980.0, 172.0);
             modern_section_title(ui, o, 1020.0, "Network adapter");
@@ -4111,7 +4113,7 @@ impl OptionsDialog {
     /// Accounts (#44, ours): debrid service accounts that download file-host links. The list is
     /// asked in its order; a link goes through the first account whose service takes its host.
     fn accounts(&mut self, ui: &mut Ui, o: Pos2) {
-        if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") {
+        if crate::theme::layout().modern_settings_forms() {
             self.accounts_modern(ui, o);
             return;
         }
@@ -4291,7 +4293,7 @@ impl OptionsDialog {
     }
 
     fn logins(&mut self, ui: &mut Ui, o: Pos2) {
-        if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") {
+        if crate::theme::layout().modern_settings_forms() {
             self.logins_modern(ui, o);
             return;
         }
@@ -4416,7 +4418,7 @@ impl OptionsDialog {
             // i18n: Options → Sites Logins → Cookies for video sites: read the cookies of the browser chosen in the list after it
             "From browser:",
             true,
-            Some(if crate::theme::modern_layout() {
+            Some(if crate::theme::layout().modern_settings() {
                 settings_form_x(o.x, 194.0)
             } else {
                 194.0
@@ -4532,7 +4534,7 @@ impl OptionsDialog {
     /// Archives (ours, #37): extracting archives when their download completes, what becomes
     /// of them, and Link grabber's ways.
     fn archives(&mut self, ui: &mut Ui, o: Pos2) {
-        if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") {
+        if crate::theme::layout().modern_settings_forms() {
             self.archives_modern(ui, o);
             return;
         }
@@ -4672,7 +4674,7 @@ impl OptionsDialog {
     /// Regional (ours): how dates and times are written in the list and the Scheduler, as the
     /// system's region writes them or the user's own way.
     fn regional(&mut self, ui: &mut Ui, o: Pos2) {
-        if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") {
+        if crate::theme::layout().modern_settings_forms() {
             self.regional_modern(ui, o);
             return;
         }
@@ -4829,7 +4831,7 @@ impl OptionsDialog {
     }
 
     fn sounds(&mut self, ui: &mut Ui, o: Pos2) {
-        if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") {
+        if crate::theme::layout().modern_settings_forms() {
             self.sounds_modern(ui, o);
             return;
         }
@@ -4887,7 +4889,7 @@ impl OptionsDialog {
             pos2(list.right() - 1.0, list.bottom() - 1.0),
         );
         let grid = winui::GRID();
-        let modern = crate::theme::modern_layout();
+        let modern = crate::theme::layout().modern_settings();
         let sound_row_h = if modern { 34.0 } else { 17.0 };
         let sounds = &mut self.s.sounds;
         self.sound_rows.name = crate::i18n::t("Sounds");
@@ -5079,7 +5081,7 @@ impl OptionsDialog {
     /// Remote (#141, ours): phones and computers on the local network add and control
     /// downloads from a page SDL serves, once paired with a code shown here.
     fn remote_page(&mut self, ui: &mut Ui, o: Pos2) {
-        if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") {
+        if crate::theme::layout().modern_settings_forms() {
             self.remote_page_modern(ui, o);
             return;
         }
@@ -5353,7 +5355,7 @@ impl OptionsDialog {
             return false;
         };
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
-        if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") {
+        if crate::dialogs::fluent_active() {
             return Self::pair_window_modern(ctx, remote);
         }
         let out = window(
@@ -5607,7 +5609,7 @@ impl OptionsDialog {
                 } else {
                     crate::i18n::mark("New login")
                 };
-                let modern_login = matches!(crate::theme::current().id.as_ref(), "win" | "fluent");
+                let modern_login = crate::dialogs::fluent_active();
                 let out = window(
                     ctx,
                     "opt-login",
@@ -5684,8 +5686,7 @@ impl OptionsDialog {
                 } else {
                     crate::i18n::mark("New exception")
                 };
-                let wide_exception =
-                    matches!(crate::theme::current().id.as_ref(), "win" | "fluent");
+                let wide_exception = crate::dialogs::fluent_active();
                 let out = window(
                     ctx,
                     "opt-exception",
@@ -5902,7 +5903,7 @@ impl OptionsDialog {
                 }
             }
             Sub::Dns(mut e) => {
-                let wide_dns = matches!(crate::theme::current().id.as_ref(), "win" | "fluent");
+                let wide_dns = crate::dialogs::fluent_active();
                 let out = window(
                     ctx,
                     "opt-dns",
@@ -5930,7 +5931,7 @@ impl OptionsDialog {
                 }
             }
             Sub::Account(mut e) => {
-                let modern = matches!(crate::theme::current().id.as_ref(), "win" | "fluent");
+                let modern = crate::dialogs::fluent_active();
                 let out = window(
                     ctx,
                     "opt-account",
@@ -6868,20 +6869,20 @@ fn modern_page_height(page: usize) -> f32 {
     match page {
         0 => 1110.0, // General: browser cards after seven switches
         1 => 735.0,  // File types
-        2 if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") => 790.0,
+        2 if crate::theme::layout().modern_settings_forms() => 790.0,
         2 => 700.0,  // Other themes retain the previous scroll extent
         3 => 1050.0, // Downloads
-        4 if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") => 895.0,
+        4 if crate::theme::layout().modern_settings_forms() => 895.0,
         4 => 700.0, // Other themes retain the previous scroll extent
-        5 if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") => 1250.0,
+        5 if crate::theme::layout().modern_settings_forms() => 1250.0,
         5 => 750.0, // Proxy / Socks classic layout
-        6 if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") => 960.0,
+        6 if crate::theme::layout().modern_settings_forms() => 960.0,
         6 => 700.0,  // Sites Logins classic layout
         7 => 1035.0, // Accounts: table, routing, security guidance
         8 => 745.0,  // Sounds: full event list and actions
         9 => 855.0,  // Regional: separate local-format fields and preview
         10 => 900.0, // Archives: extraction and Link grabber cards
-        REMOTE_PAGE if matches!(crate::theme::current().id.as_ref(), "win" | "fluent") => 1010.0,
+        REMOTE_PAGE if crate::theme::layout().modern_settings_forms() => 1010.0,
         REMOTE_PAGE => 830.0, // Remote classic layout
         _ => 720.0,
     }
@@ -6894,7 +6895,7 @@ fn modern_page_height(page: usize) -> f32 {
 fn modern_legacy_page_surface(ui: &Ui, o: Pos2, page: usize) {
     let c = crate::theme::colors();
     let p = ui.painter();
-    let branded = crate::theme::current().id.as_ref() == "fluent";
+    let branded = crate::theme::layout().dialog_accents;
     // All nine retained pages receive the same full-width composition; the
     // varying bottom edge leaves room for explanatory text and error states.
     let bottom = match page {
@@ -6933,7 +6934,7 @@ fn settings_scaled_x(value: f32) -> f32 {
 }
 
 fn settings_form_x(x: f32, value: f32) -> f32 {
-    if crate::theme::modern_layout() {
+    if crate::theme::layout().modern_settings() {
         x + settings_scaled_x(value)
     } else {
         x + value
@@ -6941,7 +6942,7 @@ fn settings_form_x(x: f32, value: f32) -> f32 {
 }
 
 fn settings_form_rect(o: Pos2, x: f32, y: f32, w: f32, h: f32) -> Rect {
-    if crate::theme::modern_layout() {
+    if crate::theme::layout().modern_settings() {
         let height = if (20.0..=24.0).contains(&h) {
             h + 3.0
         } else {
@@ -6958,7 +6959,7 @@ fn settings_form_pos(o: Pos2, x: f32, y: f32) -> Pos2 {
 }
 
 fn settings_etched_h(p: &egui::Painter, x: f32, y: f32, width: f32) {
-    let width = if crate::theme::modern_layout() {
+    let width = if crate::theme::layout().modern_settings() {
         width * 1.55
     } else {
         width
@@ -6980,7 +6981,7 @@ fn settings_report(
     grid: bool,
     id: &str,
 ) -> (bool, bool) {
-    let columns: Vec<(&str, f32)> = if crate::theme::modern_layout() {
+    let columns: Vec<(&str, f32)> = if crate::theme::layout().modern_settings() {
         cols.iter()
             .map(|(title, right)| (*title, settings_scaled_x(*right)))
             .collect()
@@ -7016,15 +7017,14 @@ fn graphite_settings_shell(ui: &Ui, o: Pos2, client: [f32; 2]) {
         ],
         egui::Stroke::new(1.0, c.group_line),
     );
-    p.rect_filled(r(o, 245.0, client[1] - 45.0, 3.0, 25.0), 1.5, c.accent);
-    winui::text_font(
-        p,
-        winui::tahoma(),
-        o.x + 262.0,
-        o.y + client[1] - 29.0,
-        crate::i18n::t("Changes are saved when you select OK"),
-        c.muted,
-    );
+    let note = crate::i18n::t("Changes are saved when you select OK");
+    let font = winui::tahoma();
+    // Help begins 181 points from the trailing edge. Leave a gutter before its hitbox.
+    let note_width = client[0] - 181.0 - 12.0 - 262.0;
+    if winui::text_width_font(p, font.clone(), note) <= note_width {
+        p.rect_filled(r(o, 245.0, client[1] - 45.0, 3.0, 25.0), 1.5, c.accent);
+        winui::text_font(p, font, o.x + 262.0, o.y + client[1] - 29.0, note, c.muted);
+    }
 }
 
 /// Restrained semantic icon colors for the Fluent Settings sidebar only.
@@ -7070,7 +7070,7 @@ fn graphite_settings_icon_color(page: usize, selected: bool) -> egui::Color32 {
 /// Full-width card shared by modern options page layouts.
 fn settings_card(ui: &Ui, o: Pos2, y: f32, height: f32) {
     let c = crate::theme::colors();
-    let branded = crate::theme::current().id.as_ref() == "fluent";
+    let branded = crate::theme::layout().dialog_accents;
     let radius = if branded { 10.0 } else { 8.0 };
     let rc = r(o, 16.0, y, 660.0, height);
     ui.painter().rect_filled(rc, radius, c.tab_page);
@@ -7100,7 +7100,7 @@ fn modern_section_title(ui: &mut Ui, o: Pos2, baseline: f32, label: &str) {
     let font = winui::tahoma_bold();
     let full = crate::i18n::t(label);
     let shown = winui::ellipsize(&p, &font, full, 622.0);
-    let branded = crate::theme::current().id.as_ref() == "fluent";
+    let branded = crate::theme::layout().dialog_accents;
     if branded {
         p.circle_filled(
             pos2(winui::mx(o.x + 24.0), o.y + baseline - 7.0),
@@ -7143,7 +7143,7 @@ fn fluent_setting(
     enabled: bool,
 ) -> egui::Response {
     let c = crate::theme::colors();
-    let branded = crate::theme::current().id.as_ref() == "fluent";
+    let branded = crate::theme::layout().dialog_accents;
     let card_radius = if branded { 10.0 } else { 8.0 };
     let rc = r(o, 0.0, 0.0, 660.0, 63.0);
     let response = ui.interact(
@@ -7228,7 +7228,7 @@ fn fluent_setting(
 
 /// Fluent-only settings navigation. Each entry is the existing OptionsDialog page index;
 /// no setting value or save/cancel semantics are changed here.
-fn fluent_options_nav(ui: &mut Ui, o: Pos2, selected: usize) -> Option<usize> {
+fn fluent_options_nav(ui: &mut Ui, o: Pos2, selected: usize, width: f32) -> Option<usize> {
     const NAV: [(usize, &str); 12] = [
         (0, "General"),
         (1, "File types"),
@@ -7245,11 +7245,11 @@ fn fluent_options_nav(ui: &mut Ui, o: Pos2, selected: usize) -> Option<usize> {
     ];
     let p = ui.painter().clone();
     let c = crate::theme::colors();
-    let branded = crate::theme::current().id.as_ref() == "fluent";
+    let branded = crate::theme::layout().dialog_accents;
     let font = winui::segoe();
-    let panel = winui::rect(Rect::from_min_size(o, vec2(229.0, 656.0)));
+    let panel = winui::rect(Rect::from_min_size(o, vec2(width, 656.0)));
     p.rect_filled(panel, 0.0, if branded { c.menubar } else { c.window });
-    let divider_x = winui::mx(o.x + 228.0);
+    let divider_x = winui::mx(o.x + width - 1.0);
     p.line_segment(
         [pos2(divider_x, o.y + 12.0), pos2(divider_x, o.y + 656.0)],
         egui::Stroke::new(1.0, c.group_line),
@@ -7285,14 +7285,13 @@ fn fluent_options_nav(ui: &mut Ui, o: Pos2, selected: usize) -> Option<usize> {
             c.muted,
         );
     } else {
-        winui::text_font(
-            &p,
-            winui::tahoma_title(),
-            o.x + 18.0,
-            o.y + 32.0,
-            crate::i18n::t("Swoopdl Configuration"),
-            c.text,
-        );
+        let title = crate::i18n::t("Swoopdl Configuration");
+        let heading = winui::tahoma_title();
+        let shown = winui::ellipsize(&p, &heading, title, width - 28.0);
+        let rect = winui::text_font(&p, heading, o.x + 18.0, o.y + 32.0, &shown, c.text);
+        if shown != title {
+            winui::full_on_hover(ui, rect, "settings-nav-title", title);
+        }
         winui::text_font(
             &p,
             font.clone(),
@@ -7334,7 +7333,10 @@ fn fluent_options_nav(ui: &mut Ui, o: Pos2, selected: usize) -> Option<usize> {
     let active = selected_next.unwrap_or(selected);
     for (index, (page, title)) in NAV.iter().enumerate() {
         let y = o.y + 70.0 + index as f32 * 38.0;
-        let rc = winui::rect(Rect::from_min_size(pos2(o.x + 10.0, y), vec2(209.0, 37.0)));
+        let rc = winui::rect(Rect::from_min_size(
+            pos2(o.x + 10.0, y),
+            vec2(width - 20.0, 37.0),
+        ));
         let response = ui.interact(
             rc,
             egui::Id::unique(("opt-tab", *page)),
@@ -7418,7 +7420,10 @@ fn fluent_options_nav(ui: &mut Ui, o: Pos2, selected: usize) -> Option<usize> {
             page_icon.paint_at(ui, r(o, 20.0, y - o.y + 10.0, 17.0, 17.0));
         }
         let translated = crate::i18n::t(title);
-        let clipped = winui::ellipsize(&p, &font, translated, 156.0);
+        let clipped = winui::ellipsize(&p, &font, translated, width - 73.0);
+        if clipped != translated {
+            response.clone().on_hover_text(translated);
+        }
         winui::text_font(
             &p,
             font.clone(),
@@ -7521,7 +7526,7 @@ fn tabs(ui: &mut Ui, o: Pos2, page: usize) -> Option<usize> {
     ];
     let p = ui.painter().clone();
     let border = winui::HEADER_LINE();
-    let fluent = crate::theme::modern_layout();
+    let fluent = crate::theme::layout().modern_settings();
     let (g, pr) = (tab_row(&p, &G, false), tab_row(&p, &P, false));
     let first_row = page < 5 || page == REMOTE_PAGE;
     let (front, back): (&[_], &[_]) = if first_row { (&g, &pr) } else { (&pr, &g) };
@@ -7721,8 +7726,8 @@ fn header(
     rule_x1: f32,
 ) {
     let p = ui.painter().clone();
-    let fluent = crate::theme::modern_layout();
-    if crate::theme::current().id.as_ref() == "fluent" {
+    let fluent = crate::theme::layout().modern_settings();
+    if crate::theme::layout().dialog_accents {
         let c = crate::theme::colors();
         let panel = r(o, 16.0, 42.0, 660.0, 59.0);
         p.rect_filled(panel, 10.0, c.header);
@@ -7836,14 +7841,14 @@ fn group(ui: &Ui, o: Pos2, x: f32, y: f32, w: f32, h: f32, caption: &str) {
     let p = ui.painter();
     let full = crate::i18n::t(caption);
     // A caption longer than the box is cut with "..." before its right edge (whole on hover).
-    let caption_width = if crate::theme::modern_layout() {
+    let caption_width = if crate::theme::layout().modern_settings() {
         w * 1.55 - 18.0
     } else {
         w - 18.0
     };
     let caption = winui::ellipsize(p, &winui::tahoma(), full, caption_width);
     let cw = winui::text_width(p, &caption);
-    if crate::theme::modern_layout() {
+    if crate::theme::layout().modern_settings() {
         let rc = settings_form_rect(o, x, y, w, h);
         p.rect_filled(rc, 8.0, crate::theme::colors().tab_page);
         p.rect_stroke(
@@ -8160,7 +8165,7 @@ fn report(
     let rc = winui::rect(rc);
     let left = rc.left();
     let head = rc.top() + 1.0;
-    let modern = crate::theme::modern_layout();
+    let modern = crate::theme::layout().modern_settings();
     let header_height = if modern { 30.0 } else { 23.0 };
     let row_height = if modern { 28.0 } else { 17.0 };
     let divider = winui::HEADER_LINE();
@@ -8383,7 +8388,7 @@ mod tests {
         egui_extras::install_image_loaders(&ctx);
         let mut selected = 0;
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            fluent_options_nav(ui, pos2(0.0, 0.0), selected);
+            fluent_options_nav(ui, pos2(0.0, 0.0), selected, 229.0);
             ui.memory_mut(|m| m.request_focus(egui::Id::unique(("opt-tab", selected))));
         });
         output.textures_delta.clear();
@@ -8401,7 +8406,7 @@ mod tests {
                 modifiers: egui::Modifiers::NONE,
             });
             let mut output = ctx.run_ui(input, |ui| {
-                if let Some(page) = fluent_options_nav(ui, pos2(0.0, 0.0), selected) {
+                if let Some(page) = fluent_options_nav(ui, pos2(0.0, 0.0), selected, 229.0) {
                     selected = page;
                 }
             });

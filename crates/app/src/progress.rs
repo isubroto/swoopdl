@@ -7,6 +7,7 @@ use sdl_engine::download::ConnStatus;
 
 use crate::dialogs::display_path;
 use crate::model::{self, Item, Status, size3};
+use crate::palette::SpeedPanel;
 // Laid out in English pixels: `fill` and `px` make each one where it is on screen (bars fill
 // from the right in a right-to-left interface), `text` starts at an English pen.
 use crate::winui::{self, ButtonKind, fill_l as fill, px_l as px, r, text};
@@ -20,7 +21,6 @@ use history::SpeedHistory;
 
 const COMPACT_SIZE: [f32; 2] = [416.0, 143.0];
 const FULL_WIDTH: f32 = 548.0;
-const WIN_HEADER_HEIGHT: f32 = 44.0;
 
 /// The drawn title bar's height (#63): Windows only, where the frame is ours
 /// (win32::progress_frame); Linux and macOS keep the system's decorations, which take no buttons
@@ -96,10 +96,7 @@ fn seg_rows() -> impl Iterator<Item = (Color32, Color32, Color32)> {
 }
 
 fn themed_connections() -> bool {
-    matches!(
-        crate::theme::current().id.as_ref(),
-        "fluent" | "mac" | "win"
-    )
+    crate::theme::layout().connection_cards
 }
 
 fn progress_canvas(minimum: [f32; 2], viewport: egui::Vec2) -> ([f32; 2], f32) {
@@ -247,7 +244,7 @@ impl Progress {
         Progress {
             id,
             details: true,
-            compact: true,
+            compact: crate::theme::layout().compact_progress,
             focus_view_toggle: false,
             speed_history: SpeedHistory::default(),
             tab: Tab::Status,
@@ -280,11 +277,13 @@ impl Progress {
         crate::crash::window("progress");
         let frac = item.fraction();
         let title = window_title(frac, &item.file_name);
-        let fluent = crate::theme::current().id == "fluent";
+        let panel = crate::theme::layout().speed_panel;
+        let show_telemetry = panel != SpeedPanel::Off;
+        let show_history = panel == SpeedPanel::History;
         let modern = crate::dialogs::fluent_active();
-        let compact = modern && self.compact;
+        let compact = show_telemetry && self.compact;
         let now = ctx.input(|i| i.time);
-        if fluent {
+        if show_history {
             let running = item.status == Status::Downloading;
             self.speed_history
                 .observe(now, running.then(|| item.rate()));
@@ -295,10 +294,8 @@ impl Progress {
         // Fluent separates the tab navigation from the status surface. Reserve actual
         // client height for the shifted controls, rather than painting tabs over data.
         let fluent_drop = if modern { 48.0 } else { 0.0 };
-        let header_height = if fluent {
-            telemetry::HEADER_HEIGHT
-        } else if modern {
-            WIN_HEADER_HEIGHT
+        let header_height = if show_telemetry {
+            telemetry::header_height(show_history)
         } else {
             0.0
         };
@@ -338,7 +335,11 @@ impl Progress {
             .with_resizable(true)
             .with_icon(crate::app_icon())
             .with_maximize_button(false);
-        let placement = if modern { shown } else { [548.0, 412.0] };
+        let placement = if show_telemetry {
+            shown
+        } else {
+            [548.0, 412.0]
+        };
         if let Some(p) = crate::dialogs::place(ctx, key, placement) {
             builder = builder.with_position(p);
         }
@@ -369,21 +370,20 @@ impl Progress {
                     let action = crate::dialogs::scroll(&mut rest, key, body, |ui, o| {
                         let _surface = winui::Surface::enter(o.x, o.x + body[0]);
                         if compact {
-                            telemetry::paint_header(ui, o, body[0], item, None);
+                            telemetry::paint_header(ui, o, body[0], item, true, None);
                             self.view_toggle(ui, o, body[0] - 17.0, 16.0, compact);
                             return self.compact_body(ui, o, item, frac, body[0], body[1]);
                         }
-                        if fluent {
+                        if show_telemetry {
                             telemetry::paint_header(
                                 ui,
                                 o,
                                 body[0],
                                 item,
-                                Some((&self.speed_history, now)),
+                                false,
+                                show_history.then_some((&self.speed_history, now)),
                             );
                             self.view_toggle(ui, o, body[0] - 35.0, 32.0, compact);
-                        } else if modern {
-                            self.view_toggle(ui, o, body[0] - 17.0, 12.0, compact);
                         }
                         self.body(
                             ui,
@@ -391,8 +391,7 @@ impl Progress {
                             item,
                             snap,
                             frac,
-                            body[0],
-                            extra_height,
+                            (body[0], extra_height),
                         )
                     });
                     // The system menu's "Hide to the notification area" (Alt+Space).
@@ -615,8 +614,7 @@ impl Progress {
         item: &Item,
         snap: Option<&Snapshot>,
         frac: Option<f64>,
-        width: f32,
-        extra_height: f32,
+        (width, extra_height): (f32, f32),
     ) -> Action {
         let p = ui.painter().clone();
         let page_growth = if self.details { 0.0 } else { extra_height };
@@ -647,7 +645,7 @@ impl Progress {
 
         // Graphite Current: a noticeably thicker, single-colour transfer bar.
         // Keep the original compact meter and placement for Win and other themes.
-        let (bar_y, bar_h) = if crate::theme::current().id == "fluent" {
+        let (bar_y, bar_h) = if crate::theme::layout().flat_controls {
             (178.0, 20.0)
         } else {
             (180.0, 16.0)
@@ -665,7 +663,7 @@ impl Progress {
             crate::i18n::mark("Show details >>")
         };
         let other_tab = self.tab != Tab::Status;
-        let kind = if crate::theme::current().id == "fluent" {
+        let kind = if crate::theme::layout().dialog_accents {
             // Match the flat Graphite Current action style shown in the approved design.
             ButtonKind::Accent
         } else if other_tab {
@@ -904,7 +902,7 @@ impl Progress {
             if active {
                 // Semantic active-tab marker: teal transfer, amber limiter,
                 // and a violet completion preference tab. The tab rect and ID stay put.
-                let accent = if crate::theme::current().id == "fluent" {
+                let fallback = if crate::theme::layout().dialog_accents {
                     match (crate::theme::dark_surface(), entries[index].0) {
                         (true, Tab::Status) => egui::Color32::from_rgb(101, 208, 202),
                         (false, Tab::Status) => egui::Color32::from_rgb(13, 114, 138),
@@ -916,10 +914,15 @@ impl Progress {
                 } else {
                     c.accent
                 };
+                let key = match entries[index].0 {
+                    Tab::Status => "progress.status-accent",
+                    Tab::Limiter => "progress.limiter-accent",
+                    Tab::Completion => "progress.completion-accent",
+                };
                 p.rect_filled(
                     r(o, *x0 + 9.0, 43.0, (x1 - x0 - 18.0).max(0.0), 3.0),
                     1.5,
-                    accent,
+                    c.component_color(key, fallback),
                 );
             }
             winui::text_font(
@@ -1396,12 +1399,13 @@ fn status_page(
     extra_height: f32,
 ) {
     let p = &ui.painter().clone();
-    let fluent = crate::theme::current().id == "fluent";
+    let show_telemetry = crate::theme::layout().speed_panel != SpeedPanel::Off;
     if crate::dialogs::fluent_active() {
         p.rect_filled(
             r(o, 24.0, 30.0, width - 48.0, 140.0 + extra_height),
-            9.0,
-            crate::theme::colors().egui_widget,
+            crate::theme::metrics().dialog_panel_radius,
+            crate::theme::colors()
+                .component_color("dialogs.body", crate::theme::colors().egui_widget),
         );
     }
     // Long values are cut with "..." at the page edge and shown whole on hover.
@@ -1456,20 +1460,20 @@ fn status_page(
         // i18n: noun: label before the download's state
         (
             crate::i18n::mark("Status"),
-            if fluent { 67.0 } else { 61.0 },
+            if show_telemetry { 67.0 } else { 61.0 },
             102.0,
             status,
         ),
         (
             crate::i18n::mark("File size"),
-            if fluent { 89.0 } else { 80.0 },
+            if show_telemetry { 89.0 } else { 80.0 },
             135.0,
             item.size.map_or(String::new(), size3),
         ),
         (
             // i18n: label before the amount received so far
             crate::i18n::mark("Downloaded"),
-            if fluent { 111.0 } else { 96.0 },
+            if show_telemetry { 111.0 } else { 96.0 },
             135.0,
             downloaded_amount(item, frac),
         ),
@@ -1492,7 +1496,7 @@ fn status_page(
         (
             // i18n: label: whether the server lets a stopped download continue (Yes / No)
             crate::i18n::mark("Resume capability"),
-            if fluent { 133.0 } else { 145.0 },
+            if show_telemetry { 133.0 } else { 145.0 },
             135.0,
             match item.resumable {
                 Some(true) => crate::i18n::t("Yes"),
@@ -1507,7 +1511,7 @@ fn status_page(
     let after = |label: &str| 33.0 + winui::text_width(p, crate::i18n::t(label)).ceil() + 6.0;
     let rows = rows
         .into_iter()
-        .filter(|row| !fluent || !matches!(row.0, "Transfer rate" | "Time left"));
+        .filter(|row| !show_telemetry || !matches!(row.0, "Transfer rate" | "Time left"));
     let column = rows
         .clone()
         .filter(|r| r.2 == 135.0)
@@ -1539,7 +1543,7 @@ fn status_page(
     if item.torrent.is_none() && item.video.is_none() && item.gallery.is_none() {
         // i18n: label before where a download's server is (its country and round trip)
         let label = crate::i18n::t("Server");
-        let base = o.y + if fluent { 155.0 } else { 161.0 };
+        let base = o.y + if show_telemetry { 155.0 } else { 161.0 };
         text(p, o.x + 33.0, base, label, winui::TEXT());
         let seen = snap
             .and_then(|s| s.server.as_ref())
@@ -2208,17 +2212,17 @@ fn connection_details(
     extra_height: f32,
 ) {
     let c = crate::theme::colors();
-    let radius = match crate::theme::current().id.as_ref() {
-        "fluent" => 10.0,
-        "mac" => 8.0,
-        _ => 4.0,
-    };
+    let radius = crate::theme::metrics().connections_radius;
     let panel = r(o, 17.0, 247.0, width - 35.0, 174.0 + extra_height);
-    p.rect_filled(panel, radius, c.egui_widget);
+    p.rect_filled(
+        panel,
+        radius,
+        c.component_color("connections.panel", c.egui_widget),
+    );
     p.rect_stroke(
         panel,
         radius,
-        egui::Stroke::new(1.0, c.list_frame),
+        egui::Stroke::new(1.0, c.component_color("connections.border", c.list_frame)),
         egui::StrokeKind::Inside,
     );
     let aggregate = item.video.is_some() || item.gallery.is_some();
@@ -2430,7 +2434,10 @@ fn connections(
         ui.ctx().data_mut(|d| d.insert_temp(key, first));
     }
     let clip = p.with_clip_rect(body);
-    let stripe = (crate::theme::current().id == "mac").then(|| crate::theme::colors().egui_widget);
+    let c = crate::theme::colors();
+    let stripe = crate::theme::layout()
+        .connection_stripes
+        .then(|| c.component_color("connections.stripe", c.egui_widget));
     for (k, c) in conns.iter().skip(first).take(visible).enumerate() {
         let top = body.top() + 17.0 * k as f32;
         if (first + k) % 2 == 1

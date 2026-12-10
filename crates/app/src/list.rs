@@ -81,10 +81,10 @@ pub const RATIO: usize = 11;
 /// last slot, so a layout saved before it existed still means what it meant.
 pub const UPLOAD: usize = 12;
 
-/// IDM's default column widths (and ours for Added, room for a 12-hour clock's
-/// `Oct 28 9:05:01 AM 2026`, Source, Peers, Share ratio and Upload speed).
+/// Initial column widths. Status leaves room for the modern UI font.
+/// Added leaves room for a 12-hour timestamp such as `Oct 28 9:05:01 AM 2026`.
 pub const DEFAULT_WIDTHS: [f32; COLS] = [
-    150.0, 20.0, 75.0, 65.0, 75.0, 95.0, 65.0, 200.0, 145.0, 62.0, 64.0, 92.0, 100.0,
+    150.0, 20.0, 75.0, 82.0, 75.0, 95.0, 65.0, 200.0, 145.0, 62.0, 64.0, 92.0, 100.0,
 ];
 /// Default display order: Source first, then IDM's, a torrent's three columns after its rate, and
 /// Added after Last Try Date.
@@ -535,7 +535,7 @@ pub fn show(
         outer.bottom() - 1.0,
     );
     let fluent = crate::theme::modern_layout();
-    let branded = crate::theme::current().id == "fluent";
+    let branded = crate::theme::fluent_workspace();
     let borderless_selection = crate::theme::borderless_selection();
     if fluent {
         p.rect_filled(screen(outer), if branded { 10.0 } else { 8.0 }, FRAME());

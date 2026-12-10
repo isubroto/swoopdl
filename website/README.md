@@ -1,6 +1,6 @@
 # Swoopdl website
 
-The website uses static HTML, CSS, and JavaScript. Its builder requires Python 3.11 or later and only the Python standard library. No GitHub connection, token, package installation, or network access is required to build it.
+The website uses static HTML, CSS, and JavaScript. Its builder requires Python 3.11 or later and only the Python standard library. Use `--offline` for a build without network access.
 
 From the repository root:
 
@@ -26,25 +26,29 @@ node --check website/main.js
 - `styles.css` and `main.js`: shared visual styles and interactions.
 - `assets/`: approved Swoopdl artwork and original website assets.
 - `vendor/plus-jakarta-sans/`: local variable font and its license.
-- `site.json`: optional deployment and release configuration.
+- `site.json`: deployment and repository configuration.
 - `tools/website/content.py`: curated feature, help, FAQ, and information pages.
+- `tools/website/developer.py`: developer routes and Markdown rendering. Edit the repository
+  Markdown linked from each page to update the published guides.
 
-The homepage uses interface illustrations with sample data. The theme gallery uses Windows captures of the Swoopdl desktop app with sample downloads. To refresh them, capture the themes from **View → Theme** using `tools/lab/docs-shots.ps1` with `-Show <name>=theme:<id>+@main`. Repeat with `-Dark` and replace the corresponding WebP files in `website/assets/themes/`.
+The homepage and theme gallery use Windows captures of the Swoopdl desktop app with sample downloads. To refresh them, capture the themes from **View → Theme** using `tools/lab/docs-shots.ps1` with `-Show <name>=theme:<id>+@main`. Repeat with `-Dark` and replace the corresponding WebP files in `website/assets/themes/`.
 
 ## Configure a real release
 
-The Pages workflow uses `--github-release` to load the latest stable release and link to uploaded
-installers. Configure the custom domain under the repository's **Settings → Pages** and point
+The builder gets the latest stable release, package sizes, and SHA-256 digests from GitHub.
+GitHub Pages rebuilds after the release workflow, on stable release publication, and daily.
+The Pages workflow uses `--github-release` so a failed lookup leaves the deployed site in place.
+Configure the custom domain under the repository's **Settings → Pages** and point
 `sdl.isubroto.com.bd` to `isubroto.github.io` with a DNS CNAME.
 
-Local builds use the verified release links in `website/site.json`. The same links serve as a
-fallback when GitHub release metadata is unavailable. Update this snapshot when publishing a
-new release. Run `python tools/website/build.py --github-release` to preview the latest metadata.
-The builder accepts an optional `GH_TOKEN` and always links to the GitHub release archive.
-It highlights an available package when the browser exposes a compatible desktop platform and
-architecture. Visitors choose when to download.
+Local builds look up the release by default. The download page links to GitHub's latest release
+if you build offline or the lookup is unavailable. Set `GH_TOKEN` to authenticate API requests.
+The site highlights an available package when the browser exposes a compatible desktop platform
+and architecture. Visitors choose when to download.
 
-Each optional release asset is keyed by `windows`, `linux`, or `macos` and has an absolute HTTPS `url` and a `label`. An asset can list additional formats in `alternatives` using the same fields. A nonempty asset list requires `release.version`. Set `winget_id` to show a catalog lookup on the Windows card. Set `site_url` to an HTTPS origin without a path to enable canonical URLs, social metadata, a sitemap, and CNAME output. `repository` links to the source repository. The builder validates the configuration before replacing existing output.
+Set `winget_id` to show a catalog lookup on the Windows card when a package is available.
+Set `site_url` to an HTTPS origin without a path to enable canonical URLs, social metadata, a
+sitemap, and CNAME output. Set `repository` to the GitHub repository that publishes releases.
 
 Only the builder's asset allowlist is published. Retired website content and assets are backed up locally under `target/website-redesign-backup`; those files are not shipped. Themes, languages, status, contribution information, and help guides have dedicated pages. Retired comparison URLs redirect to useful current destinations.
 

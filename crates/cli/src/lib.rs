@@ -501,7 +501,11 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             };
             let headers = parse_headers(&headers)?;
             let opts = Options {
-                ed2k: if url.scheme() == "ed2k" { ed2k.options() } else { Default::default() },
+                ed2k: if url.scheme() == "ed2k" {
+                    ed2k.options()
+                } else {
+                    Default::default()
+                },
                 checksum,
                 dns,
                 // Worked out once, as the app does each second (a missing adapter: Down).
@@ -534,7 +538,11 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             if json {
                 emit(json!({ "tool": "kelpie", "version": i.version, "path": i.exe }));
             } else {
-                println!("Kelpie {} verified and installed at {}", i.version, i.exe.display());
+                println!(
+                    "Kelpie {} verified and installed at {}",
+                    i.version,
+                    i.exe.display()
+                );
             }
             Ok(())
         }
@@ -1122,7 +1130,10 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                         options.ed2k = ed2k.options();
                         if saved.uses_shared_ed2k() {
                             options.ed2k_session = sdl_tools::kelpie::session_dir().map(|folder| {
-                                sdl_engine::Ed2kSession::new(folder, &tokio::runtime::Handle::current())
+                                sdl_engine::Ed2kSession::new(
+                                    folder,
+                                    &tokio::runtime::Handle::current(),
+                                )
                             });
                         }
                     }

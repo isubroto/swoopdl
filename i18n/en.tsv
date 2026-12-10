@@ -293,6 +293,7 @@
 #. text in site_grabber/view.rs
 	Additional page origins (space separated)	Additional page origins (space separated)
 #. text in the Batch download window; text in a dialog box; text in the Options window; label in the Options window; text in a download's progress window
+#. noun: the web address (URL) pattern
 #. noun: the web address (URL)
 #. column title: the web address (URL)
 	Address	Address
@@ -508,7 +509,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Azerbaijan	Azerbaijan
-#. text in site_grabber/results.rs; text in site_grabber/view.rs
+#. text in site_grabber/results.rs; text in site_grabber/view.rs; text in torrentdlg/qbittorrent.rs; button in torrentdlg/qbittorrent.rs
 	Back	Back
 #. message or event log entry in the main window
 	Back up settings	Back up settings
@@ -593,7 +594,7 @@
 	Browser integration isn't set up on this computer, so no browser can reach Swoopdl yet.	Browser integration isn't set up on this computer, so no browser can reach Swoopdl yet.
 #. text in the Options window
 	Browser proxy and system settings	Browser proxy and system settings
-#. text in site_grabber/view.rs
+#. button in options/ed2k.rs; text in site_grabber/view.rs
 	Browse…	Browse…
 #. text in countries.rs
 #. a country's name (where a download's server is)
@@ -632,7 +633,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Canada	Canada
-#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in curl.rs; button in a dialog box; button in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in huggingface/mod.rs; button in langpick.rs; text in media_library.rs; button in options/host_profiles.rs; button in the Options window; button in a download's progress window; text in remote.rs; button in the Scheduler window; text in site_grabber/results.rs; text in site_grabber/view.rs; button in the Add torrent window; button in the Download video window
+#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in curl.rs; button in a dialog box; button in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in huggingface/mod.rs; button in langpick.rs; text in media_library.rs; button in options/ed2k.rs; button in options/host_profiles.rs; button in the Options window; button in a download's progress window; text in remote.rs; button in the Scheduler window; text in site_grabber/results.rs; text in site_grabber/view.rs; button in the Add torrent window; button in the Download video window
 #. button: stop downloading the update
 	Cancel	Cancel
 #. text in huggingface/mod.rs
@@ -653,6 +654,8 @@
 	Capture downloads from the following browsers:	Capture downloads from the following browsers:
 #. text in site_grabber/view.rs
 	Capture files from websites. Keep an offline copy. Resume anytime.	Capture files from websites. Keep an offline copy. Resume anytime.
+#. text in options/ed2k.rs
+	Carrier-grade NAT detected	Carrier-grade NAT detected
 #. text in extension.rs
 #. the headline of the window that offers the browser extension
 	Catch downloads from your browser	Catch downloads from your browser
@@ -817,7 +820,7 @@
 	Client	Client
 #. text in the Options window
 	Clock:	Clock:
-#. text in the Checksum window; text in the main window (menus, toolbar, Categories pane); button in crashui.rs; button in a dialog box; button in extension.rs; button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in helpers.rs; text in huggingface/mod.rs; button in the download list; text in media_library.rs; button in the Options window; text in remote_zip.rs; button in rssdlg.rs; text in site_grabber/results.rs; text in site_grabber/view.rs; button in torrentfiles.rs; text in standard windows
+#. text in the Checksum window; text in the main window (menus, toolbar, Categories pane); button in crashui.rs; button in a dialog box; button in extension.rs; button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in helpers.rs; text in huggingface/mod.rs; button in the download list; text in media_library.rs; button in the Options window; text in remote_zip.rs; button in rssdlg.rs; text in site_grabber/results.rs; text in site_grabber/view.rs; text in torrentdlg/qbittorrent.rs; button in torrentfiles.rs; text in standard windows
 #. both verbs: Verify = check the file now; Close = close the window
 #. tooltip of the × that closes the Categories pane
 #. verb: closes this window
@@ -883,6 +886,8 @@
 	Connected	Connected
 #. text in extension.rs
 	Connected: downloads from your browser now come here.	Connected: downloads from your browser now come here.
+#. text in options/ed2k.rs
+	Connecting to the eD2k network…	Connecting to the eD2k network…
 #. text in a download's progress window
 #. the trailing ... means it is still going on: keep it
 	Connecting...	Connecting...
@@ -924,8 +929,12 @@
 #. RSS feeds window: the selected feed's last fetch failed, with why
 #. {error} = an error message (keep the braces as they are)
 	Could not be read: {error}	Could not be read: {error}
+#. text in options/ed2k.rs
+	Could not find the tools folder	Could not find the tools folder
 #. text in huggingface/hub.rs
 	Could not reach the Hub. Check the server and network settings.	Could not reach the Hub. Check the server and network settings.
+#. text in torrentdlg/qbittorrent.rs
+	Could not send the torrent to qBittorrent.	Could not send the torrent to qBittorrent.
 #. text in extracting archives (a download's log, the Archive password window)
 #. in a download's log: {name} is the archive's file name, {why} the reason
 #. {name} = a file name (keep the braces as they are)
@@ -1211,6 +1220,8 @@
 #. {name} = yt-dlp or ffmpeg; {n} of {total} = which helper of how many; {percent} = how far, e.g. 45%
 #. {name} = a file name; {n} = a number (keep the braces as they are)
 	Downloading {name} ({n} of {total})... {percent}	Downloading {name} ({n} of {total})... {percent}
+#. text in options/ed2k.rs
+	Downloading…	Downloading…
 #. text in the download list; text in the Options window
 #. tab title: download settings
 	Downloads	Downloads
@@ -1249,6 +1260,16 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Ecuador	Ecuador
+#. text in the download list (sizes, speeds, status)
+	eD2k seeding stopped	eD2k seeding stopped
+#. text in options/ed2k.rs
+	eD2k server list (server.met)	eD2k server list (server.met)
+#. window title in options/ed2k.rs
+	eD2k settings	eD2k settings
+#. button in the Options window
+	eD2k settings…	eD2k settings…
+#. text in errors.rs
+	eD2k: {detail}	eD2k: {detail}
 #. button in the Options window
 #. verb: edit the item
 	Edit	Edit
@@ -1280,6 +1301,8 @@
 	Empty: all of them. On most sites the newest come first.	Empty: all of them. On most sites the newest come first.
 #. text in the Options window
 	Enable capture	Enable capture
+#. checkbox in options/ed2k.rs
+	Enable Kad	Enable Kad
 #. text in crashui.rs
 #. crash report window button: end the frozen SDL and start it again
 	End and restart SDL	End and restart SDL
@@ -1293,7 +1316,7 @@
 	Enter a Hub repository ID or repository link.	Enter a Hub repository ID or repository link.
 #. text in a dialog box
 	Enter a link to start downloading	Enter a link to start downloading
-#. text in the Add torrent window
+#. text in torrentdlg/qbittorrent.rs; text in the Add torrent window
 	Enter a magnet link or choose a .torrent file	Enter a magnet link or choose a .torrent file
 #. text in the Scheduler window
 	Enter a name for the new queue that will be	Enter a name for the new queue that will be
@@ -1308,6 +1331,8 @@
 #. text in the Add torrent window
 #. Add trackers: OK with an empty box
 	Enter a tracker's address, one a line	Enter a tracker's address, one a line
+#. text in options/ed2k.rs
+	Enter a valid eD2k port and limits	Enter a valid eD2k port and limits
 #. text in site_grabber/wizard.rs; text in site_grabber.rs
 	Enter a valid HTTP(S) start URL	Enter a valid HTTP(S) start URL
 #. text in huggingface/hub.rs
@@ -1880,6 +1905,8 @@
 #. link (opens a web page) in extension.rs
 #. link in the browser extension's window: the tutorial that adds it without the browser's store
 	Install it by hand	Install it by hand
+#. text in options/ed2k.rs
+	Install Kelpie	Install Kelpie
 #. text in unix.rs
 #. Linux, after a missing library's name, on a distribution SDL doesn't know
 	Install what's missing from your distribution's packages.	Install what's missing from your distribution's packages.
@@ -1984,16 +2011,35 @@
 	Jump to the download whose name starts with it	Jump to the download whose name starts with it
 #. text in the Scheduler window
 	June	June
+#. text in options/ed2k.rs
+	Kad bootstrap list (nodes.dat)	Kad bootstrap list (nodes.dat)
+#. text in options/ed2k.rs
+	Kad is off	Kad is off
+#. text in options/ed2k.rs
+	Kad list refreshed	Kad list refreshed
+#. text in options/ed2k.rs
+	Kad: {nodes} nodes	Kad: {nodes} nodes
+#. text in options/ed2k.rs
+	Kad: {nodes} nodes (firewalled)	Kad: {nodes} nodes (firewalled)
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Kazakhstan	Kazakhstan
 #. text in a dialog box; text in a download's progress window; text in the Add torrent window
+#. unit after an input box: kilobytes per second
 	KBytes/sec	KBytes/sec
 #. text in the Options window
 #. checkbox: closing keeps SDL running, in the notification area when available or else the taskbar, instead of quitting
 	Keep running when closing the window	Keep running when closing the window
 #. checkbox in the Add torrent window
 	Keep sharing torrents after they finish	Keep sharing torrents after they finish
+#. text in options/ed2k.rs
+	Kelpie executable	Kelpie executable
+#. text in options/ed2k.rs
+	Kelpie installed	Kelpie installed
+#. text in options/ed2k.rs
+	Kelpie is idle	Kelpie is idle
+#. text in options/ed2k.rs
+	Kelpie setup stopped	Kelpie setup stopped
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Kenya	Kenya
@@ -2109,6 +2155,8 @@
 #. text in the Options window
 #. Options → Remote: label before the choice of the address SDL listens on
 	Listen on:	Listen on:
+#. text in options/ed2k.rs
+	Listen port (0 = automatic)	Listen port (0 = automatic)
 #. text in playlistdlg.rs
 #. in Download video, yt-dlp stopped part-way through a playlist; {n} = how many were listed, {error} = why
 #. {n} = a number; {error} = an error message (keep the braces as they are)
@@ -2152,7 +2200,6 @@
 #. text in media_library.rs
 	Local tools	Local tools
 #. text in the Batch download window; text in a dialog box; text in a download's Properties window
-#. noun: the user name for the server (an input box follows)
 #. noun: the user name and password section
 	Login	Login
 #. checkbox in the Options window
@@ -2224,6 +2271,8 @@
 	Manual	Manual
 #. text in the Options window
 	Manual proxy/socks configuration	Manual proxy/socks configuration
+#. checkbox in options/ed2k.rs
+	Map ports on the router	Map ports on the router
 #. checkbox in the Add torrent window
 #. Torrent settings: ask the router (UPnP) to forward the port
 	Map the port on the router (UPnP)	Map the port on the router (UPnP)
@@ -2274,6 +2323,10 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Mayotte	Mayotte
+#. text in a dialog box
+	Measured download Mbps (0 = off)	Measured download Mbps (0 = off)
+#. text in a dialog box
+	Measured upload Mbps (0 = off)	Measured upload Mbps (0 = off)
 #. text in media_library.rs
 	Media library	Media library
 #. window title in media_library.rs
@@ -2514,6 +2567,10 @@
 #. message or event log entry in the main window
 #. title in the empty download list when there are no downloads at all
 	No downloads yet	No downloads yet
+#. text in options/ed2k.rs
+	No eD2k server connected	No eD2k server connected
+#. text in options/ed2k.rs
+	No file selected	No file selected
 #. text in a dialog box
 	No folders yet	No folders yet
 #. text in a dialog box
@@ -2667,7 +2724,7 @@
 	Offline ({status})	Offline ({status})
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Offline website	Offline website
-#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in a dialog box; text in extracting archives (a download's log, the Archive password window); text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in langpick.rs; button in options/host_profiles.rs; button in the Options window; button in a download's Properties window; button in the Scheduler window; button in the Add torrent window
+#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in a dialog box; text in extracting archives (a download's log, the Archive password window); text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in langpick.rs; button in options/ed2k.rs; button in options/host_profiles.rs; button in the Options window; button in a download's Properties window; button in the Scheduler window; button in the Add torrent window
 	OK	OK
 #. text in countries.rs
 #. a country's name (where a download's server is)
@@ -2840,7 +2897,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Paraguay	Paraguay
-#. text in the Batch download window; text in a dialog box; text in the Options window; label in the Options window; text in a download's Properties window
+#. text in the Batch download window; text in a dialog box; text in the Options window; label in the Options window; text in a download's Properties window; text in torrentdlg/qbittorrent.rs
 	Password	Password
 #. text in the Link grabber window; text in the Options window
 #. Link grabber: the package's archives' password (a label before its box)
@@ -3067,6 +3124,12 @@
 #. text in media_library.rs; button in rssdlg.rs
 #. RSS feeds window: fetch the selected feed again now
 	Refresh	Refresh
+#. text in options/ed2k.rs
+	Refresh Kad list	Refresh Kad list
+#. text in options/ed2k.rs
+	Refresh server list	Refresh server list
+#. checkbox in options/ed2k.rs
+	Refresh stale lists on startup	Refresh stale lists on startup
 #. text in the Options window
 #. tab title: how dates and times are written (date order, 12- or 24-hour clock)
 	Regional	Regional
@@ -3306,6 +3369,8 @@
 #. text in remote.rs
 #. remote control page (on a phone): no pairing code is shown in SDL; "Pair a device" is SDL's button
 	SDL shows no code now. Click Pair a device there first.	SDL shows no code now. Click Pair a device there first.
+#. text in a dialog box
+	SDL: {current} · 85% target: {target}	SDL: {current} · 85% target: {target}
 #. text in huggingface/mod.rs
 	Search	Search
 #. text in huggingface/mod.rs
@@ -3318,6 +3383,14 @@
 	Second file:	Second file:
 #. text in the Options window
 	Security and service limitations	Security and service limitations
+#. checkbox in options/ed2k.rs
+	Seed after download	Seed after download
+#. text in options/ed2k.rs
+	Seed ratio (%, 0 = unlimited)	Seed ratio (%, 0 = unlimited)
+#. text in options/ed2k.rs
+	Seed time (minutes, 0 = unlimited)	Seed time (minutes, 0 = unlimited)
+#. text in the download list (sizes, speeds, status)
+	Seeding	Seeding
 #. text in a dialog box
 #. title of the folder picker
 	Select a folder	Select a folder
@@ -3351,14 +3424,22 @@
 #. the files chosen: {files} = "3 files", {size} = their total size
 #. {size} = a file size such as "4.2 MB" (keep the braces as they are)
 	Selected: {files}, {size}	Selected: {files}, {size}
+#. text in torrentdlg/qbittorrent.rs
+	Send	Send
 #. text in crashui.rs
 #. crash report window button: open GitHub's crash report form filled in
 	Send on GitHub	Send on GitHub
 #. text in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	Send this to a friend:	Send this to a friend:
+#. text in torrentdlg/qbittorrent.rs
+	Send to qBittorrent	Send to qBittorrent
+#. text in the Add torrent window
+	Send to qBittorrent…	Send to qBittorrent…
 #. checkbox in the Options window; text in the Options window
 #. Options → Accounts: checkbox: magnet links and .torrent files go to the first account's service, which downloads them; SDL then downloads the files from it (no connections to peers)
 	Send torrents and magnet links to the first account instead of to peers	Send torrents and magnet links to the first account instead of to peers
+#. text in torrentdlg/qbittorrent.rs
+	Sending torrent…	Sending torrent…
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Senegal	Senegal
@@ -3374,6 +3455,12 @@
 #. text in a dialog box; text in the Options window; text in a download's progress window
 #. label before where a download's server is (its country and round trip)
 	Server	Server
+#. text in options/ed2k.rs
+	Server connected (High ID)	Server connected (High ID)
+#. text in options/ed2k.rs
+	Server connected (Low ID)	Server connected (Low ID)
+#. text in options/ed2k.rs
+	Server list refreshed	Server list refreshed
 #. text in huggingface/mod.rs
 	Server, access token and revision	Server, access token and revision
 #. text in the Options window; text in a download's Properties window
@@ -3547,6 +3634,12 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Slovenia	Slovenia
+#. text in options/ed2k.rs
+	SOCKS5 proxy connection issue	SOCKS5 proxy connection issue
+#. text in options/ed2k.rs
+	SOCKS5 proxy does not relay UDP	SOCKS5 proxy does not relay UDP
+#. text in options/ed2k.rs
+	SOCKS5 proxy is unreachable	SOCKS5 proxy is unreachable
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Solomon Islands	Solomon Islands
@@ -3625,6 +3718,8 @@
 	Start download at	Start download at
 #. checkbox in the Scheduler window
 	Start download on Swoopdl startup	Start download on Swoopdl startup
+#. text in torrentdlg/qbittorrent.rs
+	Start downloading immediately	Start downloading immediately
 #. checkbox in the Options window
 	Start downloading immediately while displaying "Download File Info" dialog	Start downloading immediately while displaying "Download File Info" dialog
 #. text in site_grabber/results.rs
@@ -3652,6 +3747,8 @@
 #. message or event log entry in the main window
 #. event log entry, past tense: the download started (just now)
 	Started	Started
+#. message or event log entry in the main window
+	Started eD2k seeding	Started eD2k seeding
 #. message or event log entry in the main window
 #. a gallery download's log: {version} = gallery-dl's version
 #. {version} = a version number (keep the braces as they are)
@@ -4330,6 +4427,8 @@
 #. the kind of file the Open dialog lists
 #. title of the separate window listing a torrent's files
 	Torrent files	Torrent files
+#. text in torrentdlg/qbittorrent.rs
+	Torrent sent. Follow its progress in qBittorrent.	Torrent sent. Follow its progress in qBittorrent.
 #. window title in the Add torrent window; text in the Add torrent window
 	Torrent settings	Torrent settings
 #. text in torrent downloads
@@ -4500,11 +4599,15 @@
 #. text in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. {error} = an error message (keep the braces as they are)
 	Updates could not be checked: {error}	Updates could not be checked: {error}
+#. text in options/ed2k.rs
+	Upload limit (KiB/s, 0 = unlimited)	Upload limit (KiB/s, 0 = unlimited)
 #. text in a dialog box
 	URL	URL
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Uruguay	Uruguay
+#. text in torrentdlg/qbittorrent.rs
+	Use a running qBittorrent Web UI. Its default save folder applies.	Use a running qBittorrent Web UI. Its default save folder applies.
 #. text in the Options window
 	Use advanced browser integration	Use advanced browser integration
 #. text in site_grabber/view.rs
@@ -4517,6 +4620,8 @@
 	Use authorization	Use authorization
 #. text in the Options window
 	Use automatic configuration script	Use automatic configuration script
+#. button in options/ed2k.rs
+	Use default	Use default
 #. text in options/host_profiles.rs
 	Use default queue	Use default queue
 #. text in a dialog box
@@ -4576,6 +4681,8 @@
 	User:	User:
 #. text in the Options window; label in the Options window
 	UserName	UserName
+#. text in torrentdlg/qbittorrent.rs
+	Username	Username
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Uzbekistan	Uzbekistan
@@ -4654,6 +4761,8 @@
 	Waiting	Waiting
 #. text in a download's progress window
 	Waiting for connection information	Waiting for connection information
+#. text in options/ed2k.rs
+	Waiting for Kelpie network status…	Waiting for Kelpie network status…
 #. text in the Options window
 #. Options → Remote → Pair a device: how long the code stays valid; {time} = minutes:seconds ("9:58")
 #. {time} = a time of day (keep the braces as they are)
@@ -4672,6 +4781,8 @@
 #. value in a column's filter list in the download list
 #. where a download comes from: Web (web or FTP server) or Torrent (BitTorrent)
 	Web	Web
+#. text in torrentdlg/qbittorrent.rs
+	Web UI address	Web UI address
 #. text in site_grabber/wizard.rs
 	Website for offline browsing	Website for offline browsing
 #. text in site_grabber/view.rs
@@ -4943,6 +5054,8 @@
 	{percent} at {service}	{percent} at {service}
 #. text in errors.rs
 	{problem} ({cause})	{problem} ({cause})
+#. text in options/ed2k.rs
+	{server} · Active transfers: {active}	{server} · Active transfers: {active}
 #. text in errors.rs
 #. a debrid service's error: too many requests; SDL waits and retries
 	{service} asks to slow down; SDL will try again in a minute	{service} asks to slow down; SDL will try again in a minute
@@ -5733,6 +5846,8 @@ menu	Saved &creators...	Saved &creators...
 #. menu command in the main window
 #. command: opens this queue's schedule (when it starts and stops)
 menu	Schedule	Schedule
+#. menu command in the main window
+menu	Seed eD2k file	Seed eD2k file
 #. menu command in the main window; menu command in standard windows
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Select &all	Select &all

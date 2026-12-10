@@ -611,6 +611,75 @@ async fn slow_connections_reconnect_instead_of_holding_the_end() {
 }
 
 #[tokio::test]
+async fn download_priority_adds_lanes_only_below_its_target() {
+    use sdl_engine::download::DownloadPriority;
+
+    let s = server("rate=2M").await;
+    for (seed, target, aggregate, expected_lanes) in [
+        (34, 6 << 20, None, 4),
+        (35, 1 << 20, None, 2),
+        (36, 6 << 20, Some(7 << 20), 2),
+    ] {
+        let opts = Options {
+            max_connections: 4,
+            priority: Some(DownloadPriority {
+                initial_connections: 2,
+                target_bytes_per_second: target,
+                aggregate_rate: aggregate
+                    .map(|rate| std::sync::Arc::new(std::sync::atomic::AtomicU64::new(rate))),
+            }),
+            ..fast_opts()
+        };
+        let (log, size) = fetch(
+            &s,
+            &format!("/gen/16M/priority.bin?seed={seed}"),
+            seed,
+            opts,
+        )
+        .await;
+        assert_eq!(size, 16 << 20);
+        assert_eq!(max_concurrent(&log), expected_lanes);
+        s.clear_log();
+    }
+}
+
+#[tokio::test]
+async fn stalled_range_retries_before_the_normal_read_timeout() {
+    use std::time::Duration;
+
+    let s = server("rate=8M&stall_at=6M").await;
+    let dir = tempfile::tempdir().unwrap();
+    let req = Request {
+        url: s.url("/gen/8M/stalled.bin?seed=33").parse().unwrap(),
+        headers: Default::default(),
+        dest: Destination::Dir(dir.path().to_owned()),
+    };
+    let dl = Download::start(req, fast_opts());
+    let out = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            // The first retry is immediate, so use the event log to observe it.
+            if dl.snapshot().events.iter().any(|event| {
+                event.text.contains("HTTP range stopped sending data")
+                    && event.text.contains("retrying")
+            }) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        s.set_faults(Faults::parse("rate=8M").unwrap());
+        dl.wait().await.unwrap()
+    })
+    .await
+    .expect("range recovered before the ordinary 30-second read timeout");
+    let mut expected = vec![0; 8 << 20];
+    content::fill(33, 0, &mut expected);
+    assert!(
+        std::fs::read(&out.path).unwrap() == expected,
+        "content mismatch"
+    );
+}
+
+#[tokio::test]
 async fn a_weak_etag_means_no_if_range() {
     let s = server("rate=4M&etag=weak").await;
     let (log, _) = fetch(&s, "/gen/4M?seed=20", 20, fast_opts()).await;

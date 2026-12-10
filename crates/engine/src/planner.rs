@@ -163,6 +163,11 @@ impl Planner {
         self.segs.iter().map(|s| s.cursor - s.start).sum()
     }
 
+    /// Includes bytes claimed by workers that are still buffered or being written.
+    pub(crate) fn received(&self) -> u64 {
+        self.segs.iter().map(|s| s.reserved - s.start).sum()
+    }
+
     pub fn is_complete(&self) -> bool {
         self.segs.iter().all(|s| s.cursor == s.end)
     }

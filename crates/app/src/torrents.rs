@@ -910,7 +910,11 @@ impl Run {
         }
     }
 
-    pub fn snapshot(&self, scan_files: Option<&mut Vec<PathBuf>>) -> Snapshot {
+    pub fn snapshot(
+        &self,
+        scan_files: Option<&mut Vec<PathBuf>>,
+        fetched: &mut Option<u64>,
+    ) -> Snapshot {
         let mut s = Snapshot {
             state: State::Probing,
             url: self.url.clone(),
@@ -978,6 +982,9 @@ impl Run {
             return s;
         };
         s.downloaded = st.done;
+        if st.phase == Phase::Downloading {
+            *fetched = Some(st.fetched);
+        }
         s.size = Some(st.total);
         *self.last.lock().unwrap() = (st.done, s.size);
         s.state = match st.phase {
@@ -1072,13 +1079,6 @@ impl Run {
         }
     }
 
-    /// Bytes received from peers since it last started (for the global cap, which HTTP
-    /// downloads share with torrents); None until it is in the session.
-    pub fn fetched(&self) -> Option<u64> {
-        let t = self.session()?;
-        t.stats(&self.hash).ok().map(|s| s.fetched)
-    }
-
     pub fn details(&self) -> Details {
         self.session()
             .and_then(|t| details_of(&t, &self.hash))
@@ -1159,15 +1159,15 @@ mod tests {
             false,
         );
         run.cancel();
-        assert_eq!(run.snapshot(None).state, State::Probing);
+        assert_eq!(run.snapshot(None, &mut None).state, State::Probing);
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while run.snapshot(None).state == State::Probing {
+            while run.snapshot(None, &mut None).state == State::Probing {
                 tokio::task::yield_now().await;
             }
         })
         .await
         .unwrap();
-        assert_eq!(run.snapshot(None).state, State::Cancelled);
+        assert_eq!(run.snapshot(None, &mut None).state, State::Cancelled);
         assert!(host.cell.lock().await.is_none());
     }
 

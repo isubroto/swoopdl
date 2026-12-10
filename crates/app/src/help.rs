@@ -11,24 +11,29 @@ use egui::{pos2, vec2};
 use crate::dialogs::{Outcome, window};
 use crate::winui::{self, ButtonKind, r};
 
+const DEFAULT_REPO: &str = "https://github.com/isubroto/swoopdl";
+const DEFAULT_RELEASE_FEED: &str = "https://api.github.com/repos/isubroto/swoopdl/releases/latest";
+
 /// The repository: problem reports, releases, source, licences.
 pub const REPO: &str = match option_env!("SWOOPDL_REPO_URL") {
     Some(s) => s,
-    None => "",
+    None => DEFAULT_REPO,
 };
 /// The creator's GitHub Sponsors page: Help → Support SDL, About's last line. The website, the
 /// extension's popup and the repository's Sponsor button (.github/FUNDING.yml) point there too.
 pub const SPONSORS: &str = match option_env!("SWOOPDL_SUPPORT_URL") {
     Some(s) => s,
-    None => "",
+    None => "https://github.com/sponsors/isubroto",
 };
-/// Optional *owned* GitHub release endpoint configured when building Swoopdl.
-/// A development build has no release feed, and cannot query the upstream project.
-const RELEASE_FEED: Option<&str> = option_env!("SDL_RELEASE_FEED");
+/// The project's GitHub release feed, overridable for custom builds.
+const RELEASE_FEED: &str = match option_env!("SDL_RELEASE_FEED") {
+    Some(s) => s,
+    None => DEFAULT_RELEASE_FEED,
+};
 
 /// Automated checks run only when there is a developer test feed or a configured Swoopdl feed.
 pub fn updates_configured() -> bool {
-    std::env::var_os("SDL_UPDATE_FEED").is_some() || RELEASE_FEED.is_some()
+    std::env::var_os("SDL_UPDATE_FEED").is_some() || !RELEASE_FEED.is_empty()
 }
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const COMMIT: &str = env!("SDL_COMMIT");
@@ -41,7 +46,7 @@ pub const CHECK_AFTER_START: std::time::Duration = std::time::Duration::from_sec
 /// tools/website/build.py. GitHub (REPO) keeps what is GitHub's: issues, releases, the source.
 pub const SITE: &str = match option_env!("SWOOPDL_SITE_URL") {
     Some(s) => s,
-    None => "",
+    None => "https://sdl.isubroto.com.bd",
 };
 
 /// The website's languages besides English, its folders (`/de/help/`): tools/website/sitei18n.py's
@@ -201,19 +206,22 @@ pub fn check(rt: &tokio::runtime::Handle, ctx: &egui::Context) -> Slot {
 async fn latest() -> Result<Found, String> {
     // SDL_UPDATE_FEED: another address for the latest release (tests of Update now, as
     // SDL_DATA_DIR is for a separate list).
-    let feed = std::env::var("SDL_UPDATE_FEED")
-        .ok()
-        .or_else(|| RELEASE_FEED.map(str::to_owned))
-        .ok_or_else(|| "Swoopdl updates are not configured for this build".to_owned())?;
+    let override_feed = std::env::var("SDL_UPDATE_FEED").ok();
+    let feed = override_feed.as_deref().unwrap_or(RELEASE_FEED);
+    if feed.is_empty() {
+        return Err("Swoopdl updates are not configured for this build".to_owned());
+    }
     let net = crate::settings::own_net();
     // The chosen DNS and network adapter, as downloads have them (#36, #35).
-    let client = sdl_engine::net::client_builder(&net.dns, &net.route, &feed)
-        .map_err(|e| e.to_string())?
-        .user_agent(concat!("Swoopdl/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client
+    let client_for = |url: &str| {
+        sdl_engine::net::client_builder(&net.dns, &net.route, url)
+            .map_err(|e| e.to_string())?
+            .user_agent(concat!("Swoopdl/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|e| e.to_string())
+    };
+    let resp = client_for(feed)?
         .get(feed)
         .header("Accept", "application/vnd.github+json")
         .send()
@@ -223,6 +231,24 @@ async fn latest() -> Result<Found, String> {
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(Found::Latest);
     }
+    let rate_limited = resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+        || (resp.status() == reqwest::StatusCode::FORBIDDEN
+            && resp
+                .headers()
+                .get("x-ratelimit-remaining")
+                .is_some_and(|n| n == "0"));
+    if rate_limited && feed == DEFAULT_RELEASE_FEED {
+        // GitHub's public page redirects to the latest stable tag. The redirect tells us
+        // the version and page, while in-app installation still needs signed release assets.
+        let latest_page = format!("{DEFAULT_REPO}/releases/latest");
+        let resp = client_for(&latest_page)?
+            .get(latest_page)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| e.to_string())?;
+        return release_from_page(resp.url().as_str(), VERSION);
+    }
     let text = resp
         .error_for_status()
         .map_err(|e| e.to_string())?
@@ -230,6 +256,25 @@ async fn latest() -> Result<Found, String> {
         .await
         .map_err(|e| e.to_string())?;
     parse_release(&text, VERSION)
+}
+
+fn release_from_page(page: &str, current: &str) -> Result<Found, String> {
+    let prefix = format!("{DEFAULT_REPO}/releases/tag/");
+    let version = page
+        .strip_prefix(&prefix)
+        .map(|tag| tag.trim_start_matches(['v', 'V']))
+        .filter(|version| version.split('.').all(|part| part.parse::<u64>().is_ok()))
+        .ok_or_else(|| crate::i18n::t("the release has no version").to_owned())?;
+    if !newer(version, current) {
+        return Ok(Found::Latest);
+    }
+    Ok(Found::Newer(Release {
+        version: version.to_owned(),
+        date: String::new(),
+        notes: String::new(),
+        page: page.to_owned(),
+        assets: Vec::new(),
+    }))
 }
 
 /// GitHub's latest-release JSON against the running `current` version.
@@ -1136,6 +1181,19 @@ mod tests {
         assert!(!newer("0.1.0", "0.1.0"));
         assert!(!newer("0.1.0-beta", "0.1.0"));
         assert!(!newer("0.0.9", "0.1.0"));
+    }
+
+    #[test]
+    fn public_release_page_only_supplies_a_version_and_download_link() {
+        let page = "https://github.com/isubroto/swoopdl/releases/tag/v0.2.2";
+        assert_eq!(release_from_page(page, "0.2.2"), Ok(Found::Latest));
+        let Ok(Found::Newer(release)) = release_from_page(page, "0.2.1") else {
+            panic!("expected a newer release");
+        };
+        assert_eq!(release.version, "0.2.2");
+        assert_eq!(release.page, page);
+        assert!(release.assets.is_empty());
+        assert!(release_from_page("https://example.com/releases/tag/v0.2.2", "0.2.1").is_err());
     }
 
     #[test]

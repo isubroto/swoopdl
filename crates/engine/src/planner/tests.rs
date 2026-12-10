@@ -174,8 +174,12 @@ fn release_drops_uncommitted_claims() {
     let mut p = Planner::new(4 * MB, MB);
     p.assign(0, None).unwrap();
     p.claim(0, 0, 3000);
+    assert_eq!(p.received(), 3000);
     p.commit(0, 1000);
+    assert_eq!(p.received(), 3000);
+    assert_eq!(p.downloaded(), 1000);
     p.release(0);
+    assert_eq!(p.received(), 1000);
     assert_eq!(p.segments()[0].reserved, 1000);
     assert_eq!(
         p.assign(7, None).unwrap().from,

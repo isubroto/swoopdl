@@ -6,6 +6,11 @@ name = "Aqua"
 icon-set = "aqua"
 icons = "mono"
 
+[layout]
+workspace = "spacious"
+settings = "modern"
+settings-forms = false
+
 [controls]
 field-focus = "ring"
 check = "aqua"

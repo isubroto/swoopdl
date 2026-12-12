@@ -4,8 +4,18 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
-## [0.2.3] — Windows installer fix
+### Added
 
+
+## [0.2.3] — Live recording and Windows installer fix
+
+### Added
+
+- Record supported unencrypted live HLS streams to MKV with FFmpeg, including direct `.m3u8` links that carry both video and audio. Set a time limit, playlist refresh interval, and initial segment count. Use **Stop and save** to finish early or **Resume** to retry finalizing captured segments.
+- Close the live recording progress window while capture continues. Uncheck **Advanced** to use the default playlist refresh interval and initial segment count.
+- Record audio-only and video-only live HLS playlists with the same MKV recording controls available for combined streams.
+- Record live DASH, supported direct HTTP(S) streams, and HLS with separate video and audio renditions to MKV. The recorder can also read HLS byte-range playlists with default playlist settings.
+  
 ### Fixed
 
 - Fixed a Windows installer issue that caused WinGet to offer the wrong update for Swoopdl.

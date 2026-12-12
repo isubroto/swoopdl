@@ -11,6 +11,7 @@ use crate::proc::{self, ProcError};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Video {
     pub title: String,
+    pub live: bool,
     /// Seconds.
     pub duration: Option<f64>,
     pub formats: Vec<Format>,
@@ -51,6 +52,7 @@ pub struct Track {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Format {
     pub id: String,
+    live_protocol: Option<LiveProtocol>,
     pub ext: String,
     pub height: Option<u32>,
     pub fps: Option<f64>,
@@ -76,6 +78,9 @@ pub struct Choice {
 #[derive(Deserialize)]
 struct RawVideo {
     title: Option<String>,
+    is_live: Option<bool>,
+    live_status: Option<String>,
+    extractor_key: Option<String>,
     duration: Option<f64>,
     #[serde(default)]
     formats: Vec<RawFormat>,
@@ -121,6 +126,10 @@ fn tracks(raw: Option<std::collections::BTreeMap<String, Vec<RawSub>>>) -> Vec<T
 #[derive(Deserialize)]
 struct RawFormat {
     format_id: String,
+    protocol: Option<String>,
+    url: Option<String>,
+    manifest_url: Option<String>,
+    has_drm: Option<serde_json::Value>,
     ext: Option<String>,
     height: Option<u32>,
     fps: Option<f64>,
@@ -148,16 +157,27 @@ pub fn named_after_address(title: &str, page: &str) -> bool {
 /// Parse `yt-dlp -J` output.
 pub fn parse(json: &[u8]) -> Option<Video> {
     let raw: RawVideo = serde_json::from_slice(json).ok()?;
+    let generic_single_format =
+        raw.extractor_key.as_deref() == Some("Generic") && raw.formats.len() == 1;
     // yt-dlp: "none" means the stream isn't there; a missing codec is just unknown (plain
     // files on generic sites carry both).
     let has = |c: &Option<String>| c.as_deref() != Some("none");
     Some(Video {
         title: raw.title.unwrap_or_else(|| "video".into()),
+        live: raw.is_live == Some(true) || raw.live_status.as_deref() == Some("is_live"),
         duration: raw.duration,
         formats: raw
             .formats
             .into_iter()
             .map(|f| Format {
+                live_protocol: live_protocol(
+                    f.protocol.as_deref(),
+                    f.has_drm.as_ref(),
+                    f.vcodec.as_deref(),
+                    f.acodec.as_deref(),
+                    generic_single_format,
+                    dash_manifest_url(f.manifest_url.as_deref(), f.url.as_deref()),
+                ),
                 video: has(&f.vcodec),
                 audio: has(&f.acodec),
                 id: f.format_id,
@@ -173,6 +193,179 @@ pub fn parse(json: &[u8]) -> Option<Video> {
         language: raw.language,
         direct: raw.direct,
     })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LiveHls {
+    KnownTracks,
+    NeedsTrackCheck,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LiveProtocol {
+    Hls,
+    Dash,
+    Http,
+}
+
+pub(crate) fn dash_manifest_url<'a>(
+    explicit: Option<&'a str>,
+    media: Option<&'a str>,
+) -> Option<&'a str> {
+    explicit.or_else(|| {
+        media.filter(|url| {
+            url::Url::parse(url).is_ok_and(|url| url.path().to_ascii_lowercase().ends_with(".mpd"))
+        })
+    })
+}
+
+pub(crate) fn live_protocol(
+    protocol: Option<&str>,
+    drm: Option<&serde_json::Value>,
+    video: Option<&str>,
+    audio: Option<&str>,
+    generic_single_format: bool,
+    url: Option<&str>,
+) -> Option<LiveProtocol> {
+    if !matches!(
+        drm,
+        None | Some(serde_json::Value::Null | serde_json::Value::Bool(false))
+    ) || (video == Some("none") && audio == Some("none"))
+    {
+        return None;
+    }
+    match protocol? {
+        "m3u8" | "m3u8_native" => {
+            live_hls_format(protocol, drm, video, audio, generic_single_format)
+                .map(|_| LiveProtocol::Hls)
+        }
+        "http_dash_segments" | "dash"
+            if url
+                .and_then(|url| url::Url::parse(url).ok())
+                .is_some_and(|url| matches!(url.scheme(), "http" | "https")) =>
+        {
+            Some(LiveProtocol::Dash)
+        }
+        "http" | "https" => Some(LiveProtocol::Http),
+        _ => None,
+    }
+}
+
+pub(crate) fn live_hls_format(
+    protocol: Option<&str>,
+    drm: Option<&serde_json::Value>,
+    video: Option<&str>,
+    audio: Option<&str>,
+    generic_single_format: bool,
+) -> Option<LiveHls> {
+    if !matches!(protocol, Some("m3u8" | "m3u8_native"))
+        || !matches!(
+            drm,
+            None | Some(serde_json::Value::Null | serde_json::Value::Bool(false))
+        )
+    {
+        return None;
+    }
+    let known = |codec: Option<&str>| codec.is_some_and(|name| !name.is_empty());
+    if video == Some("none") && audio == Some("none") {
+        return None;
+    }
+    if known(video) && known(audio) {
+        Some(LiveHls::KnownTracks)
+    } else if generic_single_format {
+        // A directly opened media playlist may report no codec names. Check its first segment.
+        Some(LiveHls::NeedsTrackCheck)
+    } else {
+        None
+    }
+}
+
+/// The video-only recording label starts with this (the app translates it).
+pub const VIDEO_ONLY: &str = "Video only";
+
+const FFMPEG_RECORDING: &str = "live-ffmpeg:";
+
+pub fn recording_has_playlist_controls(selector: &str) -> bool {
+    !selector.starts_with(FFMPEG_RECORDING)
+}
+
+pub(crate) fn recording_lookup_selector(selector: &str) -> &str {
+    selector.strip_prefix(FFMPEG_RECORDING).unwrap_or(selector)
+}
+
+pub fn recording_choices(video: &Video) -> Vec<Choice> {
+    let mut formats: Vec<_> = video
+        .formats
+        .iter()
+        .filter(|f| f.live_protocol.is_some())
+        .collect();
+    let multiple = formats.len() > 1;
+    formats.sort_by(|a, b| {
+        (b.video && b.audio)
+            .cmp(&(a.video && a.audio))
+            .then_with(|| b.video.cmp(&a.video))
+            .then_with(|| b.height.cmp(&a.height))
+            .then_with(|| {
+                b.tbr
+                    .unwrap_or_default()
+                    .total_cmp(&a.tbr.unwrap_or_default())
+            })
+    });
+    let pairable = |f: &Format| {
+        !f.id.is_empty()
+            && f.id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    let mut combined = Vec::new();
+    let mut single = Vec::new();
+    for f in &formats {
+        let label = match (f.height, f.tbr) {
+            (Some(h), Some(rate)) => format!("{h}p MKV ({rate:.0} kbps)"),
+            (Some(h), None) => format!("{h}p MKV"),
+            (None, Some(rate)) => format!("MKV ({rate:.0} kbps)"),
+            _ if multiple => format!("MKV ({})", f.id),
+            _ => "MKV".into(),
+        };
+        if f.video
+            && !f.audio
+            && pairable(f)
+            && let Some(audio) = formats.iter().find(|audio| {
+                audio.audio
+                    && !audio.video
+                    && audio.live_protocol == f.live_protocol
+                    && pairable(audio)
+            })
+        {
+            combined.push(Choice {
+                label: label.clone(),
+                selector: format!("{FFMPEG_RECORDING}{}+{}", f.id, audio.id),
+                ext: "mkv".into(),
+                size: None,
+            });
+        }
+        let choice = Choice {
+            label: match (f.video, f.audio) {
+                (true, false) => format!("{VIDEO_ONLY} {label}"),
+                (false, true) => format!("{AUDIO_ONLY} {label}"),
+                _ => label,
+            },
+            selector: if f.live_protocol == Some(LiveProtocol::Hls) {
+                f.id.clone()
+            } else {
+                format!("{FFMPEG_RECORDING}{}", f.id)
+            },
+            ext: "mkv".into(),
+            size: None,
+        };
+        if f.video && f.audio {
+            combined.push(choice);
+        } else {
+            single.push(choice);
+        }
+    }
+    combined.extend(single);
+    combined
 }
 
 /// A subtitle language offered in the video window (#68).
@@ -548,8 +741,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recording_choices_include_single_track_hls_and_prioritize_combined() {
+        let video = parse(br#"{
+            "is_live": true,
+            "formats": [
+                {"format_id":"silent", "protocol":"m3u8", "vcodec":"avc1", "acodec":"none", "height":1080},
+                {"format_id":"sound", "protocol":"m3u8_native", "vcodec":"none", "acodec":"aac", "tbr":128},
+                {"format_id":"combined", "protocol":"m3u8", "vcodec":"avc1", "acodec":"aac", "height":720},
+                {"format_id":"dash", "protocol":"http_dash_segments", "vcodec":"none", "acodec":"aac"},
+                {"format_id":"dash-audio", "protocol":"http_dash_segments", "manifest_url":"https://example.com/test.mpd", "vcodec":"none", "acodec":"aac"},
+                {"format_id":"drm", "protocol":"m3u8", "vcodec":"none", "acodec":"aac", "has_drm":true},
+                {"format_id":"empty", "protocol":"m3u8", "vcodec":"none", "acodec":"none"}
+            ]
+        }"#).unwrap();
+        let choices = recording_choices(&video);
+        let labels: Vec<_> = choices
+            .iter()
+            .map(|choice| (choice.selector.as_str(), choice.label.as_str()))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                ("combined", "720p MKV"),
+                ("live-ffmpeg:silent+sound", "1080p MKV"),
+                ("silent", "Video only 1080p MKV"),
+                ("sound", "Audio only MKV (128 kbps)"),
+                ("live-ffmpeg:dash-audio", "Audio only MKV (dash-audio)"),
+            ]
+        );
+    }
+
+    #[test]
     fn a_streams_variants_by_bitrate() {
         let fmt = |id: &str, tbr: f64| Format {
+            live_protocol: None,
             id: id.into(),
             ext: "mp4".into(),
             height: None,
@@ -560,6 +785,7 @@ mod tests {
             tbr: Some(tbr),
         };
         let v = Video {
+            live: false,
             title: "t".into(),
             duration: None,
             formats: vec![

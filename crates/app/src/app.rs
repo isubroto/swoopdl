@@ -2082,6 +2082,15 @@ impl App {
         for i in &mut self.items {
             if let Some(l) = &i.live {
                 l.dl.cancel();
+                if i.video
+                    .as_ref()
+                    .is_some_and(|spec| spec.recording.is_some())
+                {
+                    i.note(crate::i18n::t(
+                        "The network adapter changed. Saving captured live segments.",
+                    ));
+                    continue;
+                }
                 i.note(note.clone());
                 stopped.push(i.id);
             }
@@ -3243,12 +3252,21 @@ impl App {
                 if let Some(video) = &i.video {
                     let (dest, url, selector) =
                         (i.dest.clone(), i.url.clone(), video.selector.clone());
+                    let recording = video.recording.is_some();
                     self.rt.spawn_blocking(move || {
-                        sdl_tools::video::VideoJob::discard_native_resume(
-                            &dest,
-                            url.as_str(),
-                            &selector,
-                        );
+                        if recording {
+                            sdl_tools::video::VideoJob::discard_recording(
+                                &dest,
+                                url.as_str(),
+                                &selector,
+                            );
+                        } else {
+                            sdl_tools::video::VideoJob::discard_native_resume(
+                                &dest,
+                                url.as_str(),
+                                &selector,
+                            );
+                        }
                     });
                 }
             }
@@ -3898,13 +3916,18 @@ impl App {
             add.size,
             None,
             add.context,
-            crate::i18n::mark("from a page (yt-dlp)"),
+            if add.recording.is_some() {
+                crate::i18n::mark("Live recording")
+            } else {
+                crate::i18n::mark("from a page (yt-dlp)")
+            },
         );
         if let Some(item) = self.item(id) {
             item.video = Some(model::VideoSpec {
                 selector: add.selector,
                 subs: add.subs,
                 chapters: add.chapters,
+                recording: add.recording,
             });
         }
         // The Subtitles choice is offered again for the next video (#68).
@@ -3956,6 +3979,7 @@ impl App {
                     selector: add.selector.clone(),
                     subs: Default::default(),
                     chapters: Default::default(),
+                    recording: None,
                 });
             }
             ids.push(id);
@@ -3995,7 +4019,11 @@ impl App {
                         &spec.selector,
                     )
                 });
-                if (item.downloaded > 0 && !has_native_resume)
+                let recording = item
+                    .video
+                    .as_ref()
+                    .is_some_and(|spec| spec.recording.is_some());
+                if (item.downloaded > 0 && !has_native_resume && !recording)
                     || self.settings.browser_proxy_refused(&item.context).is_some()
                 {
                     return None;
@@ -4031,26 +4059,55 @@ impl App {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "video".into());
         let _ = std::fs::create_dir_all(&folder);
-        let started = sdl_tools::video::VideoJob::start_with_native(
-            &tool.exe,
-            item.url.as_str(),
-            &spec.selector,
-            &folder,
-            &stem,
-            rate,
-            ffmpeg.as_ref().map(|f| f.exe.as_path()),
-            item.size,
-            &crate::videodlg::from_browser(&item.context),
-            &spec.subs,
-            spec.chapters,
-            native,
-        );
+        let browser = crate::videodlg::from_browser(&item.context);
+        let started = if let Some(recording) = spec.recording {
+            match (ffmpeg.as_ref(), native) {
+                (Some(ffmpeg), Some((rt, options))) => sdl_tools::video::VideoJob::start_recording(
+                    &tool.exe,
+                    &ffmpeg.exe,
+                    item.url.as_str(),
+                    &spec.selector,
+                    &folder,
+                    &stem,
+                    &browser,
+                    recording,
+                    rt,
+                    options,
+                ),
+                _ => Err(sdl_tools::proc::ProcError::Failed {
+                    tool: "Live recording".into(),
+                    message: crate::i18n::t(
+                        "Live recording requires FFmpeg and a supported network route.",
+                    )
+                    .into(),
+                }),
+            }
+        } else {
+            sdl_tools::video::VideoJob::start_with_native(
+                &tool.exe,
+                item.url.as_str(),
+                &spec.selector,
+                &folder,
+                &stem,
+                rate,
+                ffmpeg.as_ref().map(|f| f.exe.as_path()),
+                item.size,
+                &browser,
+                &spec.subs,
+                spec.chapters,
+                native,
+            )
+        };
         match started {
             Ok(job) => {
-                item.note(crate::i18n::fmt(
-                    crate::i18n::t("Started with yt-dlp {version} ({format})"),
-                    &[("version", &tool.version), ("format", &spec.selector)],
-                ));
+                if spec.recording.is_some() {
+                    item.note(crate::i18n::t("Starting live HLS recording"));
+                } else {
+                    item.note(crate::i18n::fmt(
+                        crate::i18n::t("Started with yt-dlp {version} ({format})"),
+                        &[("version", &tool.version), ("format", &spec.selector)],
+                    ));
+                }
                 let url = item.url.clone();
                 item.live = Some(Live::new(model::Job::Video { job, url }, item.downloaded));
                 item.status = Status::Downloading;
@@ -4628,6 +4685,7 @@ impl App {
                             selector: selector.into(),
                             subs: Default::default(),
                             chapters: Default::default(),
+                            recording: None,
                         });
                     }
                     crate::creators::Kind::Gallery => {
@@ -10640,6 +10698,7 @@ mod same_name_tests {
             selector: "b".into(),
             subs: Default::default(),
             chapters: Default::default(),
+            recording: None,
         });
         let items = [row(1, &d.join("Master.webm"), Status::Stopped, 9), video];
         assert_eq!(

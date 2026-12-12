@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from content import FEATURES, FAQ, LEGAL
 from developer import developer_pages
 import localization
-from pages import HELP_GROUPS, THEMES, extra_pages, help_pages
+from pages import HELP_GROUPS, LIVE_RECORDING_PREVIEW, THEMES, extra_pages, help_pages
 
 SOURCE_VERSION = tomllib.loads((ROOT / 'Cargo.toml').read_text('utf-8'))['workspace']['package']['version']
 
@@ -534,6 +534,10 @@ def build(output=OUT, config=None, *, base_path=None):
             blocks = [blocks[0], ('Connection limits', 'Swoopdl uses 8 connections by default. Set 1 to 32 in Options → Connection, or enable Allow more than 32 connections to use up to 128. Servers can impose lower limits.'),
                       ('When extra connections help', 'Extra connections can help when the server limits each connection separately. Speed is still limited by your network and any cap the server applies to the whole download.')]
             extra = help_visual(slug) + '<p><a class="text-link" href="/help/connections-and-speed.html">Read the connections and speed guide</a></p>'
+        if slug == 'video':
+            blocks.insert(1, ('Live recording in 0.2.3', 'Record supported unencrypted HLS streams to MKV. Set a time limit or use Stop and save to finish early. Recording requires FFmpeg and a stream that carries video and audio together.'))
+            blocks.insert(2, LIVE_RECORDING_PREVIEW)
+            extra = '<p><a class="text-link" href="/help/video.html">Read the video and live recording guide</a></p>' + extra
         write(f'/features/{slug}.html', title, summary, article(title, summary, blocks, label='Features', extra=extra))
     help_topics = help_pages()
     help_labels = {slug: label for _, items in HELP_GROUPS for slug, label in items}

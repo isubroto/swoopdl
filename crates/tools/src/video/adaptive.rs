@@ -67,40 +67,17 @@ pub(super) fn selection(info: &Value) -> Option<Selection> {
     }
     let mut tracks = Vec::new();
     for format in formats {
-        let mut headers = HeaderMap::new();
         for metadata in [info, selected, format] {
-            if !matches!(&metadata["has_drm"], Value::Null | Value::Bool(false))
-                || metadata["is_live"].as_bool() == Some(true)
+            if metadata["is_live"].as_bool() == Some(true)
                 || matches!(
                     metadata["live_status"].as_str(),
                     Some("is_live" | "is_upcoming" | "post_live")
                 )
-                || [
-                    "extra_param_to_segment_url",
-                    "extra_param_to_key_url",
-                    "hls_aes",
-                    "hls_media_playlist_data",
-                    "downloader_options",
-                ]
-                .iter()
-                .any(|key| !metadata[*key].is_null())
             {
                 return None;
             }
-            if let Some(values) = metadata["http_headers"].as_object() {
-                for (key, value) in values {
-                    let name = HeaderName::try_from(key.as_str()).ok()?;
-                    match name.as_str() {
-                        "user-agent" | "referer" | "origin" | "accept" | "accept-language" => {
-                            headers.insert(name, HeaderValue::from_str(value.as_str()?).ok()?);
-                        }
-                        // The HTTP engine controls encoding and byte range handling.
-                        "accept-encoding" | "sec-fetch-mode" => {}
-                        _ => return None,
-                    }
-                }
-            }
         }
+        let headers = media_headers([info, selected, format])?;
         let url = http_url(Url::parse(format["url"].as_str()?).ok()?)?;
         let source = match format["protocol"].as_str()? {
             "http" | "https" if formats.len() == 2 => Source::Http(url),
@@ -133,7 +110,42 @@ pub(super) fn selection(info: &Value) -> Option<Selection> {
     })
 }
 
-fn http_url(url: Url) -> Option<Url> {
+pub(super) fn media_headers<'a>(
+    metadata: impl IntoIterator<Item = &'a Value>,
+) -> Option<HeaderMap> {
+    let mut headers = HeaderMap::new();
+    for metadata in metadata {
+        if !matches!(&metadata["has_drm"], Value::Null | Value::Bool(false))
+            || [
+                "extra_param_to_segment_url",
+                "extra_param_to_key_url",
+                "hls_aes",
+                "hls_media_playlist_data",
+                "downloader_options",
+            ]
+            .iter()
+            .any(|key| !metadata[*key].is_null())
+        {
+            return None;
+        }
+        if let Some(values) = metadata["http_headers"].as_object() {
+            for (key, value) in values {
+                let name = HeaderName::try_from(key.as_str()).ok()?;
+                match name.as_str() {
+                    "user-agent" | "referer" | "origin" | "accept" | "accept-language" => {
+                        headers.insert(name, HeaderValue::from_str(value.as_str()?).ok()?);
+                    }
+                    // The HTTP engine controls encoding and byte range handling.
+                    "accept-encoding" | "sec-fetch-mode" => {}
+                    _ => return None,
+                }
+            }
+        }
+    }
+    Some(headers)
+}
+
+pub(super) fn http_url(url: Url) -> Option<Url> {
     sdl_engine::download::is_mirror_url(&url).then_some(url)
 }
 
@@ -341,7 +353,14 @@ async fn download(
         }
         progress.lock().unwrap().speed = 0.0;
         note(progress, "Remuxing the downloaded media".into());
-        remux(ffmpeg, &inputs, &tracks, &output, progress).await?;
+        remux(
+            ffmpeg,
+            &inputs,
+            tracks.iter().map(|t| (t.track.video, t.track.audio)),
+            &output,
+            || native::stopped(progress),
+        )
+        .await?;
         let mut p = progress.lock().unwrap();
         if p.state == State::Stopped {
             return Ok(());
@@ -501,7 +520,7 @@ async fn download_tracks(
     Ok(inputs)
 }
 
-fn fragment_header(path: &Path) -> io::Result<bool> {
+pub(super) fn fragment_header(path: &Path) -> io::Result<bool> {
     let mut bytes = [0; 8];
     match fs::File::open(path)?.read_exact(&mut bytes) {
         Ok(()) => {}
@@ -540,12 +559,12 @@ fn update(
     }
 }
 
-async fn remux(
+pub(super) async fn remux(
     ffmpeg: &Path,
     inputs: &[PathBuf],
-    tracks: &[PreparedTrack],
+    codecs: impl IntoIterator<Item = (Option<bool>, Option<bool>)>,
     output: &Path,
-    progress: &Mutex<Progress>,
+    cancelled: impl Fn() -> bool,
 ) -> Result<()> {
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-nostdin", "-v", "error", "-abort_on", "empty_output", "-y"]);
@@ -559,18 +578,18 @@ async fn remux(
         ])
         .arg(input);
     }
-    for (index, track) in tracks.iter().enumerate() {
-        for (kind, present) in [('v', track.track.video), ('a', track.track.audio)] {
+    for (index, (video, audio)) in codecs.into_iter().enumerate() {
+        for (kind, present) in [('v', video), ('a', audio)] {
             if present != Some(false) {
                 let optional = if present.is_none() { "?" } else { "" };
                 cmd.arg("-map").arg(format!("{index}:{kind}:0{optional}"));
             }
         }
     }
-    cmd.args(["-c", "copy"]).arg(output);
+    cmd.args(["-sn", "-dn", "-c", "copy"]).arg(output);
     let mut child = proc::spawn(cmd, "ffmpeg")?;
     loop {
-        if native::stopped(progress) {
+        if cancelled() {
             child.kill();
             child.child.wait()?;
             return Err(io::Error::from(io::ErrorKind::Interrupted).into());

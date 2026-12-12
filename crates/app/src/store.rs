@@ -726,6 +726,7 @@ mod tests {
                     selector: "bv*[height<=1080]+ba/b[height<=1080]".into(),
                     subs: Default::default(),
                     chapters: Default::default(),
+                    recording: None,
                 });
                 i
             })

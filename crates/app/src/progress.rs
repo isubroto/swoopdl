@@ -561,13 +561,17 @@ impl Progress {
         );
 
         let (label, kind, pause_action) = pause_control(item, true);
+        let (dismiss_label, dismiss_action) = dismiss_control(item);
         let buttons = winui::buttons_to_right(
             &p,
             width - 17.0,
             8.0,
             &[
-                (winui::widest_label(&p, &["Pause", "Resume"]), 84.0),
-                ("Cancel", 77.0),
+                (
+                    winui::widest_label(&p, &["Pause", "Resume", "Stop and save"]),
+                    84.0,
+                ),
+                (dismiss_label, 77.0),
             ],
             145.0,
         );
@@ -579,10 +583,10 @@ impl Progress {
             false,
             None,
         );
-        let cancel = winui::button(
+        let dismiss = winui::button(
             ui,
             r(o, buttons[1].0, controls_y, buttons[1].1, 28.0),
-            "Cancel",
+            dismiss_label,
             ButtonKind::Normal,
             false,
             None,
@@ -596,8 +600,8 @@ impl Progress {
                 crate::i18n::mark("Hide to the notification area"),
             )
             .clicked();
-        if cancel.clicked() {
-            Action::Cancel
+        if dismiss.clicked() {
+            dismiss_action
         } else if pause.clicked() {
             pause_action
         } else if hide {
@@ -672,11 +676,12 @@ impl Progress {
             ButtonKind::Normal
         };
         // The row as wide as its labels in this language need (#192), each laid out for the
-        // longer of its two labels so it keeps its size when they change; Cancel stays at the
+        // longer of its labels so it keeps its size when they change; Cancel or Close stays at the
         // window's edge.
         let extra_width = width - 548.0;
         let controls_y = 206.0 + page_growth;
-        let [details_at, pause_at, cancel_at] = winui::button_row(
+        let (dismiss_label, dismiss_action) = dismiss_control(item);
+        let [details_at, pause_at, dismiss_at] = winui::button_row(
             &p,
             &[
                 (
@@ -685,11 +690,11 @@ impl Progress {
                     138.0,
                 ),
                 (
-                    winui::widest_label(&p, &["Pause", "Resume"]),
+                    winui::widest_label(&p, &["Pause", "Resume", "Stop and save"]),
                     311.0 + extra_width,
                     82.0,
                 ),
-                ("Cancel", 422.0 + extra_width, 73.0),
+                (dismiss_label, 422.0 + extra_width, 73.0),
             ],
             8.0,
             30.0,
@@ -746,23 +751,23 @@ impl Progress {
             ui,
             r(
                 content_o,
-                cancel_at.0,
+                dismiss_at.0,
                 controls_y,
-                cancel_at.1,
+                dismiss_at.1,
                 if crate::dialogs::fluent_active() {
                     28.0
                 } else {
                     22.0
                 },
             ),
-            "Cancel",
+            dismiss_label,
             ButtonKind::Normal,
             false,
             None,
         )
         .clicked()
         {
-            action = Action::Cancel;
+            action = dismiss_action;
         }
 
         if self.details && item.torrent.is_some() {
@@ -1345,8 +1350,43 @@ fn hide_tab(ui: &mut Ui, o: Pos2) -> bool {
     winui::button(ui, rc, "Hide tab", ButtonKind::Normal, false, None).clicked()
 }
 
+fn is_recording(item: &Item) -> bool {
+    item.video
+        .as_ref()
+        .is_some_and(|video| video.recording.is_some())
+}
+
+fn dismiss_control(item: &Item) -> (&'static str, Action) {
+    if is_recording(item) {
+        (crate::i18n::mark("Close"), Action::Close)
+    } else {
+        (crate::i18n::mark("Cancel"), Action::Cancel)
+    }
+}
+
 /// Right end for text on the tab page (its frame is x 18..529).
 fn pause_control(item: &Item, accent: bool) -> (&'static str, ButtonKind, Action) {
+    if is_recording(item) && item.status == Status::Downloading {
+        let finalizing = item
+            .snap
+            .as_ref()
+            .is_some_and(|s| s.state == sdl_engine::download::State::Completing);
+        return (
+            crate::i18n::mark("Stop and save"),
+            if finalizing {
+                ButtonKind::Disabled
+            } else if accent {
+                ButtonKind::Accent
+            } else {
+                ButtonKind::Normal
+            },
+            if finalizing {
+                Action::None
+            } else {
+                Action::Pause
+            },
+        );
+    }
     match item.status {
         Status::Downloading => (
             // i18n: verb: pause the download
@@ -1373,6 +1413,30 @@ fn pause_control(item: &Item, accent: bool) -> (&'static str, ButtonKind, Action
 }
 
 fn downloaded_amount(item: &Item, frac: Option<f64>) -> String {
+    if is_recording(item)
+        && let Some(crate::model::Live {
+            dl: crate::model::Job::Video { job, .. },
+            ..
+        }) = &item.live
+    {
+        let amount = size3(item.downloaded);
+        if item
+            .snap
+            .as_ref()
+            .is_some_and(|s| s.state == sdl_engine::download::State::Completing)
+        {
+            return format!("{} · {amount}", crate::i18n::t("Finalizing recording..."));
+        }
+        if let Some(elapsed) = job.recording_elapsed() {
+            let secs = elapsed.as_secs();
+            return format!(
+                "{}:{:02}:{:02} · {amount}",
+                secs / 3600,
+                secs / 60 % 60,
+                secs % 60
+            );
+        }
+    }
     match frac {
         // No size: only how much has come, no 0 % that never moves.
         None => size3(item.downloaded),
@@ -1414,6 +1478,16 @@ fn status_page(
         winui::copyable(ui, rect, key, s, cut);
     };
     let status = match item.status {
+        Status::Downloading if is_recording(item) => {
+            if snap.is_some_and(|s| s.state == sdl_engine::download::State::Completing) {
+                crate::i18n::t("Finalizing recording...")
+            } else if item.downloaded > 0 {
+                crate::i18n::t("Recording live...")
+            } else {
+                crate::i18n::t("Connecting...")
+            }
+            .to_owned()
+        }
         // A torrent reading and checking its files says so, not "Receiving data" (#39).
         _ if let Some(checking) = item.torrent_checking() => checking,
         // A torrent its debrid service is downloading (#44).

@@ -319,6 +319,25 @@ def latest_release_url(config):
     return config['repository'].rstrip('/') + '/releases/latest'
 
 
+def documentation_directory(title, intro, groups, search_label, empty_message, *, featured='', attrs=''):
+    return (f'<section class="container page-hero docs-directory"{attrs}><h1>{esc(title)}</h1>'
+            f'<p class="lead">{esc(intro)}</p></section>'
+            f'<div class="container section-bottom docs-directory"{attrs}>'
+            f'<div data-directory><label class="directory-search" hidden>{esc(search_label)}'
+            '<input type="search" data-directory-search></label>'
+            f'<p role="status" data-directory-empty hidden>{esc(empty_message)}</p>{featured}'
+            f'{groups}</div></div>')
+
+
+def documentation_article(title, body, toc, navigation_label, navigation, *, intro='', attrs=''):
+    lead = f'<p class="lead">{esc(intro)}</p>' if intro else ''
+    contents = f'<nav class="help-toc" aria-label="On this page">{toc}</nav>' if toc else ''
+    sidebar = (f'<details class="help-navigation" data-help-navigation><summary>{esc(navigation_label)}</summary>'
+               f'<nav aria-label="{esc(navigation_label)}">{navigation}</nav></details>')
+    return (f'<div class="container help-layout section-bottom"{attrs}>'
+            f'<article class="help-content"><h1>{esc(title)}</h1>{lead}{contents}{body}</article>{sidebar}</div>')
+
+
 def article(title, intro, blocks, label='Help', extra='', help_slug=None, figures=None):
     sections = []
     for index, (heading, copy, *anchor) in enumerate(blocks):
@@ -330,10 +349,8 @@ def article(title, intro, blocks, label='Help', extra='', help_slug=None, figure
     marker = next((row[3] for row in FEATURES if row[1] == title), 'shield' if label == 'Swoopdl' else 'folder')
     toc = ''.join(f'<a href="#section-{index}">{esc(block[0])}</a>' for index, block in enumerate(blocks))
     if help_slug is not None:
-        return (f'<div class="container help-layout section-bottom">'
-                f'<article class="help-content"><h1>{esc(title)}</h1><p class="lead">{esc(intro)}</p>'
-                f'<nav class="help-toc" aria-label="On this page">{toc}</nav>'
-                f'<div class="article-body">{body}{extra}</div></article>{help_navigation(help_slug)}</div>')
+        return documentation_article(title, f'<div class="article-body">{body}{extra}</div>',
+                                     toc, 'Help topics', help_navigation(help_slug), intro=intro)
     return (f'<section class="page-hero container article-hero"><div><a class="back-link" href="{parent}">{icon("arrow")} {esc(label)}</a>'
             f'<h1>{esc(title)}</h1><p class="lead">{esc(intro)}</p></div>'
             f'<div class="topic-art" aria-hidden="true"><span class="topic-orbit orbit-one"></span><span class="topic-orbit orbit-two"></span><span class="topic-symbol">{icon(marker)}</span><i></i><i></i></div></section>'
@@ -349,8 +366,7 @@ def help_navigation(current=None):
 
     groups = ''.join(f'<h2>{esc(group)}</h2><ul>' + ''.join(link(*item) for item in items) + '</ul>'
                      for group, items in HELP_GROUPS)
-    return ('<details class="help-navigation" data-help-navigation><summary>Help topics</summary>'
-            '<nav aria-label="Help topics"><ul>' + link(None, 'Help center') + '</ul>' + groups + '</nav></details>')
+    return '<ul>' + link(None, 'Help center') + '</ul>' + groups
 
 
 def help_url(slug):
@@ -547,13 +563,12 @@ def build(output=OUT, config=None, *, base_path=None):
         links = ''.join(f'<li><a href="{help_url(slug)}">{esc(label)}</a></li>' for slug, label in items)
         help_sections.append(f'<section class="help-index-group"{anchor}><h2>{esc(group)}</h2><ul>{links}</ul></section>')
     write('/help/', 'Help center', 'Get started with Swoopdl, set up browser integration, and find download help.',
-          '<div class="container narrow page-hero"><h1>Help center</h1><p class="lead">Find setup instructions, download guides, and troubleshooting.</p></div>'
-          '<div class="container narrow section-bottom"><section class="help-index-group"><h2>Common tasks</h2>'
-          '<ul><li><a href="/help/guide-first-download.html">Start a first download</a></li>'
-          '<li><a href="/help/browser-integration.html">Connect a browser</a></li>'
-          '<li><a href="/help/troubleshooting.html">Troubleshoot a download</a></li></ul></section>'
-          '<div data-directory><label class="directory-search" hidden>Search help topics<input type="search" data-directory-search></label>'
-          '<p role="status" data-directory-empty hidden>No matching help topics.</p>' + ''.join(help_sections) + '</div></div>')
+          documentation_directory('Help center', 'Find setup instructions, download guides, and troubleshooting.',
+                                  ''.join(help_sections), 'Search help topics', 'No matching help topics.',
+                                  featured='<section class="directory-shortcuts"><h2>Common tasks</h2>'
+                                  '<ul><li><a href="/help/guide-first-download.html">Start a first download</a></li>'
+                                  '<li><a href="/help/browser-integration.html">Connect a browser</a></li>'
+                                  '<li><a href="/help/troubleshooting.html">Troubleshoot a download</a></li></ul></section>'))
     for slug, (title, intro, blocks) in help_topics.items():
         title = help_labels.get(slug, title)
         figures = browser_setup_figures() if slug == 'browser-integration' else None
@@ -561,7 +576,7 @@ def build(output=OUT, config=None, *, base_path=None):
         if slug == 'getting-started':
             extra += '<p><a class="text-link" href="/help/guide-first-download.html">Follow the first download guide</a></p>'
         write(f'/help/{slug}.html', title, intro, article(title, intro, blocks, extra=extra, help_slug=slug, figures=figures))
-    write('/faq/', 'Good questions. Straight answers.', 'Answers about Swoopdl pricing, platform support, browser integration, and downloads.', '<section class="page-hero container narrow"><h1>Good questions.<br>Straight answers.</h1><p class="lead">A few things you might want to know.</p></section><section class="container narrow section-bottom">' + faq_html() + '</section>')
+    write('/faq/', 'Good questions. Straight answers.', 'Answers about Swoopdl pricing, platform support, browser integration, and downloads.', '<section class="page-hero container narrow faq-index"><h1>Good questions.<br>Straight answers.</h1><p class="lead">A few things you might want to know.</p></section><section class="container narrow faq-index section-bottom">' + faq_html() + '</section>')
     for slug, (title, label, blocks) in LEGAL.items():
         write(f'/{slug}.html', label, title, article(title, label, blocks, label='Swoopdl'))
     license_extra = '<p><a class="text-link" href="/LICENSE.txt">Read the complete software license</a></p><p><a class="text-link" href="/third-party.tsv">Third-party software and license list</a></p><p><a class="text-link" href="/vendor/plus-jakarta-sans/OFL.txt">Plus Jakarta Sans font license</a></p>'
@@ -570,7 +585,7 @@ def build(output=OUT, config=None, *, base_path=None):
         ('Copyright and credits', 'Copyright © 2026 Ahmed Nefzaoui and contributors. Modified distributions retain existing authorship and license notices. The approved Swoopdl visual identity is provided in the source checkout.'),
         ('This website', 'The website uses Plus Jakarta Sans by Tokotype under the SIL Open Font License 1.1. Fonts are self-hosted.')], label='Swoopdl', extra=license_extra))
     extra_pages(write, article, icon, esc)
-    developer_pages(ROOT, write, config['repository'], {
+    developer_pages(ROOT, write, documentation_article, documentation_directory, config['repository'], {
         f'docs/{slug}.md': f'/help/{slug}.html' for slug in help_topics
     })
 

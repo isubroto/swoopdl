@@ -111,6 +111,11 @@ class WebsiteBuildTests(unittest.TestCase):
     def test_developer_manuals_publish_full_docs_and_cross_links(self):
         self.builder.build(self.output, base_path='/swoopdl')
         index = (self.output / 'developers/index.html').read_text('utf-8')
+        help_index = (self.output / 'help/index.html').read_text('utf-8')
+        for directory in (index, help_index):
+            self.assertIn('class="container page-hero docs-directory"', directory)
+            self.assertIn('data-directory-search', directory)
+            self.assertEqual(directory.count('<section class="help-index-group"'), 4)
         self.assertIn('href="/swoopdl/contributing.html"', index)
         self.assertIn('href="/swoopdl/developers/architecture.html"', index)
         self.assertIn('href="/swoopdl/developers/website.html"', index)
@@ -121,10 +126,21 @@ class WebsiteBuildTests(unittest.TestCase):
         self.assertIn('<pre dir="ltr" translate="no"><code>', guide)
         reference = (self.output / 'developers/theme-reference.html').read_text('utf-8')
         self.assertIn('<table><thead>', reference)
+        self.assertIn('<th scope="col">', reference)
+        self.assertIn('class="table-token">workspace-accent</code>', reference)
+        self.assertIn('class="developer-table-hint" hidden', reference)
         self.assertIn('speed.plot-height</code>', reference)
         self.assertIn('workspace-accent</code>', reference)
         contributing = (self.output / 'contributing.html').read_text('utf-8')
         self.assertIn('cargo clippy --workspace --all-targets --locked -- -D warnings', contributing)
+        getting_started = (self.output / 'help/getting-started.html').read_text('utf-8')
+        for page in (contributing, getting_started):
+            self.assertIn('class="container help-layout section-bottom"', page)
+            self.assertIn('<article class="help-content">', page)
+            self.assertIn('class="help-toc" aria-label="On this page"', page)
+            self.assertIn('class="help-navigation" data-help-navigation', page)
+        self.assertIn('aria-current="page">Build and contribute</a>', contributing)
+        self.assertIn('href="/swoopdl/help/getting-started.html" aria-current="page"', getting_started)
 
     def test_project_pages_keep_assets_navigation_and_locales_under_the_base_path(self):
         import json

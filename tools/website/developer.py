@@ -51,20 +51,21 @@ def document_url(source, link, repository, help_routes):
 
 def render_markdown(markdown, resolve):
     """Render the Markdown used in the selected manuals. Raw HTML stays escaped."""
-    def inline(line):
+    def inline(line, *, table=False):
         result = []
         at = 0
         for match in INLINE.finditer(line):
             result.append(escape(line[at:match.start()]))
             code, label, url, strong, emphasis = match.groups()
             if code is not None:
-                result.append(f'<code translate="no">{escape(code)}</code>')
+                token = ' class="table-token"' if table and not any(char.isspace() for char in code) else ''
+                result.append(f'<code translate="no"{token}>{escape(code)}</code>')
             elif url is not None:
                 href = resolve(url)
-                label = inline(label)
+                label = inline(label, table=table)
                 result.append(f'<a href="{escape(href)}">{label}</a>' if href else label)
             elif strong is not None:
-                result.append(f'<strong>{inline(strong)}</strong>')
+                result.append(f'<strong>{inline(strong, table=table)}</strong>')
             else:
                 result.append(f'<em>{escape(emphasis)}</em>')
             at = match.end()
@@ -111,7 +112,7 @@ def render_markdown(markdown, resolve):
                 cells = re.split(r'(?<!\\)\|', text.strip().strip('|'))
                 scope = ' scope="col"' if tag == 'th' else ''
                 return '<tr>' + ''.join(
-                    f'<{tag}{scope}>{inline(cell.strip())}</{tag}>'
+                    f'<{tag}{scope}>{inline(cell.strip(), table=True)}</{tag}>'
                     for cell in cells
                 ) + '</tr>'
 
@@ -120,7 +121,8 @@ def render_markdown(markdown, resolve):
             while at < len(lines) and lines[at].lstrip().startswith('|'):
                 rows.append(row(lines[at], 'td'))
                 at += 1
-            blocks.append('<div class="developer-table" tabindex="0" role="region" aria-label="Reference table"><table><thead>'
+            blocks.append('<p class="developer-table-hint" hidden>Scroll horizontally to see all columns.</p>'
+                          '<div class="developer-table" tabindex="0" role="region" aria-label="Reference table"><table><thead>'
                           + row(line, 'th') + '</thead><tbody>' + ''.join(rows) + '</tbody></table></div>')
             continue
         if item := LIST.match(line):
@@ -147,33 +149,41 @@ def render_markdown(markdown, resolve):
     return title, ''.join(blocks), contents
 
 
-def developer_pages(root, write, repository, help_routes):
+def developer_pages(root, write, documentation_article, documentation_directory, repository, help_routes):
     def navigation(current):
         return ''.join(
-            f'<a href="{path}"' + (' aria-current="page"' if current == path else '') + f'>{escape(label)}</a>'
+            f'<li><a href="{path}"' + (' aria-current="page"' if current == path else '') + f'>{escape(label)}</a></li>'
             for path, label, _ in MANUALS.values()
         )
 
-    cards = ''.join(
-        f'<li><a href="{path}">{escape(label)}</a><p>{escape(summary)}</p></li>'
-        for path, label, summary in MANUALS.values()
-    )
-    write('/developers/', 'Developer documentation', 'Build Swoopdl, contribute changes, and create custom themes.',
-          '<section class="container page-hero" lang="en" dir="ltr" translate="no"><h1>Developer documentation</h1>'
-          '<p class="lead">Build Swoopdl, contribute changes, and create custom themes.</p></section>'
-          '<section class="container section-bottom" lang="en" dir="ltr" translate="no"><ul class="developer-index">'
-          + cards + '</ul></section>')
+    groups = {
+        'Building and contributing': ('CONTRIBUTING.md', 'tools/dev/ci/README.md', 'website/README.md'),
+        'Architecture and source': ('docs/ARCHITECTURE.md', 'docs/SOURCE_GUIDE.md'),
+        'Themes': ('docs/themes.md', 'docs/theme-reference.md'),
+        'Automation': ('docs/command-line.md', 'docs/ai-assistants.md'),
+    }
+    sections = []
+    for heading, sources in groups.items():
+        entries = ''.join(
+            f'<li><a href="{path}">{escape(label)}</a><p>{escape(summary)}</p></li>'
+            for path, label, summary in (MANUALS[source] for source in sources)
+        )
+        sections.append(f'<section class="help-index-group"><h2>{heading}</h2><ul>{entries}</ul></section>')
+    intro = 'Build Swoopdl, contribute changes, and create custom themes.'
+    write('/developers/', 'Developer documentation', intro,
+          documentation_directory('Developer documentation', intro, ''.join(sections),
+                                  'Search developer guides', 'No matching developer guides.',
+                                  attrs=' lang="en" dir="ltr" translate="no"'))
     for source, (path, label, summary) in MANUALS.items():
         markdown = (root / source).read_text('utf-8-sig')
         title, content, headings = render_markdown(
             markdown, lambda link: document_url(source, link, repository, help_routes)
         )
-        toc = ''.join(f'<li><a href="#{anchor}">{escape(heading)}</a></li>' for anchor, heading in headings)
+        toc = ''.join(f'<a href="#{anchor}">{escape(heading)}</a>' for anchor, heading in headings)
         source_link = f'<p><a href="{escape(repository)}/blob/HEAD/{quote(source)}">View source</a></p>' if repository else ''
         write(path, title or label, summary,
-              '<div class="container help-layout section-bottom developer-layout" lang="en" dir="ltr" translate="no">'
-              '<aside class="article-sidebar"><a href="/developers/">Developer documentation</a>'
-              '<nav aria-label="Developer guides">' + navigation(path) + '</nav>' + source_link + '</aside>'
-              '<article class="developer-content"><h1>' + escape(title or label) + '</h1>'
-              + ('<nav class="developer-toc" aria-label="On this page"><ul>' + toc + '</ul></nav>' if toc else '')
-              + content + '</article></div>')
+              documentation_article(title or label, '<div class="developer-content">' + content + '</div>',
+                                    toc, 'Developer guides',
+                                    '<ul><li><a href="/developers/">Developer documentation</a></li>'
+                                    + navigation(path) + '</ul>' + source_link,
+                                    intro=summary, attrs=' lang="en" dir="ltr" translate="no"'))

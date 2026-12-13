@@ -12,11 +12,15 @@ use crate::proc::{self, ProcError};
 use crate::servers;
 
 mod adaptive;
+mod live;
 mod native;
+
+pub use live::RecordingOptions;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
     Running,
+    Finalizing,
     Done(PathBuf),
     Failed(String),
     Stopped,
@@ -223,6 +227,7 @@ pub struct VideoJob {
     /// yt-dlp once the page is looked up (`None` before).
     child: Arc<Mutex<Option<proc::Spawned>>>,
     progress: Arc<Mutex<Progress>>,
+    recording: Option<live::Control>,
 }
 
 /// A private file for the looked-up page (its links are signed; removed when the run ends).
@@ -246,6 +251,16 @@ fn look_up(
     browser: &[String],
     selector: Option<&str>,
 ) -> Result<(serde_json::Value, bool), String> {
+    look_up_cancellable(exe, url, browser, selector, || false)
+}
+
+fn look_up_cancellable(
+    exe: &Path,
+    url: &str,
+    browser: &[String],
+    selector: Option<&str>,
+    cancelled: impl Fn() -> bool,
+) -> Result<(serde_json::Value, bool), String> {
     let mut args: Vec<String> = ["-J", "--no-playlist", "--no-warnings"]
         .map(String::from)
         .to_vec();
@@ -253,8 +268,14 @@ fn look_up(
     if let Some(selector) = selector {
         args.extend(["-f".to_owned(), selector.to_owned()]);
     }
-    let out = proc::look_up(exe, &args, url, std::time::Duration::from_secs(90))
-        .map_err(|e| e.to_string())?;
+    let out = proc::look_up_cancellable(
+        exe,
+        &args,
+        url,
+        std::time::Duration::from_secs(90),
+        cancelled,
+    )
+    .map_err(|e| e.to_string())?;
     let info = serde_json::from_slice(&out.json)
         .map_err(|_| "yt-dlp gave no video information".to_owned())?;
     Ok((info, out.without_cookies))
@@ -1267,15 +1288,27 @@ impl VideoJob {
                 }
             });
         }
-        Ok(VideoJob { child, progress })
+        Ok(VideoJob {
+            child,
+            progress,
+            recording: None,
+        })
     }
 
     pub fn progress(&self) -> Progress {
         self.progress.lock().unwrap().clone()
     }
 
+    pub fn recording_elapsed(&self) -> Option<std::time::Duration> {
+        self.recording.as_ref().and_then(live::Control::elapsed)
+    }
+
     /// Stop (the partial file stays; starting again continues it).
     pub fn stop(&self) {
+        if let Some(recording) = &self.recording {
+            recording.stop();
+            return;
+        }
         self.progress.lock().unwrap().state = State::Stopped;
         if let Some(s) = self.child.lock().unwrap().as_mut() {
             s.kill();

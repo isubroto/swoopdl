@@ -312,6 +312,8 @@
 #. window title in the Options window
 #. window title: the addresses whose downloads stay with the browser
 	Addresses left to the browser	Addresses left to the browser
+#. checkbox in the Download video window
+	Advanced	Advanced
 #. button in the Options window
 #. the trailing ... means it opens a window: keep it
 	Advanced / Socks...	Advanced / Socks...
@@ -467,6 +469,7 @@
 #. text in the Download video window
 #. a choice in the Download video window: only the sound; {type} is MP3, M4A…
 	Audio only {type}	Audio only {type}
+	Video only {type}	Video only {type}
 #. text in playlistdlg.rs
 #. a quality in Download video for a whole playlist: only the sound, as the site has it (not converted)
 	Audio only, original	Audio only, original
@@ -552,6 +555,8 @@
 	Bhutan	Bhutan
 #. text in options/host_profiles.rs
 	Blank fields use defaults. Relative folders use the Downloads folder.	Blank fields use defaults. Relative folders use the Downloads folder.
+#. text in the Download video window
+	Blank uses playlist timing and starts near live. Zero waits for new segments.	Blank uses playlist timing and starts near live. Zero waits for new segments.
 #. text in the Add torrent window
 #. Torrent settings: the address of an IP blocklist (empty: none)
 	Block the addresses in this list (P2P or eMule format):	Block the addresses in this list (P2P or eMule format):
@@ -1149,7 +1154,7 @@
 #. {mb} and {hours} are input boxes, drawn where they stand in the translation; keep the one line break: the second line sits under the first box
 #. {mb} = a number of megabytes; {hours} = a number of hours (keep the braces as they are)
 	Download no more than {mb} MBytes\nevery {hours} hours	Download no more than {mb} MBytes\nevery {hours} hours
-#. button in gallerydlg.rs; button in the Add torrent window; button in the Download video window
+#. button in gallerydlg.rs; button in the Add torrent window; text in the Download video window
 	Download Now	Download Now
 #. window title in the Options window
 #. window title: the download button the extension shows over videos
@@ -1557,6 +1562,9 @@
 	Filter files	Filter files
 #. text in site_grabber/results.rs
 	Filter results	Filter results
+#. text in a download's progress window
+#. the trailing ... means it is still going on: keep it
+	Finalizing recording...	Finalizing recording...
 #. button in the Find window
 #. verb: button that starts the search
 	Find	Find
@@ -1891,6 +1899,8 @@
 #. text in a download's progress window
 #. the torrent's identifier
 	Info hash	Info hash
+#. text in the Download video window
+	Initial segments	Initial segments
 #. text in creatordlg.rs
 	Instagram or X posts (gallery-dl)	Instagram or X posts (gallery-dl)
 #. text in extracting archives (a download's log, the Archive password window)
@@ -2102,6 +2112,8 @@
 	Launch Swoopdl on startup	Launch Swoopdl on startup
 #. text in site_grabber/wizard.rs
 	Leave extensions blank to allow all file types. HTML pages are kept for navigation.	Leave extensions blank to allow all file types. HTML pages are kept for navigation.
+#. text in the Download video window
+	Leave the time limit blank to record until you stop or the stream ends.	Leave the time limit blank to record until you stop or the stream ends.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Lebanon	Lebanon
@@ -2175,6 +2187,10 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Lithuania	Lithuania
+#. message or event log entry in the main window
+	Live recording	Live recording
+#. message or event log entry in the main window
+	Live recording requires FFmpeg and a supported network route.	Live recording requires FFmpeg and a supported network route.
 #. text in huggingface/mod.rs
 	LM Studio	LM Studio
 #. text in huggingface/hub.rs
@@ -2970,6 +2986,8 @@
 #. button in the Options window
 #. verb: plays the sound
 	Play	Play
+#. text in the Download video window
+	Playlist refresh (seconds)	Playlist refresh (seconds)
 #. text in regional.rs; text in the Scheduler window
 #. after noon, after a time of day (12-hour clock). Its pair is "AM": write both the same way (this language's own short marks, or both kept as AM and PM)
 	PM	PM
@@ -3116,6 +3134,13 @@
 #. event log entry: Recheck failed, with the reason
 #. {error} = an error message (keep the braces as they are)
 	Recheck failed: {error}	Recheck failed: {error}
+#. text in the Download video window
+	Record now	Record now
+#. text in the Download video window
+	Recording controls are unavailable for this format.	Recording controls are unavailable for this format.
+#. text in a download's progress window
+#. the trailing ... means it is still going on: keep it
+	Recording live...	Recording live...
 #. message or event log entry in the main window
 #. window title, verb: download the file again from the start
 	Redownload	Redownload
@@ -3762,6 +3787,8 @@
 #. message or event log entry in the main window
 #. {version} = a version number; {format} = a video format code (keep the braces as they are)
 	Started with yt-dlp {version} ({format})	Started with yt-dlp {version} ({format})
+#. message or event log entry in the main window
+	Starting live HLS recording	Starting live HLS recording
 #. text in helpers.rs
 #. the trailing ... means it is still going on: keep it
 	Starting...	Starting...
@@ -3783,6 +3810,8 @@
 #. text in remote.rs; text in the Add torrent window
 #. remote control page (on a phone): button: stop a queue
 	Stop	Stop
+#. text in a download's progress window
+	Stop and save	Stop and save
 #. text in the Scheduler window; checkbox in the Scheduler window
 	Stop download at	Stop download at
 #. text in site_grabber/results.rs
@@ -4129,6 +4158,8 @@
 	The local job stopped unexpectedly.	The local job stopped unexpectedly.
 #. text in whereis.rs
 	the local network	the local network
+#. message or event log entry in the main window
+	The network adapter changed. Saving captured live segments.	The network adapter changed. Saving captured live segments.
 #. text in errors.rs; text in torrent downloads
 #. an error: the network adapter chosen in Options (a VPN's, usually) is off or gone; {adapter} its name
 	the network adapter {adapter} is not connected	the network adapter {adapter} is not connected
@@ -4387,6 +4418,8 @@
 	Tick "Start download at" first: the computer is woken for the start time	Tick "Start download at" first: the computer is woken for the start time
 #. text in progress/telemetry.rs; text in a download's progress window; text in the Scheduler window
 	Time left	Time left
+#. text in the Download video window
+	Time limit (optional)	Time limit (optional)
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Timor-Leste	Timor-Leste
@@ -4635,6 +4668,8 @@
 	Use one * only	Use one * only
 #. text in site_grabber/wizard.rs
 	Use one valid subfolder name without slashes, reserved names, or trailing dots.	Use one valid subfolder name without slashes, reserved names, or trailing dots.
+#. text in the Download video window
+	Use positive times such as 30:00, and a whole number for initial segments.	Use positive times such as 30:00, and a whole number for initial segments.
 #. text in options/host_profiles.rs
 	Use proxy settings	Use proxy settings
 #. text in the Options window

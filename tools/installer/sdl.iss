@@ -18,8 +18,8 @@
 #define Bin Root + "\target\release"
 
 [Setup]
-; Never change AppId: upgrades and the uninstaller find the installation by it.
-AppId={{667DB4D8-32C2-4487-A0E5-5825BF29778C}
+; Keep Swoopdl's AppId stable for upgrades. The previous ID belongs to Mister Download Manager.
+AppId={{2B7EBF63-B1AC-4E27-AC88-E601E2B117B3}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
@@ -82,6 +82,7 @@ lang_en.TaskGroupOther=Other:
 lang_en.Launch=Start {#AppName}
 lang_en.KeepData=Also delete your download list and settings?%n%nYour downloaded files are not touched either way.
 lang_en.TaskBrowser=Set up browser integration (Chrome/Firefox Native Messaging)
+
 
 [Tasks]
 Name: "torrents"; Description: "{cm:TaskTorrents}"
@@ -148,6 +149,7 @@ Type: files; Name: "{app}\com.swoopdl.host*.json"
 [Code]
 const
   RunningMutex = 'Swoopdl.Running';
+  LegacyUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{667DB4D8-32C2-4487-A0E5-5825BF29778C}_is1';
 
 function DefaultInstallDir(Param: String): String;
 begin
@@ -180,9 +182,38 @@ begin
   end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function LegacyInstallConflict(RootKey: Integer; TargetDir: String): String;
+var
+  Name, Path: String;
 begin
-  ExitRunningApp(ExpandConstant('{app}\{#AppExe}'));
+  Result := '';
+  if not RegQueryStringValue(RootKey, LegacyUninstallKey, 'DisplayName', Name) then
+    Exit;
+  if not RegQueryStringValue(RootKey, LegacyUninstallKey, 'InstallLocation', Path) then
+    RegQueryStringValue(RootKey, LegacyUninstallKey, 'Inno Setup: App Path', Path);
+  if (CompareText(Name, '{#AppName}') = 0) or
+     ((Path <> '') and ((CompareText(AddBackslash(Path), AddBackslash(TargetDir)) = 0) or
+      FileExists(AddBackslash(Path) + '{#AppExe}'))) then
+    Result := Name;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  TargetDir, LegacyName: String;
+begin
+  TargetDir := ExpandConstant('{app}');
+  LegacyName := LegacyInstallConflict(HKCU, TargetDir);
+  if LegacyName = '' then
+    LegacyName := LegacyInstallConflict(HKLM, TargetDir);
+  if LegacyName <> '' then
+  begin
+    Result := FmtMessage(CustomMessage('LegacyInstallConflict'), [LegacyName]);
+    { In-app updates suppress setup errors, so show the migration instructions explicitly. }
+    if WizardSilent() and Relaunch() then
+      MsgBox(Result, mbError, MB_OK);
+    Exit;
+  end;
+  ExitRunningApp(AddBackslash(TargetDir) + '{#AppExe}');
   Result := '';
 end;
 

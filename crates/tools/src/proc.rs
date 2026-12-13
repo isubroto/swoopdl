@@ -190,14 +190,33 @@ pub fn look_up(
     url: &str,
     timeout: Duration,
 ) -> Result<LookedUp, ProcError> {
-    let run = |args: &[String]| output(ytdlp(exe, &[], args, url)?, "yt-dlp", timeout);
+    look_up_cancellable(exe, ours, url, timeout, || false)
+}
+
+pub(crate) fn look_up_cancellable(
+    exe: &Path,
+    ours: &[String],
+    url: &str,
+    timeout: Duration,
+    cancelled: impl Fn() -> bool,
+) -> Result<LookedUp, ProcError> {
+    let run = |args: &[String]| {
+        output_limited(
+            ytdlp(exe, &[], args, url)?,
+            "yt-dlp",
+            timeout,
+            u64::MAX,
+            &cancelled,
+        )
+    };
     match run(ours) {
         Ok(json) => Ok(LookedUp {
             json,
             without_cookies: false,
         }),
         Err(first)
-            if with_cookies(ours, browser_cookies().as_ref())
+            if !cancelled()
+                && with_cookies(ours, browser_cookies().as_ref())
                 && crate::servers::format_unavailable(&first.to_string()) =>
         {
             match run(&without_cookies(ours)) {
@@ -936,10 +955,13 @@ fn with_cookie_trouble(message: String, warnings: &[String], tail: &VecDeque<Str
 /// Start `cmd` supervised: no window, in the job, stdout piped for the caller, stderr kept as a
 /// tail, with a PATH it can walk ([`with_usable_path`], #508).
 pub fn spawn(mut cmd: Command, name: &str) -> Result<Spawned, ProcError> {
+    cmd.stdin(Stdio::null());
+    spawn_with_stdin(cmd, name)
+}
+
+pub(crate) fn spawn_with_stdin(mut cmd: Command, name: &str) -> Result<Spawned, ProcError> {
     with_usable_path(&mut cmd);
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

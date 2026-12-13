@@ -4,6 +4,22 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+### Added
+
+
+## [0.2.3] — Live recording and Windows installer fix
+
+### Added
+
+- Record supported unencrypted live HLS streams to MKV with FFmpeg, including direct `.m3u8` links that carry both video and audio. Set a time limit, playlist refresh interval, and initial segment count. Use **Stop and save** to finish early or **Resume** to retry finalizing captured segments.
+- Close the live recording progress window while capture continues. Uncheck **Advanced** to use the default playlist refresh interval and initial segment count.
+- Record audio-only and video-only live HLS playlists with the same MKV recording controls available for combined streams.
+- Record live DASH, supported direct HTTP(S) streams, and HLS with separate video and audio renditions to MKV. The recorder can also read HLS byte-range playlists with default playlist settings.
+  
+### Fixed
+
+- Fixed a Windows installer issue that caused WinGet to offer the wrong update for Swoopdl.
+
 ## [0.2.2] — eD2k and GitHub mirrors
 
 ### Added
@@ -18,7 +34,7 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 - Add browser capture defaults for more file types, including CSV, TSV, DOCM, FLV, and subtitle files.
 - Capture browser downloads of any type by default, including files without an extension.
 - Resize download progress windows, with wider charts and tables, more visible rows, and aligned controls.
-- Send magnets and torrent files to a running qBittorrent Web UI from **Add torrent**.
+- Send magnets and torrent files to a running qBittorrent Web UI from **Add torrent**.P
 
 ### Fixed
 

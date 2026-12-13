@@ -163,6 +163,19 @@
     document.addEventListener('swoopdl:language', filterDirectory);
   });
 
+  if ('ResizeObserver' in window) {
+    var tableObserver = new ResizeObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var region = entry.target.closest('.developer-table');
+        region.previousElementSibling.hidden = region.scrollWidth <= region.clientWidth + 1;
+      });
+    });
+    document.querySelectorAll('.developer-table').forEach(function (region) {
+      tableObserver.observe(region);
+      tableObserver.observe(region.firstElementChild);
+    });
+  }
+
   var gallery = document.querySelector('[data-gallery]');
   if (gallery) {
     var controls = gallery.querySelector('.gallery-controls');

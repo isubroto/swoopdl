@@ -2,6 +2,11 @@
 from content import FEATURES, HELP
 from localization import languages
 
+LIVE_RECORDING_PREVIEW = (
+    'Expanded live recording in development',
+    'The development build can record live DASH, HLS with separate audio and video, byte-range HLS, and supported direct HTTP(S) streams to MKV. Set a time limit or click Stop and save. Advanced playlist controls apply to single HLS playlists.',
+)
+
 
 THEMES = [
     ('fluent', 'Swoopdl Fluent'), ('win', 'Win'), ('mac', 'Mac'), ('aqua', 'Aqua'),
@@ -99,6 +104,8 @@ def extra_pages(write, article, icon, esc):
         'Development status', 'Swoopdl releases and platform availability.', [
             ('Published packages', '[[PACKAGE_HELP]]'),
             ('Current source version', 'The source checkout is at version [[VERSION]].'),
+            ('0.2.3 · Live recording controls', 'Record supported live HLS streams to MKV. Set a time limit, adjust playlist refresh timing, or choose how many existing segments to capture before following the stream.'),
+        LIVE_RECORDING_PREVIEW,
             ('0.2.2 changes', 'Added resumable eD2k downloads, GitHub download mirrors with checksum verification, and broader browser capture.'),
             ('0.2.1 · December 8, 2026', 'Added resumable HLS and DASH downloads, per-host download profiles, and configuration backup and restore.'),
             ('0.2.0 · December 3, 2026', 'Added HTTP mirror failover with checksum verification and Metalink import.'),
@@ -116,5 +123,13 @@ def help_pages():
         if slug == 'browser-help':
             setup, *_, capture, _ = HELP['browser-integration'][2]
             blocks = [(*setup, 'not-installed'), (*capture, 'options')]
+        if slug == 'video':
+            blocks.extend([
+                ('Record a live stream with 0.2.3', 'Look up a live page or paste a direct .m3u8 link into the video dialog. Select an MKV recording quality and click Record now. Version 0.2.3 requires FFmpeg and an unencrypted HLS stream that carries video and audio together.'),
+                LIVE_RECORDING_PREVIEW,
+                ('Set a time limit', 'Enter seconds, M:SS, or H:MM:SS. The timer starts when Swoopdl saves the first segment. Leave the field blank to record until the stream ends or you click Stop and save.'),
+                ('Adjust playlist refresh and initial segments', 'Open Advanced to set a minimum playlist refresh interval in seconds or choose how many recent segments to capture at the start. Leave the fields blank to follow the playlist timing and start near the live edge. Set Initial segments to 0 to wait for new segments.'),
+                ('Save the recording', 'The progress window shows elapsed time and captured bytes. Swoopdl saves the recording as an MKV file. If finalizing fails, click Resume to retry using the captured segments.'),
+            ])
         guides[slug] = (feature[1], feature[2], blocks)
     return guides

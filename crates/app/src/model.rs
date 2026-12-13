@@ -491,6 +491,7 @@ fn tool_snapshot(p: sdl_tools::video::Progress, url: &Url) -> sdl_engine::Snapsh
     use sdl_tools::video::State as V;
     let (state, file, error) = match p.state {
         V::Running => (State::Downloading, None, None),
+        V::Finalizing => (State::Completing, None, None),
         V::Done(f) => (State::Done, Some(f), None),
         V::Failed(e) => (State::Failed, None, Some(e)),
         V::Stopped => (State::Cancelled, None, None),
@@ -615,6 +616,8 @@ pub struct VideoSpec {
     pub subs: sdl_tools::video::Subs,
     #[serde(default)]
     pub chapters: sdl_tools::video::ChapterOptions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording: Option<sdl_tools::video::RecordingOptions>,
 }
 
 /// A running download and its speed measurement.
@@ -1298,9 +1301,10 @@ mod tests {
     }
 
     #[test]
-    fn video_chapter_options_survive_a_save_and_default_off_for_old_jobs() {
+    fn video_options_survive_a_save_and_default_off_for_old_jobs() {
         let mut spec: VideoSpec = serde_json::from_str(r#"{"selector":"18"}"#).unwrap();
         assert_eq!(spec.chapters, Default::default());
+        assert_eq!(spec.recording, None);
         spec.chapters.embed = true;
         spec.chapters.sponsorblock = true;
         let json = serde_json::to_string(&spec).unwrap();
@@ -1315,6 +1319,11 @@ mod tests {
         };
         let json = serde_json::to_string(&spec).unwrap();
         assert_eq!(serde_json::from_str::<VideoSpec>(&json).unwrap(), spec);
+        spec.chapters = Default::default();
+        spec.recording = sdl_tools::video::RecordingOptions::parse("30:00", "2", "3");
+        let json = serde_json::to_string(&spec).unwrap();
+        assert!(spec.recording.is_some());
+        assert_eq!(serde_json::from_str::<VideoSpec>(&json).unwrap(), spec);
     }
 
     fn video_item(size: Option<u64>, downloaded: u64, status: Status) -> Item {
@@ -1327,6 +1336,7 @@ mod tests {
             selector: "18".into(),
             subs: Default::default(),
             chapters: Default::default(),
+            recording: None,
         });
         it
     }

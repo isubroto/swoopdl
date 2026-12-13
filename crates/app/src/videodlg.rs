@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::{Pos2, Ui, pos2};
 use sdl_tools::resolve::{Choice, Looked, SubChoice, Video};
-use sdl_tools::video::{ALL_UPLOADERS, Subs, VideoSection};
+use sdl_tools::video::{ALL_UPLOADERS, RecordingOptions, Subs, VideoSection};
 
 use crate::dialogs::{Outcome, window};
 use crate::winui::{self, ButtonKind, r, text};
@@ -35,6 +35,7 @@ pub struct VideoAdd {
     /// The subtitles to save with it (#68; none for a sound-only choice).
     pub subs: Subs,
     pub chapters: sdl_tools::video::ChapterOptions,
+    pub recording: Option<RecordingOptions>,
     /// The Subtitles choice to remember for the next video (settings.video_subs); none when
     /// the page had no subtitles to choose from (the last real choice stays).
     pub remember: Option<Subs>,
@@ -91,6 +92,11 @@ pub struct VideoDialog {
     section_enabled: bool,
     section_start: String,
     section_end: String,
+    recording_choices: usize,
+    recording_limit: String,
+    recording_advanced: bool,
+    recording_refresh: String,
+    recording_initial: String,
     /// The last video's choice (settings.video_subs), applied to each video looked up.
     pref: Subs,
 }
@@ -174,6 +180,11 @@ impl VideoDialog {
             section_enabled: false,
             section_start: "0:00".into(),
             section_end: String::new(),
+            recording_choices: 0,
+            recording_limit: String::new(),
+            recording_advanced: false,
+            recording_refresh: String::new(),
+            recording_initial: String::new(),
             pref: Subs::default(),
         }
     }
@@ -224,7 +235,13 @@ impl VideoDialog {
             v.title = title.to_owned();
         }
         let merge = self.tools.get_or_insert_with(tools).ffmpeg.is_some();
-        let choices = sdl_tools::resolve::choices(&v, merge);
+        let mut choices = if v.live && merge {
+            sdl_tools::resolve::recording_choices(&v)
+        } else {
+            Vec::new()
+        };
+        self.recording_choices = choices.len();
+        choices.extend(sdl_tools::resolve::choices(&v, merge));
         self.chosen = 0;
         self.rows = Default::default();
         self.error = choices
@@ -234,6 +251,32 @@ impl VideoDialog {
         self.sub_pick = pick_for(&self.subs, &self.pref);
         self.video = Some((v, choices));
         self.name_from_choice();
+    }
+
+    fn recording_selected(&self) -> bool {
+        self.video.is_some() && self.chosen < self.recording_choices
+    }
+
+    fn recording_has_playlist_controls(&self) -> bool {
+        self.video
+            .as_ref()
+            .and_then(|(_, choices)| choices.get(self.chosen))
+            .is_none_or(|choice| {
+                sdl_tools::resolve::recording_has_playlist_controls(&choice.selector)
+            })
+    }
+
+    fn recording_options(&self) -> Option<RecordingOptions> {
+        let (refresh, initial) =
+            if self.recording_has_playlist_controls() && self.recording_advanced {
+                (
+                    self.recording_refresh.as_str(),
+                    self.recording_initial.as_str(),
+                )
+            } else {
+                ("", "")
+            };
+        RecordingOptions::parse(&self.recording_limit, refresh, initial)
     }
 
     /// The Subtitles list's choice as yt-dlp is asked for it.
@@ -464,18 +507,31 @@ impl VideoDialog {
                 let c = &choices[self.chosen.min(choices.len() - 1)];
                 let name = sdl_engine::naming::sanitize(self.name.trim());
                 let chosen = self.chosen_subs();
+                let recording = if self.recording_selected() {
+                    let Some(options) = self.recording_options() else {
+                        return Outcome::Open;
+                    };
+                    Some(options)
+                } else {
+                    None
+                };
                 let ffmpeg = self
                     .tools
                     .as_ref()
                     .is_some_and(|tools| tools.ffmpeg.is_some());
-                let mut chapters = if ffmpeg && sdl_tools::resolve::holds_chapters(c) {
-                    self.chapters
-                } else {
-                    Default::default()
-                };
+                let mut chapters =
+                    if recording.is_none() && ffmpeg && sdl_tools::resolve::holds_chapters(c) {
+                        self.chapters
+                    } else {
+                        Default::default()
+                    };
                 chapters.remove_sponsors &=
                     self.tools.as_ref().is_some_and(|tools| tools.has_probe);
-                if self.section_enabled && ffmpeg && !sdl_tools::resolve::is_audio(c) {
+                if recording.is_none()
+                    && self.section_enabled
+                    && ffmpeg
+                    && !sdl_tools::resolve::is_audio(c)
+                {
                     let Some(section) = self.section() else {
                         return Outcome::Open;
                     };
@@ -494,7 +550,8 @@ impl VideoDialog {
                     context: self.context(),
                     // Into the video only where its file type holds them (and with ffmpeg,
                     // which VideoJob checks).
-                    subs: if cuts_timeline || sdl_tools::resolve::is_audio(c) {
+                    subs: if recording.is_some() || cuts_timeline || sdl_tools::resolve::is_audio(c)
+                    {
                         Subs::default()
                     } else {
                         Subs {
@@ -503,7 +560,9 @@ impl VideoDialog {
                         }
                     },
                     chapters,
-                    remember: (!cuts_timeline && !self.subs.is_empty()).then_some(chosen),
+                    recording,
+                    remember: (recording.is_none() && !cuts_timeline && !self.subs.is_empty())
+                        .then_some(chosen),
                 }))
             }
         }
@@ -925,6 +984,8 @@ impl VideoDialog {
         }
         label(ui, 297.0, labels[1], winui::TEXT());
         let mut invalid_section = false;
+        let recording = self.recording_selected();
+        let live = self.video.as_ref().is_some_and(|(v, _)| v.live);
         if let Some(list) = &mut self.list {
             // One quality for every video; their names are their titles (no subtitles).
             list.quality_row(ui, r(o, bx, 284.0, 489.0 - bx, 21.0), ffmpeg.is_some());
@@ -936,6 +997,10 @@ impl VideoDialog {
                 true,
                 false,
             );
+        }
+        if recording {
+            invalid_section = self.recording_controls(ui, o);
+        } else if self.list.is_none() {
             let choice = self
                 .video
                 .as_ref()
@@ -1072,6 +1137,18 @@ impl VideoDialog {
                     "sponsor-removal-help",
                 );
             }
+            if live && !cutting_section {
+                winui::fit(
+                    ui,
+                    &p,
+                    o.x + 11.0,
+                    o.y + 439.0,
+                    crate::i18n::t("Recording controls are unavailable for this format."),
+                    winui::MUTED(),
+                    o.x + 489.0,
+                    "live-format-help",
+                );
+            }
         }
 
         // The choices belong to the address looked up: an edited address is looked up first
@@ -1087,6 +1164,11 @@ impl VideoDialog {
             }
         };
         let ready = chosen && !busy && !stale && !invalid_section;
+        let now_label = if recording {
+            crate::i18n::mark("Record now")
+        } else {
+            crate::i18n::mark("Download Now")
+        };
         let kind = |default: bool| match (ready, default) {
             (false, _) => ButtonKind::Disabled,
             (true, true) => ButtonKind::Default,
@@ -1098,7 +1180,7 @@ impl VideoDialog {
             &p,
             489.0,
             8.0,
-            &[("Download Now", 105.0), ("Later", 73.0), ("Cancel", 73.0)],
+            &[(now_label, 105.0), ("Later", 73.0), ("Cancel", 73.0)],
             160.0,
         )[..] else {
             unreachable!("three buttons")
@@ -1127,7 +1209,7 @@ impl VideoDialog {
         let now = winui::button(
             ui,
             r(o, now_at.0, 455.0, now_at.1, 21.0),
-            "Download Now",
+            now_label,
             kind(true),
             false,
             None,
@@ -1178,6 +1260,87 @@ impl VideoDialog {
             return Outcome::Done(());
         }
         Outcome::Open
+    }
+
+    fn recording_controls(&mut self, ui: &mut Ui, o: Pos2) -> bool {
+        let p = ui.painter().clone();
+        let field = |ui: &mut Ui, y, key, caption, value: &mut String| {
+            winui::fit(
+                ui,
+                &p,
+                o.x + 11.0,
+                o.y + y + 14.0,
+                caption,
+                winui::TEXT(),
+                o.x + 183.0,
+                key,
+            );
+            winui::edit(ui, r(o, 189.0, y, 130.0, 21.0), value, true, false);
+        };
+        field(
+            ui,
+            313.0,
+            "record-limit",
+            crate::i18n::t("Time limit (optional)"),
+            &mut self.recording_limit,
+        );
+        let playlist_controls = self.recording_has_playlist_controls();
+        if playlist_controls {
+            winui::checkbox_until(
+                ui,
+                pos2(o.x + 11.0, o.y + 342.0),
+                &mut self.recording_advanced,
+                "Advanced",
+                true,
+                Some(o.x + 489.0),
+            );
+        }
+        let advanced = playlist_controls && self.recording_advanced;
+        if advanced {
+            field(
+                ui,
+                366.0,
+                "record-refresh",
+                crate::i18n::t("Playlist refresh (seconds)"),
+                &mut self.recording_refresh,
+            );
+            field(
+                ui,
+                394.0,
+                "record-initial",
+                crate::i18n::t("Initial segments"),
+                &mut self.recording_initial,
+            );
+        }
+        let invalid = self.recording_options().is_none();
+        let message = if invalid {
+            crate::i18n::t(
+                "Use positive times such as 30:00, and a whole number for initial segments.",
+            )
+        } else if advanced {
+            crate::i18n::t(
+                "Blank uses playlist timing and starts near live. Zero waits for new segments.",
+            )
+        } else {
+            crate::i18n::t(
+                "Leave the time limit blank to record until you stop or the stream ends.",
+            )
+        };
+        winui::fit(
+            ui,
+            &p,
+            o.x + 11.0,
+            o.y + 439.0,
+            message,
+            if invalid {
+                winui::ERROR()
+            } else {
+                winui::MUTED()
+            },
+            o.x + 489.0,
+            "recording-help",
+        );
+        invalid
     }
 }
 
@@ -1447,6 +1610,12 @@ fn lookup_error(e: &str, sent: bool, store: Option<&sdl_tools::proc::BrowserCook
 /// A choice's label in the user's language: the audio choice's words translated, the rest (a
 /// resolution, a type) as they are, kept left to right.
 pub(crate) fn choice_label(label: &str) -> String {
+    if let Some(kind) = label.strip_prefix(sdl_tools::resolve::VIDEO_ONLY) {
+        return crate::i18n::fmt(
+            crate::i18n::t("Video only {type}"),
+            &[("type", &crate::i18n::ltr(kind.trim()))],
+        );
+    }
     if let Some(kind) = label.strip_prefix(sdl_tools::resolve::AUDIO_ORIGINAL) {
         return crate::i18n::fmt(
             // i18n: a choice in the Download video window: only the sound, the site's own file as it is (not converted); {type} is WEBM, M4A…
@@ -1467,6 +1636,36 @@ pub(crate) fn choice_label(label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recording_uses_advanced_values_only_when_enabled() {
+        let mut dialog = VideoDialog::for_page(
+            PathBuf::from("v"),
+            "https://example.test/live",
+            Default::default(),
+        );
+        dialog.recording_limit = "30:00".into();
+        dialog.recording_refresh = "invalid".into();
+        dialog.recording_initial = "0".into();
+        assert_eq!(
+            dialog.recording_options(),
+            RecordingOptions::parse("30:00", "", "")
+        );
+
+        dialog.recording_advanced = true;
+        assert_eq!(dialog.recording_options(), None);
+        dialog.recording_refresh = "2".into();
+        assert_eq!(
+            dialog.recording_options(),
+            RecordingOptions::parse("30:00", "2", "0")
+        );
+
+        dialog.recording_advanced = false;
+        assert_eq!(
+            dialog.recording_options(),
+            RecordingOptions::parse("30:00", "", "")
+        );
+    }
 
     /// #359: a Dailymotion player embedded in another site is looked up at the video's own page,
     /// without that site as its Referer (Dailymotion answers 403); any other page keeps it.

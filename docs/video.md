@@ -30,7 +30,7 @@ Open **Tasks → Local tools** to choose files from disk. Convert one file to MP
 
 yt-dlp selects the format. Swoopdl's HTTP engine can download direct media files, unencrypted on-demand HLS and DASH, and separate video and audio tracks. ffmpeg remuxes these streams without re-encoding.
 
-When you resume a stopped HLS, DASH, or separate-track download, Swoopdl reuses completed segments and tracks if the selected sources are still the same. yt-dlp handles unsupported streams, including live or authenticated streams and byte-range HLS playlists. It also handles subtitle and chapter requests and takes over if a native transfer fails.
+When you resume a stopped HLS, DASH, or separate-track download, Swoopdl reuses completed segments and tracks if the selected sources are still the same. yt-dlp handles unsupported streams, including authenticated streams and byte-range HLS playlists. It also handles subtitle and chapter requests and takes over if a native on-demand transfer fails.
 
 SDL offers its two helpers on its first start, and again the first time they are needed. It
 downloads them from their official releases with its own downloader, so a cut connection
@@ -63,6 +63,20 @@ Already have yt-dlp or ffmpeg for another program? Use those instead of a second
 5. Click **Download Now**, or **Later** to add it to the list without starting.
 
 The video gets its own row in the list and progress window. The window shows the combined progress of the selected tracks.
+
+## Record a live stream
+
+Look up a live page, select an **MKV** recording quality, and click **Record now**. With FFmpeg installed, Swoopdl can record HLS, live DASH with an HTTP(S) manifest, and supported direct HTTP(S) streams. The quality list offers combined video and audio, video only, or audio only where available. For streams with separate video and audio renditions, choosing an MKV quality with both tracks saves them together.
+
+You can also paste a direct live `.m3u8` or `.mpd` link into the video dialog. A single HLS playlist can use the built-in recorder. With default playlist settings, FFmpeg can also read HLS playlists that use features such as byte ranges. Recording requires a format FFmpeg can read and a compatible network route. DRM-protected formats are excluded.
+
+- **Time limit** accepts seconds, `M:SS`, or `H:MM:SS`. The timer starts when media is captured and keeps running during stalls. Leave it blank to record until the stream ends or you click **Stop and save**.
+- **Advanced → Playlist refresh** sets the minimum polling interval in seconds. Leave it blank to use the playlist's timing.
+- **Advanced → Initial segments** sets how many of the newest segments to take from the first playlist. Leave it blank to start near the live edge. Enter `0` to wait for new segments.
+
+**Advanced** is available for a single HLS media playlist. The recorder uses its default refresh interval and initial segment count when **Advanced** is unchecked.
+
+The progress window shows elapsed time and saved bytes. Click **Close** to dismiss the window while recording continues. When capture ends, Swoopdl finalizes the captured media into an MKV file. If saving fails, use **Resume** to retry with the media already captured. The built-in HLS recorder reports segments that expired before capture.
 
 ## Saved creators
 

@@ -713,10 +713,11 @@ async fn download_priority_adds_lanes_only_below_its_target() {
     use sdl_engine::download::DownloadPriority;
 
     let s = server("rate=2M").await;
-    for (seed, target, aggregate, expected_lanes) in [
-        (34, 6 << 20, None, 4),
-        (35, 1 << 20, None, 2),
-        (36, 6 << 20, Some(7 << 20), 2),
+    for (seed, size_mib, target, aggregate, expected_lanes) in [
+        // Give both one-second ramp-up steps room before the download reaches its tail.
+        (34, 32, 8 << 20, None, 4),
+        (35, 16, 1 << 20, None, 2),
+        (36, 16, 8 << 20, Some(9 << 20), 2),
     ] {
         let opts = Options {
             max_connections: 4,
@@ -730,13 +731,17 @@ async fn download_priority_adds_lanes_only_below_its_target() {
         };
         let (log, size) = fetch(
             &s,
-            &format!("/gen/16M/priority.bin?seed={seed}"),
+            &format!("/gen/{size_mib}M/priority.bin?seed={seed}"),
             seed,
             opts,
         )
         .await;
-        assert_eq!(size, 16 << 20);
-        assert_eq!(max_concurrent(&log), expected_lanes);
+        assert_eq!(size, size_mib << 20);
+        assert_eq!(
+            max_concurrent(&log),
+            expected_lanes,
+            "priority target {target}, aggregate rate {aggregate:?}"
+        );
         s.clear_log();
     }
 }

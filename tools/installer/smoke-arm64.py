@@ -11,6 +11,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import zipfile
 
 
@@ -101,6 +102,18 @@ def verify_package(binaries, work, label, windows=False):
     print(f"{label}: ARM64 binaries, native messaging, and segmented download passed", flush=True)
 
 
+def uninstall_windows(install):
+    uninstaller = install / "unins000.exe"
+    subprocess.run([uninstaller, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+                   check=True, timeout=120)
+    # Inno Setup exits the original process before its temporary copy deletes the executable.
+    deadline = time.monotonic() + 30
+    while uninstaller.exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Inno Setup did not remove {uninstaller}")
+        time.sleep(0.1)
+
+
 def verify_windows(package, work):
     for suffix in (".zip", "-portable.zip"):
         archive = package.with_name(package.name + suffix)
@@ -118,8 +131,7 @@ def verify_windows(package, work):
     try:
         verify_package(install, work, "installer", windows=True)
     finally:
-        subprocess.run([install / "unins000.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
-                       check=True, timeout=120)
+        uninstall_windows(install)
 
 
 def verify_linux(package, work):

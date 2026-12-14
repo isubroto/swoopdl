@@ -336,6 +336,8 @@
 #. text in remote.rs
 #. remote control page (on a phone): tab: every download
 	All	All
+#. text in the Download video window
+	All audio tracks	All audio tracks
 #. item in the Categories tree in the main window
 	All Downloads	All Downloads
 #. message or event log entry in the main window
@@ -469,13 +471,14 @@
 #. text in the Download video window
 #. a choice in the Download video window: only the sound; {type} is MP3, M4A…
 	Audio only {type}	Audio only {type}
-	Video only {type}	Video only {type}
 #. text in playlistdlg.rs
 #. a quality in Download video for a whole playlist: only the sound, as the site has it (not converted)
 	Audio only, original	Audio only, original
 #. text in the Download video window
 #. a choice in the Download video window: only the sound, the site's own file as it is (not converted); {type} is WEBM, M4A…
 	Audio only, original {type}	Audio only, original {type}
+#. text in the Download video window
+	Audio track	Audio track
 #. text in the Scheduler window
 	August	August
 #. text in countries.rs
@@ -491,6 +494,8 @@
 #. text in remote.rs
 #. remote control page (on a phone): category choice: the category follows the file's type
 	Automatic (by file type)	Automatic (by file type)
+#. text in the Download video window
+	Automatic audio	Automatic audio
 #. text in extension.rs
 	Automatic browser download capture is off	Automatic browser download capture is off
 #. text in extension.rs
@@ -638,7 +643,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Canada	Canada
-#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in curl.rs; button in a dialog box; button in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in huggingface/mod.rs; button in langpick.rs; text in media_library.rs; button in options/ed2k.rs; button in options/host_profiles.rs; button in the Options window; button in a download's progress window; text in remote.rs; button in the Scheduler window; text in site_grabber/results.rs; text in site_grabber/view.rs; button in the Add torrent window; button in the Download video window
+#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in curl.rs; button in a dialog box; button in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in huggingface/mod.rs; button in langpick.rs; text in media_library.rs; button in options/ed2k.rs; button in options/host_profiles.rs; button in the Options window; text in a download's progress window; text in remote.rs; button in the Scheduler window; text in site_grabber/results.rs; text in site_grabber/view.rs; button in the Add torrent window; button in the Download video window
 #. button: stop downloading the update
 	Cancel	Cancel
 #. text in huggingface/mod.rs
@@ -825,7 +830,7 @@
 	Client	Client
 #. text in the Options window
 	Clock:	Clock:
-#. text in the Checksum window; text in the main window (menus, toolbar, Categories pane); button in crashui.rs; button in a dialog box; button in extension.rs; button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in helpers.rs; text in huggingface/mod.rs; button in the download list; text in media_library.rs; button in the Options window; text in remote_zip.rs; button in rssdlg.rs; text in site_grabber/results.rs; text in site_grabber/view.rs; text in torrentdlg/qbittorrent.rs; button in torrentfiles.rs; text in standard windows
+#. text in the Checksum window; text in the main window (menus, toolbar, Categories pane); button in crashui.rs; button in a dialog box; button in extension.rs; button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in helpers.rs; text in huggingface/mod.rs; button in the download list; text in media_library.rs; button in the Options window; text in a download's progress window; text in remote_zip.rs; button in rssdlg.rs; text in site_grabber/results.rs; text in site_grabber/view.rs; text in torrentdlg/qbittorrent.rs; button in torrentfiles.rs; text in standard windows
 #. both verbs: Verify = check the file now; Close = close the window
 #. tooltip of the × that closes the Categories pane
 #. verb: closes this window
@@ -2550,6 +2555,8 @@
 	No active transfers	No active transfers
 #. text in a dialog box
 	No addresses yet	No addresses yet
+#. text in the Download video window
+	No audio	No audio
 #. text in extension.rs
 #. a check of Test browser integration (Linux, macOS): SDL found no browser it can connect to (one installed as a Flatpak isn't found)
 	No browser SDL can connect to was found	No browser SDL can connect to was found
@@ -4757,6 +4764,8 @@
 	Video files can exceed these limits. Review the per-file cap and total budget before starting.	Video files can exceed these limits. Review the per-file cap and total budget before starting.
 #. text in the Download video window
 	Video lookups use yt-dlp (about 23 MB, checked against its signature).	Video lookups use yt-dlp (about 23 MB, checked against its signature).
+#. text in the Download video window
+	Video only {type}	Video only {type}
 #. text in playlistdlg.rs
 #. what a screen reader calls the list of a playlist's videos
 	Videos	Videos

@@ -26,7 +26,7 @@ use crate::resolve::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const MAX_PLAYLIST_BYTES: usize = 4 * 1024 * 1024;
 // Map the first track of each kind present in the captured media.
-const MEDIA_TRACKS: [(Option<bool>, Option<bool>); 1] = [(None, None)];
+const MEDIA_TRACKS: [(Option<bool>, Option<bool>, Option<&str>); 1] = [(None, None, None)];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecordingOptions {
@@ -818,6 +818,7 @@ impl VideoJob {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn start_recording(
         exe: &Path,
         ffmpeg: &Path,

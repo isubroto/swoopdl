@@ -479,7 +479,7 @@ const bypass = new Map();
 // ---- the media a tab loaded (#38) ------------------------------------------------------------
 
 // What the tab's pages loaded that can be downloaded, per tab, in the order seen: streams'
-// manifests (HLS .m3u8, DASH .mpd; a master playlist comes before its variants) and plain video
+// manifests (HLS, DASH, Smooth Streaming; a master playlist comes before its variants) and plain video
 // and sound files (a <video>'s or <audio>'s own file, or a large whole file a player fetched). The
 // popup lists them (`mediaList`); the download button over a video sends the stream its frame
 // loaded first (`streamFor`): a player that plays from a blob: has no address of its own, and
@@ -494,7 +494,10 @@ const URL_MAX = 8192;
 const FETCHED_MIN = 1 << 20;
 // Less than this of a single file, played by the page itself: a page's sound effect (mediaKind).
 const SOUND_MIN = 64 << 10;
-const MANIFEST = /\.(m3u8|mpd)(?:[?#]|$)/i;
+const SMOOTH_MANIFEST = /(?:\.ismc|\.isml?\/manifest\/?|\.isml?\/manifest\(format=mss[^/]*\)\/?)$/i;
+const MANIFEST = /\.(m3u8|mpd)$/i;
+const SMOOTH_TYPE = /^(?:application|text)\/(?:vnd\.ms-sstr\+xml|x-mss-manifest)$/;
+const SMOOTH_FRAGMENT = /\/(?:fragments|fragmentinfo)(?:\(|%28)[^/]*(?:\)|%29)(?:\/|$)/;
 const SEGMENT_TYPE = /^(video\/mp2t|video\/iso\.segment|audio\/iso\.segment)$/;
 const SEGMENT_EXT = /\.(ts|m4s|m4f|cmfv|cmfa|cmft)$/;
 const MEDIA_EXT = /\.(mp4|m4v|webm|mkv|mov|avi|wmv|flv|3gp|ogv|mp3|m4a|aac|ogg|oga|opus|flac|wav|wma)$/;
@@ -510,21 +513,24 @@ const MANIFEST_MAX = 2 << 20;
 const pathOf = (url) => url.split(/[?#]/)[0];
 const headerOf = (d, name) => ((d.responseHeaders || []).find((h) => h.name.toLowerCase() === name) || {}).value || "";
 
-// What a response the tab got is, for the list: {kind: "hls" | "dash" | "video" | "audio", mime,
+// What a response the tab got is, for the list: {kind: "hls" | "dash" | "mss" | "video" | "audio", mime,
 // size}, or null (not media, a segment, a piece of a file, too small to be a file of its own).
 function mediaKind(d) {
   if (d.tabId < 0 || !/^https?:/i.test(d.url) || d.url.length > URL_MAX) return null;
   if (d.statusCode && (d.statusCode < 200 || d.statusCode > 299)) return null;
   const mime = headerOf(d, "content-type").split(";")[0].trim().toLowerCase();
   const path = pathOf(d.url).toLowerCase();
+  if (SMOOTH_FRAGMENT.test(path)) return null;
   // The address says manifest, the type says it isn't: a page or JSON that names one (SVT Play's
   // switcher answers .../dash-full.mpd with JSON naming the real manifest; loaded first, it went
   // to the app and yt-dlp found no video in it, #377). Read before believed, like any `maybe`.
-  if (/\.(m3u8|mpd)$/.test(path) && !MANIFEST_TYPE.test(mime) && !MAYBE_TYPE.test(mime)) {
+  if ((MANIFEST.test(path) || SMOOTH_MANIFEST.test(path)) &&
+      !MANIFEST_TYPE.test(mime) && !SMOOTH_TYPE.test(mime) && !MAYBE_TYPE.test(mime)) {
     return Number(headerOf(d, "content-length")) > MANIFEST_MAX ? null : { kind: "maybe", mime, size: 0 };
   }
   if (/\.m3u8$/.test(path) || /mpegurl/.test(mime)) return { kind: "hls", mime, size: 0 };
   if (/\.mpd$/.test(path) || /dash\+xml/.test(mime)) return { kind: "dash", mime, size: 0 };
+  if (SMOOTH_MANIFEST.test(path) || SMOOTH_TYPE.test(mime)) return { kind: "mss", mime, size: 0 };
   if (SEGMENT_TYPE.test(mime) || SEGMENT_EXT.test(path)) return null;
   const ext = (MEDIA_EXT.exec(path) || [])[1] || "";
   // Maybe a manifest whose address and type don't say so (#171): a player's own small text or
@@ -553,7 +559,7 @@ function mediaKind(d) {
   return { kind: audio ? "audio" : "video", mime, size };
 }
 
-const isStream = (it) => it.kind === "hls" || it.kind === "dash";
+const isStream = (it) => it.kind === "hls" || it.kind === "dash" || it.kind === "mss";
 const sameMedia = (a, b) => a.url === b.url && a.frameId === b.frameId && a.documentId === b.documentId;
 const inScope = (item, scope) => !scope || (item.frameId === scope.frameId &&
   (!scope.documentId || !item.documentId || item.documentId === scope.documentId));
@@ -575,7 +581,7 @@ function noteMedia(d, found) {
   }
   // A file in a stream's own folder is one of its pieces (a DASH init segment, a fragment).
   const inStream = (it) => it.frameId === frameId && it.documentId === d.documentId &&
-    isStream(it) && folderOf(it.url) && d.url.startsWith(folderOf(it.url));
+    isStream(it) && it.kind !== "mss" && folderOf(it.url) && d.url.startsWith(folderOf(it.url));
   if (!isStream(found) && tab.items.some(inStream)) return;
   tab.items.push({ url: d.url, kind: found.kind, frameId, documentId: d.documentId, mime: found.mime, size: found.size });
   // Over the cap: the oldest go, but each frame's first stream stays (the button sends it).
@@ -616,12 +622,17 @@ function noteMaybe(d, found) {
   keepMedia();
 }
 
-// What a text starts as: an HLS playlist ("hls"), a DASH manifest ("dash"), or neither ("").
+const XML_PREAMBLE = /^(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*/;
+const SMOOTH_ROOT = /^<(?:[\w.-]+:)?SmoothStreamingMedia(?=[\s>/])[^>]*>/;
+
+// Recognize playlists and manifests by their first element or line.
 function manifestKind(text) {
   const t = String(text).replace(/^﻿/, "").trimStart();
   if (t.startsWith("#EXTM3U")) return "hls";
   // An XML declaration, comments, then the MPD element (with a namespace prefix or not).
-  if (/^(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<(?:[\w-]+:)?MPD[\s>/]/.test(t)) return "dash";
+  const xml = t.replace(XML_PREAMBLE, "");
+  if (/^<(?:[\w-]+:)?MPD[\s>/]/.test(xml)) return "dash";
+  if (SMOOTH_ROOT.test(xml)) return "mss";
   return "";
 }
 
@@ -828,6 +839,30 @@ function parseDash(text) {
   };
 }
 
+function parseSmooth(text) {
+  const xml = text.trimStart().replace(XML_PREAMBLE, "")
+    .replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g, "");
+  const root = SMOOTH_ROOT.exec(xml)?.[0];
+  if (!root) return null;
+  const attr = (tag, name) => new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`).exec(tag)?.[2];
+  const positive = (value) => /^\d+$/.test(value || "") && Number.isFinite(Number(value)) ? Number(value) : 0;
+  const heights = [];
+  for (const [, tag, body] of xml.matchAll(/(<(?:[\w.-]+:)?StreamIndex\b[^>]*>)([\s\S]*?)<\/(?:[\w.-]+:)?StreamIndex\s*>/g)) {
+    if (attr(tag, "Type")?.toLowerCase() !== "video") continue;
+    for (const [quality] of body.matchAll(/<(?:[\w.-]+:)?QualityLevel\b[^>]*>/g)) {
+      const height = positive(attr(quality, "MaxHeight")) || positive(attr(quality, "Height"));
+      if (height) heights.push(height);
+    }
+  }
+  return {
+    heights,
+    duration: positive(attr(root, "Duration")) / (positive(attr(root, "TimeScale")) || 10_000_000),
+    drm: /<(?:[\w.-]+:)?Protection(?:Header)?(?=[\s>/])/.test(xml),
+    live: /^(true|1)$/i.test(attr(root, "IsLive") || ""),
+    children: [],
+  };
+}
+
 // A manifest, fetched again by the extension (the player's copy can't be read): its details, or
 // {failed: true}: a site that refuses the extension's request (it checks the page that asks) is
 // listed without them.
@@ -837,10 +872,20 @@ async function probe(item) {
     if (!r.ok || Number(r.headers.get("content-length")) > MANIFEST_MAX) return { failed: true };
     const text = await withTimeout(r.text(), 5000);
     if (text.length > MANIFEST_MAX) return { failed: true };
-    return (item.kind === "hls" ? parseHls(text, item.url) : parseDash(text)) || { failed: true };
+    const info = item.kind === "hls" ? parseHls(text, item.url)
+      : item.kind === "dash" ? parseDash(text) : parseSmooth(text);
+    return info || { failed: true };
   } catch {
     return { failed: true };
   }
+}
+
+async function smoothProtected(url, tabId, scope) {
+  const item = media.get(tabId)?.items.find((it) => it.url === url && inScope(it, scope));
+  if (item ? item.kind !== "mss" : !SMOOTH_MANIFEST.test(pathOf(url))) return false;
+  const info = item?.info || await probe({ kind: "mss", url });
+  if (item) item.info = info;
+  return Boolean(info.drm);
 }
 
 // Run in each frame of the tab: its address and its players (their file, picture size, length,
@@ -1805,7 +1850,7 @@ function pageLinks(selectedOnly) {
 
 // When the user asked and it couldn't be done: the help page's section opens beside (a link
 // SDL refused has none of its own: the connection's).
-const SECTIONS = ["not-installed", "forbidden", "not-running", "host-failed", "too-large", "update-app", "options"];
+const SECTIONS = ["not-installed", "forbidden", "not-running", "host-failed", "too-large", "update-app", "options", "store-youtube"];
 function explain(why) {
   const at = SECTIONS.includes(why) ? why : "host-failed";
   ext.tabs.create({ url: `${HELP}#${at}` }).catch(() => {});
@@ -1816,11 +1861,16 @@ ext.contextMenus.onClicked.addListener(async (info, tab) => {
   const storeId = tab && tab.cookieStoreId;
   if (info.menuItemId === "sdl-link") {
     const url = info.linkUrl || info.srcUrl;
+    const scope = { frameId: info.frameId || 0 };
+    await mediaBack;
+    const smooth = media.get(tab?.id)?.items.some((it) => it.kind === "mss" && it.url === url && inScope(it, scope));
     // A player's own stream (blob:, a MediaSource) or a stream's manifest: the Download video
     // window, which reads streams (a manifest downloaded as a file is only a short list).
     // The manifest's own cookies (its server may not be the page's), as the media list sends.
-    if (url && MANIFEST.test(url)) {
-      const reply = await native({ video: true, explicit: true, url: info.pageUrl, src: url, ...(await videoCookies(url, { incognito, storeId })), private: incognito });
+    if (url && (smooth || MANIFEST.test(pathOf(url)) || SMOOTH_MANIFEST.test(pathOf(url)))) {
+      if (await smoothProtected(url, tab?.id, scope)) return explain("store-youtube");
+      const page = info.frameUrl || info.pageUrl;
+      const reply = await native({ video: true, explicit: true, url: page, src: url, referrer: page !== info.pageUrl ? info.pageUrl : "", ...(await videoCookies(url, { incognito, storeId })), private: incognito });
       if (!reply.ok && reply.why !== "options") explain(reply.why);
       return;
     }
@@ -1831,8 +1881,8 @@ ext.contextMenus.onClicked.addListener(async (info, tab) => {
     const player = info.mediaType === "video" || info.mediaType === "audio";
     if ((url && /^(blob|mediastream):/i.test(url)) || (player && !url)) {
       const page = info.frameUrl || info.pageUrl;
-      await mediaBack;
-      const src = await streamFor({ tab, frameId: info.frameId || 0 });
+      const src = await streamFor({ tab, ...scope });
+      if (src && await smoothProtected(src, tab?.id, scope)) return explain("store-youtube");
       const reply = await native({
         video: true,
         explicit: true,
@@ -2044,6 +2094,9 @@ async function pageMessage(m, sender) {
   if (m.type === "video" && page) {
     await mediaBack;
     const src = typeof m.src === "string" && /^https?:/i.test(m.src) ? m.src : await streamFor(sender);
+    if (src && await smoothProtected(src, tab.id, { frameId: sender.frameId || 0, documentId: sender.documentId })) {
+      return { ok: false, why: "drm" };
+    }
     // A playing stream or file of its own still goes as `src`, with the page for its Referer.
     const named = await videoAddress(m, page, sender);
     if (!named && !src) return { ok: false, why: "unnamed" };

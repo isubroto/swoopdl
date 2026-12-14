@@ -6,10 +6,21 @@
 use reqwest::Url;
 
 /// Whether `url` is a video's page on a site yt-dlp reads (YouTube, Vimeo, Dailymotion, Twitch,
-/// TikTok, X, Instagram, Facebook, Reddit, SoundCloud, Bilibili, Rumble).
+/// TikTok, X, Instagram, Facebook, Reddit, SoundCloud, Bilibili, Rumble)
+/// or a Smooth Streaming client manifest.
 pub fn is_video_page(url: &Url) -> bool {
     if !matches!(url.scheme(), "http" | "https") {
         return false;
+    }
+    let path = url.path().trim_end_matches('/').to_ascii_lowercase();
+    if path.ends_with(".ismc")
+        || path.rsplit_once('/').is_some_and(|(parent, name)| {
+            (parent.ends_with(".ism") || parent.ends_with(".isml"))
+                && (name == "manifest"
+                    || name.starts_with("manifest(format=mss") && name.ends_with(')'))
+        })
+    {
+        return true;
     }
     let Some(host) = url.host_str() else {
         return false;
@@ -230,7 +241,20 @@ mod tests {
         assert!(!page("https://geo.dailymotion.com/player/x19jsm.html"));
         assert!(!page("https://vimeo.com/channels/staffpicks"));
         assert!(!page("https://example.com/video.mp4"));
+        assert!(!page(
+            "https://example.com/video.ism/Manifest(format=mpd-time-csf)"
+        ));
+        assert!(!page(
+            "https://example.com/video.ism/QualityLevels(10)/Fragments(video=0)"
+        ));
         assert!(!page("https://x.com/someone"));
         assert!(!page("ftp://youtube.com/watch?v=x"));
+    }
+
+    #[test]
+    fn smooth_streaming_manifest_opens_in_video_dialog() {
+        assert!(page("https://example.com/video.ism/Manifest?ticket=signed"));
+        assert!(page("https://example.com/video.isml/Manifest(format=mss)/"));
+        assert!(page("https://example.com/video.ISMC"));
     }
 }

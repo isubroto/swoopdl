@@ -185,10 +185,13 @@ can't be shared, and the download says so rather than going without it.
 Some pages play a video without a link to it, and some players hide it from the download button
 too. The toolbar button lists what the page has loaded, so you can still save it:
 
-- **Streams**: HLS (`.m3u8`) and DASH (`.mpd`), the way most sites play long videos. Each stream
+- **Streams**: HLS (`.m3u8`), DASH (`.mpd`), and Microsoft Smooth Streaming (`.ism/Manifest`
+  or `.ismc`). Smooth Streaming appears as **MSS**. Select a supported on-demand stream to open
+  it in the desktop video downloader. Unencrypted H.264 and AAC streams support
+  [resumable downloads](video.md#yt-dlp-and-ffmpeg) with FFmpeg installed. Each stream
   is listed once, however many qualities its player switched between, with its qualities (`1080p ·
-  720p`) and its length when the extension can read them. A stream whose address doesn't end in
-  `.m3u8` or `.mpd`, served as plain text, is found too: when you open the list (or press the
+  720p`) and its length when the extension can read them. The extension can also find a stream
+  served as plain text at a generic address. When you open the list (or press the
   download button over its player) and the player plays a stream, the extension reads the first
   few kilobytes of what that player fetched to recognise it. Nothing is read until you ask.
 - **Video and sound files** the page played (MP4, WebM, MP3 and the like), with their size and,

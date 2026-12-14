@@ -286,10 +286,10 @@ mod tests {
              "fragment_base_url": "https://cdn.test/audio/",
              "fragments": [{"path": "init.mp4"}, {"url": "https://cdn.test/seg.m4s"}]}
         ]}]});
-        assert!(super::super::adaptive::selection(&info).is_some());
+        assert!(super::super::adaptive::selection(&info, "mp4", false).is_some());
         let mut protected = info;
         protected["requested_downloads"][0]["requested_formats"][1]["has_drm"] = json!(true);
-        assert!(super::super::adaptive::selection(&protected).is_none());
+        assert!(super::super::adaptive::selection(&protected, "mp4", false).is_none());
     }
 
     #[tokio::test]

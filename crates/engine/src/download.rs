@@ -471,17 +471,13 @@ impl Error {
         }
     }
 
-    /// A server turning this connection away while others work: its connection limit. FTP
-    /// servers say it at login, with 421 or (vsftpd, ProFTPD) 530.
-    fn refused(&self) -> bool {
-        match self {
-            Error::Throttled(..) => true,
-            Error::Status(s) => s.as_u16() == 403,
-            Error::Http(h) => h.is_connect(),
-            Error::FtpReply { code, .. } => matches!(code, 421 | 530),
-            Error::Net { kind, .. } => *kind == NetKind::Connect,
-            _ => false,
-        }
+    /// A refusal that may indicate a connection limit when other connections receive data.
+    /// A Retry-After gives a wait time. FTP 530 can also mean invalid credentials.
+    fn may_indicate_connection_limit(&self) -> bool {
+        matches!(
+            self,
+            Error::Throttled(_, None) | Error::FtpReply { code: 421, .. }
+        )
     }
 }
 
@@ -3127,6 +3123,7 @@ async fn stop_connections(ctx: &Ctx, set: &mut JoinSet<Result<(), Error>>) {
 async fn worker(ctx: Arc<Ctx>, id: WorkerId, mut first: Option<Body>) -> Result<(), Error> {
     let mut after = None;
     let mut failures = 0u32;
+    let mut refusals = 0u32;
     // Bytes this connection had received at its last failure: progress since resets the budget.
     let mut at_last_failure = 0u64;
     loop {
@@ -3176,11 +3173,13 @@ async fn worker(ctx: Arc<Ctx>, id: WorkerId, mut first: Option<Body>) -> Result<
         match result {
             Ok(Some(end)) => {
                 failures = 0;
+                refusals = 0;
                 after = Some(end);
             }
             Ok(None) => {
                 // Preempted (another connection took the segment over): ask again.
                 ctx.shared.with_planner(|p| p.release(id));
+                refusals = 0;
             }
             Err(Error::NoRanges) => {
                 // The server ignores ranges: connection 0 (the probe) keeps the whole file if it
@@ -3201,6 +3200,7 @@ async fn worker(ctx: Arc<Ctx>, id: WorkerId, mut first: Option<Body>) -> Result<
                 }
                 // Shed: reconnect at once for the rest of the segment (not a failure).
                 if matches!(e, Error::SlowConnection) {
+                    refusals = 0;
                     ctx.shared.event(format!("Connection {}: {e}", id + 1));
                     continue;
                 }
@@ -3208,36 +3208,14 @@ async fn worker(ctx: Arc<Ctx>, id: WorkerId, mut first: Option<Body>) -> Result<
                     .shared
                     .with_planner(|p| (p.active_workers(), p.receiving_workers()));
                 let others = working > 0;
-                // An extra connection refused while others work: the host's connection limit.
-                // Once learned (twice seen), this connection retires instead of retrying — if the
-                // others fill the cap. Below it the server most likely still counts a connection
-                // of ours that just closed (a shed or a split reconnects at once): retry as usual
-                // (benchmark 2026-10-29: retiring here left 50 MiB on one connection for 12 s).
-                if e.refused()
-                    && others
-                    && let Some(limits) = &ctx.opts.host_limits
-                {
-                    let host = ctx.target().url.host_str().unwrap_or("").to_owned();
-                    if let Some(cap) = limits.refused(&host, receiving as u32)
-                        && working as u32 >= cap
-                    {
-                        ctx.shared.event(format!(
-                            "Connection {}: {host} allows {cap} connection(s) (learned)",
-                            id + 1
-                        ));
-                        ctx.shared
-                            .conn(id, |c| c.status = ConnStatus::Retired { host, cap });
-                        return Ok(());
-                    }
-                }
-                // A dead or forbidden link is not retried. While other connections work it
-                // means this extra one is refused (a per-client connection limit): retire it.
+                // A dead or forbidden link is not retried unless we can refresh the target.
                 if e.link_dead() {
                     // A redirected address that expired (signed CDN links): go where the
                     // original address leads now, if that is still this file.
                     if !matches!(e, Error::LinkExpired)
                         && ctx.refresh_target(target.generation).await
                     {
+                        refusals = 0;
                         ctx.shared.conn(id, |c| c.status = ConnStatus::Connecting);
                         continue;
                     }
@@ -3253,9 +3231,34 @@ async fn worker(ctx: Arc<Ctx>, id: WorkerId, mut first: Option<Body>) -> Result<
                 ctx.shared.conn(id, |c| received = c.downloaded);
                 if received > at_last_failure {
                     failures = 0;
+                    refusals = 0;
                 }
                 at_last_failure = received;
                 failures += 1;
+                if e.may_indicate_connection_limit() {
+                    refusals += 1;
+                } else {
+                    refusals = 0;
+                }
+                // Let each connection retry through at least one backoff. A burst of refusals
+                // during startup or a split can reflect slots the server still counts as busy.
+                if refusals >= 3
+                    && receiving > 0
+                    && let Some(limits) = &ctx.opts.host_limits
+                {
+                    let host = target.url.host_str().unwrap_or("").to_owned();
+                    if let Some(cap) = limits.refused(&host, receiving as u32)
+                        && receiving as u32 >= cap
+                    {
+                        ctx.shared.event(format!(
+                            "Connection {}: {e}; {host} allows {cap} connection(s) (learned)",
+                            id + 1
+                        ));
+                        ctx.shared
+                            .conn(id, |c| c.status = ConnStatus::Retired { host, cap });
+                        return Ok(());
+                    }
+                }
                 if failures > ctx.opts.max_retries {
                     let others = ctx.shared.with_planner(|p| p.active_workers()) > 0;
                     ctx.shared

@@ -19,8 +19,8 @@ const VIDEO_DIALOG_SIZE: [f32; 2] = [500.0, 488.0];
 
 /// What Download Now or Later adds: a video, or a playlist's (#69).
 pub enum VideoOut {
-    One(VideoAdd),
-    Many(crate::playlistdlg::PlaylistAdd),
+    One(Box<VideoAdd>),
+    Many(Box<crate::playlistdlg::PlaylistAdd>),
 }
 
 /// What OK adds.
@@ -526,12 +526,12 @@ impl VideoDialog {
         if let (Some(list), Outcome::Done(())) = (&self.list, &out) {
             let merge = self.tools.as_ref().is_some_and(|t| t.ffmpeg.is_some());
             let start_now = self.start_now.unwrap_or(true);
-            return Outcome::Done(VideoOut::Many(list.add(
+            return Outcome::Done(VideoOut::Many(Box::new(list.add(
                 &folder,
                 merge,
                 start_now,
                 &self.context(),
-            )));
+            ))));
         }
         match out {
             Outcome::Open => Outcome::Open,
@@ -581,7 +581,7 @@ impl VideoDialog {
                     };
                 }
                 let cuts_timeline = chapters.section.is_some() || chapters.remove_sponsors;
-                Outcome::Done(VideoOut::One(VideoAdd {
+                Outcome::Done(VideoOut::One(Box::new(VideoAdd {
                     page,
                     selector: c.selector.clone(),
                     dest: crate::dialogs::resolve_path(&self.folder).join(name),
@@ -610,7 +610,7 @@ impl VideoDialog {
                     recording,
                     remember: (recording.is_none() && !cuts_timeline && !self.subs.is_empty())
                         .then_some(chosen),
-                }))
+                })))
             }
         }
     }

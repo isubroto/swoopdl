@@ -558,6 +558,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Bhutan	Bhutan
+#. text in arxivdlg.rs
+	BibTeX citation	BibTeX citation
 #. text in options/host_profiles.rs
 	Blank fields use defaults. Relative folders use the Downloads folder.	Blank fields use defaults. Relative folders use the Downloads folder.
 #. text in the Download video window
@@ -809,6 +811,8 @@
 	Choose files...	Choose files...
 #. text in site_grabber/wizard.rs
 	Choose how far to follow links and where to stay.	Choose how far to follow links and where to stay.
+#. text in arxivdlg.rs
+	Choose the files to save	Choose the files to save
 #. text in langpick.rs
 	Choose the language Swoopdl shows its windows in:	Choose the language Swoopdl shows its windows in:
 #. text in the Options window
@@ -1133,6 +1137,8 @@
 #. window title in gallerydlg.rs
 #. window title: download an image gallery's files (gallery-dl)
 	Download a gallery	Download a gallery
+#. text in arxivdlg.rs
+	Download arXiv paper	Download arXiv paper
 #. text in huggingface/mod.rs; text in site_grabber/results.rs
 	Download checked	Download checked
 #. text in site_grabber/view.rs
@@ -1670,6 +1676,10 @@
 	from a saved creator	from a saved creator
 #. message or event log entry in the main window
 	from a torrent file	from a torrent file
+#. message or event log entry in the main window
+	from arXiv	from arXiv
+#. message or event log entry in the main window
+	from Bilibili danmaku	from Bilibili danmaku
 #. option (radio button) in the Options window
 #. Options → Sites Logins → Cookies for video sites: read the cookies of the browser chosen in the list after it
 	From browser:	From browser:
@@ -2961,6 +2971,8 @@
 	Pausing	Pausing
 #. text in site_grabber/view.rs
 	Pausing: waiting for durable checkpoint	Pausing: waiting for durable checkpoint
+#. text in arxivdlg.rs
+	PDF	PDF
 #. text in progress/telemetry.rs
 	Peak {speed}	Peak {speed}
 #. text in a download's progress window
@@ -3321,6 +3333,8 @@
 #. text in media_library.rs
 #. the trailing ... means it is still going on: keep it
 	Save as...	Save as...
+#. checkbox in the Download video window
+	Save Bilibili danmaku (XML)	Save Bilibili danmaku (XML)
 #. text in site_grabber/view.rs
 	Save in system credential vault (otherwise memory only)	Save in system credential vault (otherwise memory only)
 #. text in site_grabber/view.rs
@@ -3332,11 +3346,13 @@
 #. text in remote_zip.rs
 #. the trailing ... means it is still going on: keep it
 	Save selected file...	Save selected file...
+#. text in the Download video window
+	Save the original timed comments beside the full video.	Save the original timed comments beside the full video.
 #. text in site_grabber/view.rs
 	Save the project, then choose Start capture. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.	Save the project, then choose Start capture. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.
 #. text in site_grabber/view.rs
 	Save the project, then choose Start Exploring. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.	Save the project, then choose Start Exploring. Robots rules apply. Static HTML/CSS only; scripts and forms stay disabled.
-#. text in creatordlg.rs; text in gallerydlg.rs; text in huggingface/mod.rs; text in the Options window; text in the Add torrent window; text in the Download video window
+#. text in arxivdlg.rs; text in creatordlg.rs; text in gallerydlg.rs; text in huggingface/mod.rs; text in the Options window; text in the Add torrent window; text in the Download video window
 #. tab title: where downloads are saved
 	Save to	Save to
 #. group box title in the Options window; text in the Options window
@@ -3697,6 +3713,8 @@
 #. the kind of file the Open dialog lists (sound files)
 #. tab title: sound settings
 	Sounds	Sounds
+#. text in arxivdlg.rs
+	Source archive	Source archive
 #. link (opens a web page) in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	Source code	Source code
 #. text in the Link grabber window

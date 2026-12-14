@@ -20,6 +20,7 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Added
 
+- Native ARM64 packages for Windows 11 on Arm (installer, portable ZIP, and plain ZIP) and ARM64 Linux (AppImage, DEB, RPM, and tar.gz). The download page and in-app updater match the package to the device architecture.
 - Record supported unencrypted live HLS streams to MKV with FFmpeg, including direct `.m3u8` links that carry both video and audio. Set a time limit, playlist refresh interval, and initial segment count. Use **Stop and save** to finish early or **Resume** to retry finalizing captured segments.
 - Close the live recording progress window while capture continues. Uncheck **Advanced** to use the default playlist refresh interval and initial segment count.
 - Record audio-only and video-only live HLS playlists with the same MKV recording controls available for combined streams.

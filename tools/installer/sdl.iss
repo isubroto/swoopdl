@@ -15,7 +15,13 @@
 #define AppExe "swoopdl.exe"
 #define HostExe "swoopdl-nmhost.exe"
 #define Root "..\.."
-#define Bin Root + "\target\release"
+#ifdef Arm64
+  #define Bin Root + "\target\aarch64-pc-windows-msvc\release"
+  #define SetupSuffix "-windows-arm64-setup"
+#else
+  #define Bin Root + "\target\release"
+  #define SetupSuffix "-setup"
+#endif
 
 [Setup]
 ; Keep Swoopdl's AppId stable for upgrades. The previous ID belongs to Mister Download Manager.
@@ -42,15 +48,21 @@ PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 ; The Run entry is the installing user's, also when installing for everyone.
 UsedUserAreasWarning=no
+#ifdef Arm64
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+MinVersion=10.0.22000
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
+#endif
 WizardStyle=modern
 SetupIconFile={#Root}\crates\app\assets\icons\app\sdl.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 OutputDir={#Root}\target\dist
-OutputBaseFilename=Swoopdl-{#AppVersion}-setup
+OutputBaseFilename=Swoopdl-{#AppVersion}{#SetupSuffix}
 ; A 64 MB dictionary (#25): an 8 MB one (lzma2/max) only finds what repeats close by in the
 ; solid archive. A few MB smaller; building needs about 750 MB of memory, installing 64 MB.
 Compression=lzma2/ultra64

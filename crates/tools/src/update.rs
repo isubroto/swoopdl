@@ -114,24 +114,38 @@ impl Install {
     /// macOS ones may lose it too: the plain name is looked for first, then the `…-experimental`
     /// one of the releases before. None for a build from source.
     pub fn assets(self, version: &str) -> Vec<String> {
+        self.assets_for_arch(version, cfg!(target_arch = "aarch64"))
+    }
+
+    fn assets_for_arch(self, version: &str, arm64: bool) -> Vec<String> {
+        let linux = if arm64 {
+            "linux-aarch64"
+        } else {
+            "linux-x86_64"
+        };
         let (tail, ext) = match self {
+            Install::Installer if arm64 => ("windows-arm64-setup", ".exe"),
+            Install::PortableZip if arm64 => ("windows-arm64-portable", ".zip"),
+            Install::PlainZip if arm64 => ("windows-arm64", ".zip"),
             Install::Installer => ("setup", ".exe"),
             Install::PortableZip => ("portable", ".zip"),
             Install::PlainZip => ("x64", ".zip"),
             // One app per processor (tools/installer/build-macos.sh, #25). 0.2.4 and older look
             // for the universal one, find it missing and offer the release's page instead.
-            Install::Dmg if cfg!(target_arch = "aarch64") => ("macos-arm64", ".dmg"),
+            Install::Dmg if arm64 => ("macos-arm64", ".dmg"),
             Install::Dmg => ("macos-x86_64", ".dmg"),
-            Install::AppImage => ("linux-x86_64", ".AppImage"),
-            Install::Deb => ("linux-x86_64", ".deb"),
-            Install::Rpm => ("linux-x86_64", ".rpm"),
-            Install::TarGz => ("linux-x86_64", ".tar.gz"),
+            Install::AppImage => (linux, ".AppImage"),
+            Install::Deb => (linux, ".deb"),
+            Install::Rpm => (linux, ".rpm"),
+            Install::TarGz => (linux, ".tar.gz"),
             Install::System | Install::Source => return Vec::new(),
         };
         let name = |tail: &str| format!("Swoopdl-{version}-{tail}{ext}");
         match self {
             Install::Installer | Install::PortableZip | Install::PlainZip => vec![name(tail)],
-            _ => vec![name(tail), name(&format!("{tail}-experimental"))],
+            Install::Dmg => vec![name(tail), name(&format!("{tail}-experimental"))],
+            _ if !arm64 => vec![name(tail), name(&format!("{tail}-experimental"))],
+            _ => vec![name(tail)],
         }
     }
 }
@@ -435,14 +449,27 @@ Connection: close
     #[test]
     fn every_kind_has_its_release_file() {
         assert_eq!(
-            Install::Installer.assets("0.2.2"),
+            Install::Installer.assets_for_arch("0.2.2", false),
             ["Swoopdl-0.2.2-setup.exe"]
         );
         assert_eq!(
-            Install::PortableZip.assets("0.2.2"),
+            Install::PortableZip.assets_for_arch("0.2.2", false),
             ["Swoopdl-0.2.2-portable.zip"]
         );
-        assert_eq!(Install::PlainZip.assets("0.2.2"), ["Swoopdl-0.2.2-x64.zip"]);
+        assert_eq!(
+            Install::PlainZip.assets_for_arch("0.2.2", false),
+            ["Swoopdl-0.2.2-x64.zip"]
+        );
+        for (install, suffix) in [
+            (Install::Installer, "windows-arm64-setup.exe"),
+            (Install::PortableZip, "windows-arm64-portable.zip"),
+            (Install::PlainZip, "windows-arm64.zip"),
+        ] {
+            assert_eq!(
+                install.assets_for_arch("1.0.0", true),
+                [format!("Swoopdl-1.0.0-{suffix}")]
+            );
+        }
         // Linux and macOS: the plain name first, then the one up to 0.2.x.
         for (install, ext) in [
             (Install::TarGz, ".tar.gz"),
@@ -451,11 +478,15 @@ Connection: close
             (Install::Rpm, ".rpm"),
         ] {
             assert_eq!(
-                install.assets("1.0.0"),
+                install.assets_for_arch("1.0.0", false),
                 [
                     format!("Swoopdl-1.0.0-linux-x86_64{ext}"),
                     format!("Swoopdl-1.0.0-linux-x86_64-experimental{ext}"),
                 ]
+            );
+            assert_eq!(
+                install.assets_for_arch("1.0.0", true),
+                [format!("Swoopdl-1.0.0-linux-aarch64{ext}")]
             );
         }
         // The .dmg for the Mac's own processor.
@@ -482,7 +513,7 @@ Connection: close
     fn the_linux_names_are_build_linux_sh_s() {
         let script = include_str!("../../../tools/installer/build-linux.sh").replace("\r\n", "\n");
         assert!(
-            script.contains("\nname=\"Swoopdl-$version-linux-x86_64\"\n"),
+            script.contains("\nname=\"Swoopdl-$version-linux-$arch\"\n"),
             "build-linux.sh names its files differently"
         );
         for (install, ext) in [
@@ -497,7 +528,7 @@ Connection: close
             );
             assert_eq!(
                 install.assets("1.0.0")[0],
-                format!("Swoopdl-1.0.0-linux-x86_64{ext}")
+                format!("Swoopdl-1.0.0-linux-{}{ext}", std::env::consts::ARCH)
             );
         }
     }

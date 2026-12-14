@@ -2,6 +2,7 @@ param(
   [Parameter(Mandatory)] [ValidatePattern('\Av\d+\.\d+\.\d+\z')] [string]$Tag,
   [Parameter(Mandatory)] [ValidatePattern('\A[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\z')] [string]$Repository,
   [Parameter(Mandatory)] [ValidatePattern('\A[A-Fa-f0-9]{64}\z')] [string]$InstallerSha256,
+  [ValidatePattern('\A[A-Fa-f0-9]{64}\z')] [string]$Arm64InstallerSha256,
   [Parameter(Mandatory)] [string]$OutputDirectory
 )
 
@@ -16,6 +17,19 @@ $installerScript = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'sdl.iss') 
 $appId = [regex]::Match($installerScript, '(?m)^AppId=\{(?<id>\{[0-9A-Fa-f-]{36}\})\r?$').Groups['id'].Value
 if (-not $appId) { throw 'Could not read the Inno Setup AppId from sdl.iss.' }
 $productCode = "$($appId)_is1"
+$arm64Installer = if ($Arm64InstallerSha256) {
+  $arm64Hash = $Arm64InstallerSha256.ToUpperInvariant()
+  @"
+  - Architecture: arm64
+    Scope: machine
+    MinimumOSVersion: 10.0.22000.0
+    InstallerUrl: $repositoryUrl/releases/download/$Tag/Swoopdl-$version-windows-arm64-setup.exe
+    InstallerSha256: $arm64Hash
+    ProductCode: '$productCode'
+    InstallerSwitches:
+      Custom: /ALLUSERS
+"@
+}
 
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $OutputDirectory "$id.yaml") -Encoding utf8NoBOM -Value @"
@@ -38,6 +52,7 @@ Installers:
     ProductCode: '$productCode'
     InstallerSwitches:
       Custom: /ALLUSERS
+$arm64Installer
 ManifestType: installer
 ManifestVersion: 1.6.0
 "@

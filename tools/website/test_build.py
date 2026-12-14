@@ -229,6 +229,31 @@ class WebsiteBuildTests(unittest.TestCase):
         self.assertEqual([asset['url'] for asset in linux['alternatives']],
                          [prefix + 'rpm', prefix + 'tar.gz'])
 
+    def test_arm64_packages_have_their_own_cards_and_hero_links(self):
+        repository = 'https://github.com/isubroto/swoopdl'
+        prefix = repository + '/releases/download/v1.2.3/'
+        release = {'tag_name': 'v1.2.3', 'assets': [
+            {'name': f'Swoopdl-1.2.3-{suffix}', 'state': 'uploaded',
+             'browser_download_url': f'{prefix}Swoopdl-1.2.3-{suffix}'}
+            for suffix in ('setup.exe', 'windows-arm64-setup.exe', 'windows-arm64-portable.zip',
+                           'windows-arm64.zip', 'linux-x86_64.AppImage', 'linux-aarch64.AppImage',
+                           'linux-aarch64.deb', 'linux-aarch64.rpm', 'linux-aarch64.tar.gz')
+        ]}
+        packages = self.builder.release_packages(repository, release)
+        config = self.builder.configuration({'repository': repository, 'release': packages})
+        home = self.builder.hero_downloads(config)
+        page = self.builder.downloads(config)
+        for system, primary, alternatives in (
+            ('windows-arm64', 'windows-arm64-setup.exe', ('windows-arm64-portable.zip', 'windows-arm64.zip')),
+            ('linux-arm64', 'linux-aarch64.AppImage', ('linux-aarch64.deb', 'linux-aarch64.rpm', 'linux-aarch64.tar.gz')),
+        ):
+            url = f'{prefix}Swoopdl-1.2.3-{primary}'
+            self.assertIn(f'data-download-for="{system}" href="{url}"', home)
+            card = page.split(f'id="{system}"', 1)[1].split('</article>', 1)[0]
+            self.assertIn(f'data-package href="{url}"', card)
+            for suffix in alternatives:
+                self.assertIn(f'{prefix}Swoopdl-1.2.3-{suffix}', card)
+
     def test_release_status_is_consistent_across_pages_and_machine_readable_copy(self):
         config = {'repository': 'https://example.test/project', 'release': {
             'version': '1.2.3', 'assets': {'windows': {'url': 'https://example.test/setup.exe'}}}}

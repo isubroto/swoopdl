@@ -43,6 +43,11 @@ extension packer and validator. Use `tools/installer/build.ps1` on Windows,
 with each script's native packaging prerequisites. These scripts pack the extension from the
 same checkout before creating the installer or archive.
 
+For Windows ARM64 packages, install the Visual Studio ARM64 C++ tools, the redistributable,
+and the C++ Clang Compiler for Windows. Run `rustup target add aarch64-pc-windows-msvc`, then run
+`./tools/installer/build.ps1 -Architecture arm64` from PowerShell. The Linux packager uses
+the host architecture. Run it on an ARM64 Linux system for AArch64 packages.
+
 ## Branding and third-party credits
 
 The Swoopdl visual identity and logo are under `docs/branding/`.

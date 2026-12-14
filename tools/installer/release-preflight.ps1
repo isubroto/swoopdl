@@ -1,10 +1,16 @@
-# Run before building any release artifact. Treat only an explicit 404 as a missing release.
+# Run before building release artifacts. Treat only an explicit 404 as a missing release.
+param([switch]$BuildOnly)
 $ErrorActionPreference = 'Stop'
 $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"').Groups[1].Value
 if (!$version) { throw 'Cargo.toml must contain a release version such as 0.1.9.' }
 $tag = "v$version"
 if ($env:GITHUB_REF -like 'refs/tags/*' -and $env:GITHUB_REF -cne "refs/tags/$tag") {
   throw "The selected tag must match Cargo.toml ($tag)."
+}
+if ($BuildOnly) {
+  "tag=$tag" >> $env:GITHUB_OUTPUT
+  'build=true' >> $env:GITHUB_OUTPUT
+  exit 0
 }
 $release = Invoke-WebRequest -SkipHttpErrorCheck -TimeoutSec 30 `
   -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" `

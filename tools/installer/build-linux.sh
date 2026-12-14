@@ -4,6 +4,7 @@
 #   Swoopdl-<version>-linux-x86_64.tar.gz          the plain programs
 #   Swoopdl-<version>-linux-x86_64.deb             Debian, Ubuntu, Mint
 #   Swoopdl-<version>-linux-x86_64.rpm             Fedora, RHEL, openSUSE
+# ARM64 builds use linux-aarch64 in these names.
 # Update now (crates/tools/src/update.rs), the website (tools/website/build.py) and the docs
 # look for these names, and still for the "-experimental" ones of older releases.
 # Needs: cargo, PowerShell, Node.js, python3 with Pillow (the icon), dpkg-deb, rpmbuild, network access (appimagetool is fetched),
@@ -18,7 +19,13 @@ dist="$root/target/dist"
 bin="$root/target/release"
 version="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' "$root/Cargo.toml" | head -1)"
 [ -n "$version" ] || { echo "no version in Cargo.toml" >&2; exit 1; }
-name="Swoopdl-$version-linux-x86_64"
+arch="$(uname -m)"
+case "$arch" in
+  x86_64) deb_arch=amd64; checksums=SHA256SUMS-linux.txt ;;
+  aarch64) deb_arch=arm64; checksums=SHA256SUMS-linux-aarch64.txt ;;
+  *) echo "unsupported Linux architecture: $arch" >&2; exit 1 ;;
+esac
+name="Swoopdl-$version-linux-$arch"
 programs=(swoopdl swoopdl-nmhost swoopdl-cli swoopdl-mcp)
 
 if [ "${1:-}" != "--no-build" ]; then
@@ -26,7 +33,7 @@ if [ "${1:-}" != "--no-build" ]; then
   # "cargo/..." for cargo's folder and "sdl/..." for this checkout. Encoded flags (unit separators),
   # as those paths may hold spaces.
   CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"$'\x1f'"--remap-path-prefix=$root=sdl" \
-    cargo build --release -p sdl-app -p sdl-nmhost -p sdl-cli -p sdl-mcp
+    cargo build --release --locked -p sdl-app -p sdl-nmhost -p sdl-cli -p sdl-mcp
 fi
 
 # The extension is compiled from the same checkout and shipped without an install-time download.
@@ -35,7 +42,7 @@ pwsh -NoLogo -NoProfile -File "$root/tools/extension/stage-release.ps1"
 node "$root/tools/extension/check-pack.mjs" "$bin"
 
 mkdir -p "$dist"
-stage="$dist/stage-linux"
+stage="$dist/stage-linux-$arch"
 rm -rf "$stage"
 mkdir -p "$stage"
 
@@ -48,7 +55,7 @@ for p in "${programs[@]}"; do install -m 755 "$bin/$p" "$tree/usr/bin/$p"; done
 # Crash reports: the release's symbols from the programs' debug info (the -symbols zip), then the
 # programs without it or their symbol table (#25; the build id that matches them to the symbols,
 # and the unwind tables, stay).
-python3 "$root/tools/installer/symbols.py" linux-x86_64 "$version" "$dist" "${programs[@]/#/$bin/}"
+python3 "$root/tools/installer/symbols.py" "linux-$arch" "$version" "$dist" "${programs[@]/#/$bin/}"
 for p in "${programs[@]}"; do strip --strip-all "$tree/usr/bin/$p"; done
 # The oldest glibc the programs run on: the newest GLIBC_x.y symbol version they ask for. The
 # .deb and .rpm require it, so a system too old refuses the package instead of installing
@@ -120,7 +127,7 @@ mkdir -p "$deb/DEBIAN"
 cat > "$deb/DEBIAN/control" <<EOF
 Package: swoopdl
 Version: $version
-Architecture: amd64
+Architecture: $deb_arch
 Maintainer: Swoopdl Project
 Depends: libc6 (>= $glibc), libgtk-3-0, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, ca-certificates
 Section: net
@@ -165,7 +172,7 @@ $(cd "$system" && find . -mindepth 1 -type d | sed 's|^\.||' | grep -Ev '^/(etc|
 $(cd "$system" && find . -type f | sed 's|^\.||' | sort)
 EOF
 rpmbuild --define "_topdir $rpm" --define "_build_id_links none" -bb "$rpm/SPECS/sdl.spec"
-cp "$rpm"/RPMS/x86_64/*.rpm "$dist/$name.rpm"
+cp "$rpm"/RPMS/"$arch"/*.rpm "$dist/$name.rpm"
 
 # AppImage: the same tree as an AppDir.
 appdir="$stage/AppDir"
@@ -174,12 +181,12 @@ ln -s usr/bin/swoopdl "$appdir/AppRun"
 cp "$tree/usr/share/applications/swoopdl.desktop" "$appdir/"
 cp "$tree/usr/share/icons/hicolor/256x256/apps/swoopdl.png" "$appdir/"
 tool="$stage/appimagetool"
-python3 "$root/tools/installer/fetch_release.py" AppImage/appimagetool continuous appimagetool-x86_64.AppImage "$tool"
+python3 "$root/tools/installer/fetch_release.py" AppImage/appimagetool continuous "appimagetool-$arch.AppImage" "$tool"
 chmod +x "$tool"
 # blocks make the AppImage start slower (AppImage/appimagetool#64).
-APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$tool" \
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" "$tool" \
   --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 "$appdir" "$dist/$name.AppImage"
 
 rm -rf "$stage"
-(cd "$dist" && sha256sum "$name".* > SHA256SUMS-linux.txt)
+(cd "$dist" && sha256sum "$name".* "Swoopdl-$version-symbols-linux-$arch.zip" > "$checksums")
 ls -l "$dist"

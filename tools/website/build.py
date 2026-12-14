@@ -86,7 +86,7 @@ def configuration(config):
         raise ValueError('Invalid release version')
     safe_url(release.get('checksums_url'))
     for system, asset in assets.items():
-        if system not in ('windows', 'linux', 'macos'):
+        if system not in {platform[0] for platform in PLATFORMS}:
             raise ValueError(f'Unknown release platform: {system}')
         if not isinstance(asset, dict) or not asset.get('url'):
             raise ValueError('Each release asset needs a URL')
@@ -115,12 +115,27 @@ def release_packages(repository, release):
         return None
     version = tag[1:]
     packages = {
-        'windows': [('setup.exe', 'Windows x64 installer')],
+        'windows': [
+            ('setup.exe', 'Windows x64 installer'),
+            ('portable.zip', 'Portable ZIP'),
+            ('x64.zip', 'Plain ZIP'),
+        ],
+        'windows-arm64': [
+            ('windows-arm64-setup.exe', 'Windows ARM64 installer'),
+            ('windows-arm64-portable.zip', 'Portable ZIP'),
+            ('windows-arm64.zip', 'Plain ZIP'),
+        ],
         'linux': [
             ('linux-x86_64.AppImage', 'Linux x86-64 AppImage'),
             ('linux-x86_64.deb', 'Debian / Ubuntu (.deb)'),
             ('linux-x86_64.rpm', 'Fedora / openSUSE (.rpm)'),
             ('linux-x86_64.tar.gz', 'Portable archive (.tar.gz)'),
+        ],
+        'linux-arm64': [
+            ('linux-aarch64.AppImage', 'Linux ARM64 AppImage'),
+            ('linux-aarch64.deb', 'Debian / Ubuntu (.deb)'),
+            ('linux-aarch64.rpm', 'Fedora / openSUSE (.rpm)'),
+            ('linux-aarch64.tar.gz', 'Portable archive (.tar.gz)'),
         ],
         'macos': [('macos-arm64-experimental.dmg', 'Apple Silicon DMG')],
     }
@@ -256,7 +271,9 @@ def package_details(asset):
 
 
 PLATFORMS = [('windows', 'Windows', 'Windows 10 & 11 · x64', 'windows'),
+             ('windows-arm64', 'Windows ARM64', 'Windows 11 on Arm', 'windows'),
              ('linux', 'Linux', 'x86-64', 'terminal'),
+             ('linux-arm64', 'Linux ARM64', 'AArch64', 'terminal'),
              ('macos', 'macOS', 'Apple Silicon (experimental)', 'apple')]
 
 
@@ -288,6 +305,8 @@ def downloads(config):
     rows = []
     for system, name, sub, mark in PLATFORMS:
         asset = release['assets'].get(system)
+        if system.endswith('-arm64') and not asset:
+            continue
         action = (f'<span class="availability-pill" data-recommended hidden>Recommended for this device</span>'
                   f'<a class="button" data-package href="{esc(asset["url"])}">{icon("download")}{esc(asset.get("label", "Download for " + name))}</a>'
                   if asset else f'<p class="package-unavailable">No public package is available for {name} yet.</p><span class="availability-pill">Not published yet</span>')
@@ -300,7 +319,7 @@ def downloads(config):
             extras += ('<div class="platform-links"><p>Check WinGet availability</p>'
                       f'<p><code translate="no">winget search --id {esc(winget_id)} --exact --source winget</code></p>'
                       '<p><a href="https://learn.microsoft.com/windows/package-manager/winget/search">WinGet search guide</a></p></div>')
-        if system == 'windows' and asset:
+        if system in ('windows', 'windows-arm64') and asset:
             extras += ('<p class="small-note">Windows may warn about an unrecognized installer or an untrusted signing certificate. '
                        'Check the digital signature and compare the SHA-256 before opening it.</p>')
         rows.append(f'<article class="platform-card" id="{system}"><span class="platform-icon">{icon(mark)}</span><h2>{name}</h2><p class="platform-sub">{sub}</p>{action}{extras}</article>')

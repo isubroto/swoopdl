@@ -1,4 +1,4 @@
-// Link the GUI with Windows subsystem version 5.02 (D-008). Windows gives windows of programs
+// Link the x64 GUI with Windows subsystem version 5.02 (D-008). Windows gives windows of programs
 // linked this way the legacy frame metrics — dialogs get IDM's fixed frame (3 px borders,
 // 26 px caption, measured: 566×122 outer for a 560×93 client) instead of the padded modern
 // frame (8 px, 31 px). Resizable windows keep their 8 px frame, as IDM's main window has.
@@ -16,7 +16,10 @@ fn main() {
     if matches!(os.as_str(), "windows" | "linux" | "macos") {
         println!("cargo::rustc-cfg=gpu");
     }
-    if windows && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+    if windows
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+        && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+    {
         println!("cargo:rustc-link-arg-bins=/SUBSYSTEM:WINDOWS,5.02");
     }
     // The icon and version info are for a Windows program only (not one built on Windows for

@@ -3,8 +3,8 @@
 # Linux (build-linux.sh: AppImage, tar.gz, .deb, .rpm) and, experimental and not yet tested by
 # us, macOS (build-macos.sh: a single Apple Silicon .dmg named "-experimental").
 # - A manual run uses Cargo.toml's version and can publish a GitHub release with them and
-#   SHA256SUMS.txt, its notes from CHANGELOG.md (Help -> Check for updates sees it at once). The
-#   release waits for Windows and the extensions: a failed Linux or macOS build leaves those out.
+#   SHA256SUMS.txt and notes from CHANGELOG.md. Windows, Linux ARM64, and extensions must pass
+#   before publication. Linux x64 and experimental macOS packages are included when they pass.
 # - Extension files are packed from this checkout and bundled in each platform package.
 #   Local browser setup uses those files; no browser-store publication steps run here.
 name: Release
@@ -45,7 +45,8 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./tools/installer/release-preflight.ps1
+          BUILD_ONLY: ${{ !inputs.publish }}
+        run: ./tools/installer/release-preflight.ps1 -BuildOnly:($env:BUILD_ONLY -eq 'true')
       - name: Check release signing
         id: signing
         if: inputs.publish && steps.release.outputs.build == 'true'
@@ -110,8 +111,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: release-${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
-          restore-keys: release-${{ runner.os }}-cargo-
+            !target/dist
+          key: release-${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-${{ runner.os }}-${{ runner.arch }}-cargo-
 
       - name: Tests
         run: cargo test --workspace --locked -- --test-threads=1
@@ -190,7 +192,16 @@ jobs:
   linux:
     # The oldest supported Ubuntu: the programs run on its glibc (2.35) and newer.
     needs: geo
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.arch == 'x86_64' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -212,23 +223,93 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: release-${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
-          restore-keys: release-${{ runner.os }}-cargo-
+            !target/dist
+          key: release-${{ matrix.runner }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-${{ matrix.runner }}-cargo-
 
       - name: Libraries and packaging tools
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev \
-            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev rpm python3-pil zsync
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev rpm cpio file python3-pil zsync
+      - name: Verify native ARM64 runner and test update selection
+        if: matrix.arch == 'aarch64'
+        run: |
+          test "$(uname -m)" = aarch64
+          cargo test --locked -p sdl-tools --lib update::tests
 
       - name: AppImage, tar.gz, .deb, .rpm
         env:
           GH_TOKEN: ${{ github.token }} # downloads the build's helpers signed in (fetch_release.py)
         run: bash tools/installer/build-linux.sh
+      - name: Test ARM64 packages with a live HTTP download
+        if: matrix.arch == 'aarch64'
+        run: python3 tools/installer/smoke-arm64.py
 
       - uses: actions/upload-artifact@v7
         with:
-          name: release-linux
+          name: release-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          path: target/dist/*
+  windows-arm64:
+    needs: geo
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v7
+        with:
+          name: geo-data
+          path: crates/geo/data
+      - name: ARM64 Rust toolchain
+        shell: pwsh
+        run: |
+          if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64') {
+            throw 'Windows ARM64 runner required.'
+          }
+          rustup target add aarch64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'ARM64 Rust target setup failed.' }
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            !target/dist
+          key: release-windows-arm64-cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: release-windows-arm64-cargo-
+      - name: ARM64 update selection tests
+        run: cargo test --locked --target aarch64-pc-windows-msvc -p sdl-tools --lib update::tests
+      - name: Code-signing certificate
+        id: cert
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.CODESIGN_PFX_BASE64 }}
+          PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
+        run: ./tools/installer/release-certificate.ps1
+      - name: ARM64 installer and ZIPs
+        shell: pwsh
+        env:
+          SDL_SIGN_COMMAND: ${{ steps.cert.outputs.command }}
+        run: ./tools/installer/build.ps1 -Architecture arm64
+      - name: ARM64 symbols
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          $exes = "swoopdl", "swoopdl-nmhost", "swoopdl-cli", "swoopdl-mcp" |
+            ForEach-Object { "target/aarch64-pc-windows-msvc/release/$_.exe" }
+          python tools/installer/symbols.py windows-arm64 $v target/dist @exes
+          if ($LASTEXITCODE) { throw "ARM64 symbols failed" }
+      - name: Test ARM64 packages with a live HTTP download
+        run: python tools/installer/smoke-arm64.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows-arm64
+          if-no-files-found: error
           path: target/dist/*
 
   macos:
@@ -289,11 +370,12 @@ jobs:
     if: >-
       !cancelled() && inputs.publish && needs.preflight.result == 'success' &&
       needs.preflight.outputs.build == 'true' && needs.windows.result == 'success' &&
-      needs.extension.result == 'success'
-    needs: [preflight, windows, extension, linux, macos]
+      needs.extension.result == 'success' && needs.windows-arm64.result == 'success'
+    needs: [preflight, windows, windows-arm64, extension, linux, macos]
     runs-on: ubuntu-latest
     outputs:
       installer_sha256: ${{ steps.release.outputs.installer_sha256 }}
+      arm64_installer_sha256: ${{ steps.release.outputs.arm64_installer_sha256 }}
     steps:
       - uses: actions/checkout@v7
 
@@ -313,6 +395,13 @@ jobs:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
         shell: pwsh
         run: |
+          $v = $env:RELEASE_TAG.TrimStart('v')
+          foreach ($format in 'AppImage', 'deb', 'rpm', 'tar.gz') {
+            $package = "dist/Swoopdl-$v-linux-aarch64.$format"
+            if (-not (Test-Path -LiteralPath $package -PathType Leaf)) {
+              throw "Missing verified Linux ARM64 package: $package"
+            }
+          }
           # One SHA256SUMS.txt for every file (each build wrote its own).
           Remove-Item dist/SHA256SUMS*.txt -ErrorAction SilentlyContinue
           $files = Get-ChildItem dist -File | Sort-Object Name
@@ -334,8 +423,8 @@ jobs:
           # Notes: the version's section of CHANGELOG.md ("## [X.Y.Z]" up to the next "## "),
           # else GitHub's list of changes since the last tag; first, the invitation to try the
           # Apple Silicon build if present.
-          $v = $env:RELEASE_TAG.TrimStart('v')
           $installerHash = (Get-FileHash -LiteralPath "dist/Swoopdl-$v-setup.exe" -Algorithm SHA256).Hash
+          $arm64InstallerHash = (Get-FileHash -LiteralPath "dist/Swoopdl-$v-windows-arm64-setup.exe" -Algorithm SHA256).Hash
           $log = Get-Content CHANGELOG.md -Raw -ErrorAction SilentlyContinue
           $m = [regex]::Match("$log", "(?ms)^## \[$([regex]::Escape($v))\][^\n]*\n(.*?)(?=^## |\z)")
           $title = "Swoopdl $env:RELEASE_TAG"
@@ -369,6 +458,7 @@ jobs:
           }
           if ($LASTEXITCODE) { throw "Could not publish $env:RELEASE_TAG." }
           "installer_sha256=$installerHash" >> $env:GITHUB_OUTPUT
+          "arm64_installer_sha256=$arm64InstallerHash" >> $env:GITHUB_OUTPUT
 
   winget:
     name: Submit SubrotoSaha.sdl to WinGet
@@ -387,9 +477,11 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
           INSTALLER_SHA256: ${{ needs.publish.outputs.installer_sha256 }}
+          ARM64_INSTALLER_SHA256: ${{ needs.publish.outputs.arm64_installer_sha256 }}
         run: |
           ./tools/installer/winget-manifests.ps1 -Tag $env:RELEASE_TAG `
             -Repository $env:GITHUB_REPOSITORY -InstallerSha256 $env:INSTALLER_SHA256 `
+            -Arm64InstallerSha256 $env:ARM64_INSTALLER_SHA256 `
             -OutputDirectory "$env:RUNNER_TEMP/winget-manifests"
           if (Get-Command winget -ErrorAction SilentlyContinue) {
             winget validate --manifest "$env:RUNNER_TEMP/winget-manifests"

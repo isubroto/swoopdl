@@ -123,16 +123,19 @@
   if (!mobile && (mobileNote || document.querySelector('[data-download-default]'))) {
     var desktop = /windows/i.test(agent) ? 'windows' : /macintosh/i.test(agent) ? 'macos' :
       /linux/i.test(agent) ? 'linux' : '';
+    function recommendDesktop(architecture) {
+      if (!desktop) return;
+      if (architecture === 'arm') recommend(desktop === 'macos' ? desktop : desktop + '-arm64');
+      if (architecture === 'x86' && desktop !== 'macos') recommend(desktop);
+    }
     if (desktop && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
       navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness']).then(function (device) {
-        if (device.bitness === '64' && (desktop === 'macos' ? device.architecture === 'arm' : device.architecture === 'x86')) {
-          recommend(desktop);
-        }
+        if (device.bitness === '64') recommendDesktop(device.architecture);
       }).catch(function () { /* Keep the package chooser when architecture is unavailable. */ });
-    } else if (desktop && !/\b(?:arm64|aarch64)\b/i.test(agent) && /\b(?:x64|x86_64|WOW64)\b/i.test(agent) && desktop !== 'macos') {
-      recommend(desktop);
-    } else if (desktop === 'macos' && /\b(?:arm64|aarch64)\b/i.test(agent)) {
-      recommend(desktop);
+    } else if (/\b(?:arm64|aarch64)\b/i.test(agent)) {
+      recommendDesktop('arm');
+    } else if (/\b(?:x64|x86_64|WOW64)\b/i.test(agent)) {
+      recommendDesktop('x86');
     }
   }
 

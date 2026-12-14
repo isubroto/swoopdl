@@ -5,6 +5,68 @@
 
 use reqwest::Url;
 
+/// The public Bilibili timed-comment endpoint for one video part.
+pub fn is_bilibili_danmaku(url: &Url) -> bool {
+    let cid = url
+        .path()
+        .strip_prefix('/')
+        .and_then(|path| path.strip_suffix(".xml"));
+    url.scheme() == "https"
+        && url.host_str() == Some("comment.bilibili.com")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && cid.is_some_and(|cid| !cid.is_empty() && cid.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// Recognize arXiv article links and preserve their version, including legacy archive IDs.
+pub fn arxiv_id(url: &Url) -> Option<&str> {
+    if !matches!(url.scheme(), "http" | "https")
+        || !matches!(
+            url.host_str(),
+            Some("arxiv.org" | "www.arxiv.org" | "export.arxiv.org")
+        )
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    let (kind, id) = url
+        .path()
+        .strip_prefix('/')?
+        .trim_end_matches('/')
+        .split_once('/')?;
+    let id = match kind {
+        "abs" | "html" => id,
+        "pdf" => id.strip_suffix(".pdf").unwrap_or(id),
+        _ => return None,
+    };
+    let (base, version) = id
+        .rsplit_once('v')
+        .filter(|(_, v)| !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()))
+        .unwrap_or((id, ""));
+    if !version.is_empty() && version.starts_with('0') {
+        return None;
+    }
+    let digits = |s: &str| s.bytes().all(|c| c.is_ascii_digit());
+    let valid = if let Some((archive, number)) = base.split_once('/') {
+        archive.starts_with(|c: char| c.is_ascii_alphabetic())
+            && archive
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.'))
+            && number.len() == 7
+            && digits(number)
+    } else if let Some((date, number)) = base.split_once('.') {
+        date.len() == 4 && digits(date) && matches!(number.len(), 4 | 5) && digits(number)
+    } else {
+        false
+    };
+    valid.then_some(id)
+}
+
 /// Whether `url` is a video's page on a site yt-dlp reads (YouTube, Vimeo, Dailymotion, Twitch,
 /// TikTok, X, Instagram, Facebook, Reddit, SoundCloud, Bilibili, Rumble)
 /// or a Smooth Streaming client manifest.
@@ -148,6 +210,31 @@ pub fn is_gallery_page(url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arxiv_article_links_preserve_identifiers_and_versions() {
+        for (address, expected) in [
+            (
+                "https://arxiv.org/abs/2401.00001v2?x=1",
+                Some("2401.00001v2"),
+            ),
+            (
+                "https://www.arxiv.org/pdf/hep-th/9901001v1.pdf",
+                Some("hep-th/9901001v1"),
+            ),
+            (
+                "https://export.arxiv.org/html/0705.0001/",
+                Some("0705.0001"),
+            ),
+            ("https://arxiv.org/src/2401.00001", None),
+            ("https://arxiv.org/abs/2401.00001v0", None),
+            ("https://arxiv.org/abs/2401.00001/extra", None),
+            ("https://arxiv.org.evil.test/abs/2401.00001", None),
+            ("https://arxiv.org:8443/abs/2401.00001", None),
+        ] {
+            assert_eq!(arxiv_id(&address.parse().unwrap()), expected, "{address}");
+        }
+    }
 
     fn page(s: &str) -> bool {
         is_video_page(&s.parse().unwrap())

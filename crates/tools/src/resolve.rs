@@ -17,6 +17,8 @@ pub struct Video {
     pub formats: Vec<Format>,
     /// The uploader's subtitles, by name (#68).
     pub subtitles: Vec<Track>,
+    /// Bilibili's original timed comments, offered separately from subtitles.
+    pub danmaku: Option<reqwest::Url>,
     /// The site's automatic captions (speech recognition, and their machine translations).
     pub automatic: Vec<Track>,
     /// The language the video is spoken in, when the site says (`en`, `pt-BR`).
@@ -165,15 +167,37 @@ struct RawVideo {
     direct: bool,
 }
 
-/// One file of a subtitle language (its formats: srt, vtt, json3…); only the name is read.
+/// One file of a subtitle language (its formats: srt, vtt, json3…).
 #[derive(Deserialize)]
 struct RawSub {
     name: Option<String>,
+    ext: Option<String>,
+    url: Option<String>,
 }
 
 /// Not subtitles, though yt-dlp lists them with them: a live stream's chat replay, comments
 /// laid over the picture.
 const NOT_SUBTITLES: [&str; 2] = ["live_chat", "danmaku"];
+
+fn bilibili_danmaku(raw: &RawVideo) -> Option<reqwest::Url> {
+    if !matches!(
+        raw.extractor_key.as_deref(),
+        Some("BiliBili" | "BiliBiliBangumi")
+    ) {
+        return None;
+    }
+    raw.subtitles
+        .as_ref()?
+        .get("danmaku")?
+        .iter()
+        .find_map(|file| {
+            if file.ext.as_deref() != Some("xml") {
+                return None;
+            }
+            let url = reqwest::Url::parse(file.url.as_deref()?).ok()?;
+            crate::pages::is_bilibili_danmaku(&url).then_some(url)
+        })
+}
 
 /// A page's subtitle languages, by name (the code when the site gives none).
 fn tracks(raw: Option<std::collections::BTreeMap<String, Vec<RawSub>>>) -> Vec<Track> {
@@ -249,6 +273,7 @@ pub fn named_after_address(title: &str, page: &str) -> bool {
 /// Parse `yt-dlp -J` output.
 pub fn parse(json: &[u8]) -> Option<Video> {
     let raw: RawVideo = serde_json::from_slice(json).ok()?;
+    let danmaku = bilibili_danmaku(&raw);
     let generic_single_format =
         raw.extractor_key.as_deref() == Some("Generic") && raw.formats.len() == 1;
     // yt-dlp: "none" means the stream isn't there; a missing codec is just unknown (plain
@@ -289,6 +314,7 @@ pub fn parse(json: &[u8]) -> Option<Video> {
             })
             .collect(),
         subtitles: tracks(raw.subtitles),
+        danmaku,
         automatic: tracks(raw.automatic_captions),
         language: raw.language,
         direct: raw.direct,
@@ -1039,6 +1065,7 @@ mod tests {
                 fmt("hls-1280b", 1280.0),
             ],
             subtitles: Vec::new(),
+            danmaku: None,
             automatic: Vec::new(),
             language: None,
             direct: false,
@@ -1292,6 +1319,35 @@ mod tests {
         // A page without any: nothing to offer.
         let none = parse(br#"{"title": "T", "formats": []}"#).unwrap();
         assert!(sub_choices(&none, "en").is_empty());
+    }
+
+    #[test]
+    fn bilibili_comments_are_separate_and_use_the_selected_parts_xml() {
+        let metadata = |extractor, url| {
+            serde_json::to_vec(&serde_json::json!({
+                "extractor_key": extractor,
+                "subtitles": {
+                    "danmaku": [{"ext": "xml", "url": url}],
+                    "en": [{"name": "English"}]
+                }
+            }))
+            .unwrap()
+        };
+        let url = "https://comment.bilibili.com/123456.xml";
+        let video = parse(&metadata("BiliBili", url)).unwrap();
+        assert_eq!(video.danmaku.unwrap().as_str(), url);
+        assert_eq!(video.subtitles.len(), 1);
+        assert_eq!(video.subtitles[0].code, "en");
+        assert!(parse(&metadata("Generic", url)).unwrap().danmaku.is_none());
+        assert!(
+            parse(&metadata(
+                "BiliBili",
+                "https://comment.bilibili.com.example/123456.xml"
+            ))
+            .unwrap()
+            .danmaku
+            .is_none()
+        );
     }
 
     #[test]

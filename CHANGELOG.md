@@ -5,6 +5,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 ## [Unreleased]
 
 ### Added
+- Paste an arXiv article or PDF link into **Add URL** to save the PDF, source archive, or BibTeX citation. Choose which files to download now or queue in one folder.
+- Save Bilibili danmaku as a separate XML file beside a full video when lookup finds timed comments for that video or part.
 
 - Choose one listed audio rendition, keep all listed renditions, or save without audio independently of video quality for on-demand HLS, DASH, and Smooth Streaming manifests with separate tracks. FFmpeg joins selected audio and video into MKV.
 - Download and resume unencrypted on-demand Microsoft Smooth Streaming (MSS) with H.264 video or AAC audio. Swoopdl reuses completed fragments and uses FFmpeg to join video and audio into MP4 without re-encoding.

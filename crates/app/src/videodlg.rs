@@ -35,6 +35,7 @@ pub struct VideoAdd {
     pub context: sdl_ipc::Command,
     /// The subtitles to save with it (#68; none for a sound-only choice).
     pub subs: Subs,
+    pub danmaku: Option<url::Url>,
     pub chapters: sdl_tools::video::ChapterOptions,
     pub recording: Option<RecordingOptions>,
     /// The Subtitles choice to remember for the next video (settings.video_subs); none when
@@ -120,6 +121,7 @@ pub struct VideoDialog {
     sub_pick: usize,
     /// Put the subtitles into the video rather than beside it.
     embed: bool,
+    save_danmaku: bool,
     chapters: sdl_tools::video::ChapterOptions,
     section_enabled: bool,
     section_start: String,
@@ -209,6 +211,7 @@ impl VideoDialog {
             subs: Vec::new(),
             sub_pick: 0,
             embed: false,
+            save_danmaku: false,
             chapters: Default::default(),
             section_enabled: false,
             section_start: "0:00".into(),
@@ -277,6 +280,7 @@ impl VideoDialog {
         choices.extend(sdl_tools::resolve::choices(&v, merge));
         self.chosen = 0;
         self.audio_pick = AudioPick::default();
+        self.save_danmaku = false;
         self.rows = Default::default();
         self.error = choices
             .is_empty()
@@ -533,7 +537,7 @@ impl VideoDialog {
             Outcome::Open => Outcome::Open,
             Outcome::Closed => Outcome::Closed,
             Outcome::Done(()) => {
-                let (Some((_, choices)), Ok(page)) =
+                let (Some((video, choices)), Ok(page)) =
                     (&self.video, url::Url::parse(self.page.trim()))
                 else {
                     return Outcome::Closed;
@@ -595,6 +599,13 @@ impl VideoDialog {
                             ..chosen.clone()
                         }
                     },
+                    danmaku: video.danmaku.clone().filter(|_| {
+                        self.save_danmaku
+                            && recording.is_none()
+                            && !video.live
+                            && !cuts_timeline
+                            && !sdl_tools::resolve::is_audio(c)
+                    }),
                     chapters,
                     recording,
                     remember: (recording.is_none() && !cuts_timeline && !self.subs.is_empty())
@@ -1070,10 +1081,10 @@ impl VideoDialog {
             invalid_section = self.recording_controls(ui, o);
         } else if self.list.is_none() {
             let choice = self.chosen_quality();
-            let sections_available = ffmpeg.is_some()
-                && choice
-                    .as_deref()
-                    .is_some_and(|choice| !sdl_tools::resolve::is_audio(choice));
+            let has_picture = choice
+                .as_deref()
+                .is_some_and(|choice| !sdl_tools::resolve::is_audio(choice));
+            let sections_available = ffmpeg.is_some() && has_picture;
             let chapters_available = ffmpeg.is_some()
                 && choice
                     .as_deref()
@@ -1205,6 +1216,23 @@ impl VideoDialog {
                     o.x + 489.0,
                     "sponsor-removal-help",
                 );
+            } else if !live
+                && self
+                    .video
+                    .as_ref()
+                    .is_some_and(|(v, _)| v.danmaku.is_some())
+            {
+                winui::checkbox_until(
+                    ui,
+                    pos2(o.x + 11.0, o.y + 405.0),
+                    &mut self.save_danmaku,
+                    "Save Bilibili danmaku (XML)",
+                    has_picture,
+                    Some(o.x + 489.0),
+                )
+                .on_hover_text(crate::i18n::t(
+                    "Save the original timed comments beside the full video.",
+                ));
             }
             if live && !cutting_section {
                 winui::fit(

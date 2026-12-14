@@ -24,6 +24,54 @@ fn fast_opts() -> Options {
 }
 
 #[tokio::test]
+async fn raw_deflate_download_saves_decoded_xml() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    // Raw DEFLATE, as served by Bilibili's comment endpoint.
+    let payload = [
+        179, 201, 180, 179, 73, 177, 75, 206, 207, 205, 77, 205, 43, 177, 209, 79, 177, 179, 209,
+        207, 180, 3, 0,
+    ];
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/123.xml", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            request.push(socket.read_u8().await.unwrap());
+        }
+        assert!(
+            !String::from_utf8_lossy(&request)
+                .to_ascii_lowercase()
+                .contains("\r\nrange:")
+        );
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Encoding: deflate\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            payload.len(),
+        );
+        socket.write_all(response.as_bytes()).await.unwrap();
+        socket.write_all(&payload).await.unwrap();
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("video.danmaku.xml");
+    let request = Request {
+        url: url.parse().unwrap(),
+        dest: Destination::File(dest.clone()),
+        headers: Default::default(),
+    };
+    let opts = Options {
+        decode_raw_deflate: true,
+        ..fast_opts()
+    };
+    tokio::time::timeout(SETTLE, Download::start(request, opts).wait())
+        .await
+        .unwrap()
+        .unwrap();
+    server.await.unwrap();
+    assert_eq!(std::fs::read(dest).unwrap(), b"<i><d>comment</d></i>");
+}
+
+#[tokio::test]
 async fn mirror_failover_only_publishes_the_expected_bytes() {
     use sha2::{Digest, Sha256};
 

@@ -16,6 +16,16 @@ MANIFEST_AUDIO_PREVIEW = (
 )
 
 
+ARXIV_PREVIEW = (
+    'Download arXiv papers in development',
+    'Paste an arXiv abstract, HTML, or PDF link into Add URL. Select the PDF, source archive, or BibTeX citation and choose a folder. Use Download Now or Later. An explicit article version in the link applies to all selected files. Source availability depends on the paper.',
+)
+BILIBILI_PREVIEW = (
+    'Save Bilibili danmaku in development',
+    'Look up a Bilibili video or a specific part in Download video from a page. When timed comments are available, select Save Bilibili danmaku (XML) to save them beside the full video. The XML appears as a separate download with its own progress and retry controls.',
+)
+
+
 THEMES = [
     ('fluent', 'Swoopdl Fluent'), ('win', 'Win'), ('mac', 'Mac'), ('aqua', 'Aqua'),
     ('classic', 'IDM Classic'), ('metro', 'Metro'), ('high-contrast', 'High contrast'),
@@ -112,6 +122,8 @@ def extra_pages(write, article, icon, esc):
         'Development status', 'Swoopdl releases and platform availability.', [
             ('Published packages', '[[PACKAGE_HELP]]'),
             ('Current source version', 'The source checkout is at version [[VERSION]].'),
+            ARXIV_PREVIEW,
+            BILIBILI_PREVIEW,
             MANIFEST_AUDIO_PREVIEW,
             SMOOTH_STREAMING_PREVIEW,
             ('0.2.3 · Live recording controls', 'Record supported live HLS streams to MKV. Set a time limit, adjust playlist refresh timing, or choose how many existing segments to capture before following the stream.'),
@@ -135,6 +147,7 @@ def help_pages():
             blocks = [(*setup, 'not-installed'), (*capture, 'options')]
         if slug == 'video':
             blocks.extend([
+                BILIBILI_PREVIEW,
                 MANIFEST_AUDIO_PREVIEW,
                 SMOOTH_STREAMING_PREVIEW,
                 ('Record a live stream with 0.2.3', 'Look up a live page or paste a direct .m3u8 link into the video dialog. Select an MKV recording quality and click Record now. Version 0.2.3 requires FFmpeg and an unencrypted HLS stream that carries video and audio together.'),
@@ -143,5 +156,7 @@ def help_pages():
                 ('Adjust playlist refresh and initial segments', 'Open Advanced to set a minimum playlist refresh interval in seconds or choose how many recent segments to capture at the start. Leave the fields blank to follow the playlist timing and start near the live edge. Set Initial segments to 0 to wait for new segments.'),
                 ('Save the recording', 'The progress window shows elapsed time and captured bytes. Swoopdl saves the recording as an MKV file. If finalizing fails, click Resume to retry using the captured segments.'),
             ])
+        if slug == 'adding-downloads':
+            blocks.append(ARXIV_PREVIEW)
         guides[slug] = (feature[1], feature[2], blocks)
     return guides

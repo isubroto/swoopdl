@@ -538,6 +538,56 @@ async fn a_host_connection_limit_is_learned_and_reused() {
 }
 
 #[tokio::test]
+async fn a_burst_of_refusals_does_not_lock_the_download_to_one_connection() {
+    let s = server("rate=4M&max_conns=1&stall_at=256K&range_latency_ms=100").await;
+    let limits = std::sync::Arc::new(sdl_engine::hosts::HostLimits::default());
+    let opts = Options {
+        host_limits: Some(limits.clone()),
+        max_connections: 4,
+        retry_delay: std::time::Duration::from_secs(1),
+        ..fast_opts()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let req = Request {
+        url: s.url("/gen/4M/recover.bin?seed=34").parse().unwrap(),
+        headers: Default::default(),
+        dest: Destination::Dir(dir.path().to_owned()),
+    };
+    let dl = Download::start(req, opts);
+    tokio::time::timeout(SETTLE, async {
+        while s
+            .log()
+            .iter()
+            .filter(|e| e.outcome == "fault:max_conns")
+            .count()
+            < 3
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // Free slots after the startup burst, while the first connection still holds its range.
+        s.set_faults(Faults::parse("rate=4M&stall_at=256K").unwrap());
+        while dl
+            .snapshot()
+            .connections
+            .iter()
+            .filter(|c| matches!(c.status, sdl_engine::download::ConnStatus::Receiving))
+            .count()
+            < 2
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("another connection joins when the server has room");
+    s.set_faults(Faults::parse("rate=4M").unwrap());
+    let out = dl.wait().await.expect("download succeeds");
+    let mut want = vec![0; 4 << 20];
+    content::fill(34, 0, &mut want);
+    assert!(std::fs::read(out.path).unwrap() == want, "content mismatch");
+    assert_eq!(limits.cap("127.0.0.1"), None);
+}
+
+#[tokio::test]
 async fn a_refusal_below_the_learned_cap_is_retried() {
     // The cap (2) is known, but a slot is still held elsewhere (here another client; in practice
     // a connection of ours that just closed and the server hasn't noticed yet): the second

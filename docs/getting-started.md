@@ -2,7 +2,7 @@
 
 [← Back to docs index](README.md)
 
-SDL runs on 64-bit Windows 10 and Windows 11, and on 64-bit Linux: see [On Linux](#on-linux).
+SDL runs on x64 Windows 10 and Windows 11, ARM64 Windows 11, and x86-64 or ARM64 Linux. See [On Linux](#on-linux).
 The Apple Silicon macOS build is experimental. See [On a Mac](#on-a-mac).
 
 ## Choose a download
@@ -15,7 +15,11 @@ Use packages from the Swoopdl source provided by its maintainer. Do not install 
 | `Swoopdl-<version>-portable.zip` | A portable copy. The download list and settings stay in a `data` folder next to the program, and normal startup does not register browser integration. Running the bundled extension setup explicitly writes user registry entries. See [Portable mode](portable.md). |
 | `Swoopdl-<version>-x64.zip` | The same programs without an installer. It keeps its data in `%APPDATA%\swoopdl`, like an installed copy. |
 
+On Windows 11 on Arm, choose the `-windows-arm64-setup.exe` installer, the `-windows-arm64-portable.zip` portable copy, or the `-windows-arm64.zip` plain ZIP.
+
 ### On Linux
+
+On ARM64 Linux, look for the same four formats with `linux-aarch64` in the filename. On x86-64 Linux, look for `linux-x86_64`.
 
 SDL runs on 64-bit Linux with a desktop session. It is tested on Ubuntu 24.04, Debian 12 and
 Fedora, with GNOME, KDE Plasma, Xfce and Cinnamon, on X11 and in Wayland sessions. Pick one
@@ -81,7 +85,7 @@ For Chromium or Firefox integration, copy Swoopdl.app to Applications, then run 
 
 ## Install with the setup
 
-1. Run `Swoopdl-<version>-setup.exe`.
+1. Run `Swoopdl-<version>-setup.exe` on x64 Windows or `Swoopdl-<version>-windows-arm64-setup.exe` on Windows 11 on Arm.
 2. Choose the language. Windows' display language is already selected. The setup offers every language SDL has, and SDL starts in the one you pick.
 3. Setup defaults to installing for everyone in `C:\Program Files\Subroto Saha\Swoopdl`. To install without administrator rights, choose **Install for me only**. This uses `%LOCALAPPDATA%\Programs\Swoopdl`.
 4. Pick what the setup should do:

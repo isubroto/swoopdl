@@ -1,6 +1,10 @@
 {
   "language": "bn",
   "translations": {
+    "Download arXiv papers in development": "উন্নয়ন সংস্করণে arXiv গবেষণাপত্র ডাউনলোড",
+    "Paste an arXiv abstract, HTML, or PDF link into Add URL. Select the PDF, source archive, or BibTeX citation and choose a folder. Use Download Now or Later. An explicit article version in the link applies to all selected files. Source availability depends on the paper.": "Add URL-এ arXiv-এর সারসংক্ষেপ, HTML বা PDF লিংক পেস্ট করুন। PDF, সোর্স আর্কাইভ বা BibTeX উদ্ধৃতি নির্বাচন করে একটি ফোল্ডার বেছে নিন। Download Now বা Later ব্যবহার করুন। লিংকে গবেষণাপত্রের সংস্করণ উল্লেখ থাকলে নির্বাচিত সব ফাইলের জন্য সেই সংস্করণ ব্যবহার করা হবে। সোর্স আর্কাইভের প্রাপ্যতা গবেষণাপত্রের ওপর নির্ভর করে।",
+    "Save Bilibili danmaku in development": "উন্নয়ন সংস্করণে Bilibili দানমাকু সংরক্ষণ",
+    "Look up a Bilibili video or a specific part in Download video from a page. When timed comments are available, select Save Bilibili danmaku (XML) to save them beside the full video. The XML appears as a separate download with its own progress and retry controls.": "Download video from a page-এ একটি Bilibili ভিডিও বা তার নির্দিষ্ট অংশ খুঁজুন। সময়চিহ্নিত মন্তব্য পাওয়া গেলে সম্পূর্ণ ভিডিওর পাশে সেগুলো রাখতে Save Bilibili danmaku (XML) নির্বাচন করুন। XML-এর জন্য আলাদা ডাউনলোড, অগ্রগতি ও আবার চেষ্টা করার নিয়ন্ত্রণ থাকবে।",
     "Live recording in 0.2.3": "0.2.3 সংস্করণে লাইভ রেকর্ডিং",
     "Expanded live recording in development": "উন্নয়ন সংস্করণে আরও ধরনের লাইভ রেকর্ডিং",
     "The development build can record live DASH, HLS with separate audio and video, byte-range HLS, and supported direct HTTP(S) streams to MKV. Set a time limit or click Stop and save. Advanced playlist controls apply to single HLS playlists.": "উন্নয়ন সংস্করণে লাইভ DASH, আলাদা অডিও ও ভিডিওসহ HLS, বাইট-রেঞ্জ HLS এবং সমর্থিত সরাসরি HTTP(S) স্ট্রিম MKV ফাইলে রেকর্ড করা যায়। সময়সীমা দিন অথবা থামিয়ে সংরক্ষণ করুন। একটি HLS প্লেলিস্টের ক্ষেত্রে উন্নত প্লেলিস্ট নিয়ন্ত্রণ প্রযোজ্য।",

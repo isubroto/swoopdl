@@ -3,11 +3,12 @@
 //! where it goes. yt-dlp is installed (verified, D-011) from here on first use, and ffmpeg (the
 //! LGPL build) when the best qualities need merging. It follows the app's mode, like Add torrent.
 
-use std::path::PathBuf;
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use egui::{Pos2, Ui, pos2};
-use sdl_tools::resolve::{Choice, Looked, SubChoice, Video};
+use sdl_tools::resolve::{Choice, Looked, ManifestAudio, SubChoice, Video};
 use sdl_tools::video::{ALL_UPLOADERS, RecordingOptions, Subs, VideoSection};
 
 use crate::dialogs::{Outcome, window};
@@ -34,6 +35,7 @@ pub struct VideoAdd {
     pub context: sdl_ipc::Command,
     /// The subtitles to save with it (#68; none for a sound-only choice).
     pub subs: Subs,
+    pub danmaku: Option<url::Url>,
     pub chapters: sdl_tools::video::ChapterOptions,
     pub recording: Option<RecordingOptions>,
     /// The Subtitles choice to remember for the next video (settings.video_subs); none when
@@ -46,6 +48,36 @@ pub struct VideoAdd {
 enum Tool {
     YtDlp,
     Ffmpeg,
+}
+
+#[derive(Default)]
+enum AudioPick {
+    #[default]
+    Automatic,
+    None,
+    All,
+    Track(String),
+}
+
+impl AudioPick {
+    fn choice<'a>(&self, base: &'a Choice) -> Cow<'a, Choice> {
+        if let Some(audio) = &base.manifest_audio {
+            let tracks = match self {
+                Self::Automatic => return Cow::Borrowed(base),
+                Self::None => &[][..],
+                Self::All => &audio.tracks,
+                Self::Track(id) => {
+                    let Some(track) = audio.tracks.iter().find(|track| &track.id == id) else {
+                        return Cow::Borrowed(base);
+                    };
+                    std::slice::from_ref(track)
+                }
+            };
+            Cow::Owned(audio.choice(tracks))
+        } else {
+            Cow::Borrowed(base)
+        }
+    }
 }
 
 pub struct VideoDialog {
@@ -69,6 +101,7 @@ pub struct VideoDialog {
     looked_up: String,
     video: Option<(Video, Vec<Choice>)>,
     chosen: usize,
+    audio_pick: AudioPick,
     /// First choice shown (the list scrolls by whole rows).
     /// The choices list's scroll and selection.
     rows: winui::RowList,
@@ -88,6 +121,7 @@ pub struct VideoDialog {
     sub_pick: usize,
     /// Put the subtitles into the video rather than beside it.
     embed: bool,
+    save_danmaku: bool,
     chapters: sdl_tools::video::ChapterOptions,
     section_enabled: bool,
     section_start: String,
@@ -166,6 +200,7 @@ impl VideoDialog {
             looked_up: String::new(),
             video: None,
             chosen: 0,
+            audio_pick: AudioPick::default(),
             rows: Default::default(),
             error: None,
             focused: false,
@@ -176,6 +211,7 @@ impl VideoDialog {
             subs: Vec::new(),
             sub_pick: 0,
             embed: false,
+            save_danmaku: false,
             chapters: Default::default(),
             section_enabled: false,
             section_start: "0:00".into(),
@@ -243,6 +279,8 @@ impl VideoDialog {
         self.recording_choices = choices.len();
         choices.extend(sdl_tools::resolve::choices(&v, merge));
         self.chosen = 0;
+        self.audio_pick = AudioPick::default();
+        self.save_danmaku = false;
         self.rows = Default::default();
         self.error = choices
             .is_empty()
@@ -499,12 +537,14 @@ impl VideoDialog {
             Outcome::Open => Outcome::Open,
             Outcome::Closed => Outcome::Closed,
             Outcome::Done(()) => {
-                let (Some((_, choices)), Ok(page)) =
+                let (Some((video, choices)), Ok(page)) =
                     (&self.video, url::Url::parse(self.page.trim()))
                 else {
                     return Outcome::Closed;
                 };
-                let c = &choices[self.chosen.min(choices.len() - 1)];
+                let c = &*self
+                    .audio_pick
+                    .choice(&choices[self.chosen.min(choices.len() - 1)]);
                 let name = sdl_engine::naming::sanitize(self.name.trim());
                 let chosen = self.chosen_subs();
                 let recording = if self.recording_selected() {
@@ -559,6 +599,13 @@ impl VideoDialog {
                             ..chosen.clone()
                         }
                     },
+                    danmaku: video.danmaku.clone().filter(|_| {
+                        self.save_danmaku
+                            && recording.is_none()
+                            && !video.live
+                            && !cuts_timeline
+                            && !sdl_tools::resolve::is_audio(c)
+                    }),
                     chapters,
                     recording,
                     remember: (recording.is_none() && !cuts_timeline && !self.subs.is_empty())
@@ -578,8 +625,18 @@ impl VideoDialog {
             && let Some(c) = choices.get(self.chosen)
         {
             let stem = sdl_engine::naming::sanitize(&v.title);
-            self.name = format!("{stem}.{}", c.ext);
+            self.name = format!("{stem}.{}", self.audio_pick.choice(c).ext);
         }
+    }
+
+    fn chosen_quality(&self) -> Option<Cow<'_, Choice>> {
+        let (_, choices) = self.video.as_ref()?;
+        Some(self.audio_pick.choice(choices.get(self.chosen)?))
+    }
+
+    fn manifest_audio(&self) -> Option<&ManifestAudio> {
+        let (_, choices) = self.video.as_ref()?;
+        choices.get(self.chosen)?.manifest_audio.as_ref()
     }
 
     /// Install a helper in the background.
@@ -855,9 +912,10 @@ impl VideoDialog {
             list.middle(ui, o, installing.is_none().then_some(status_right));
         } else {
             // The choices: the shared row list.
-            let list = r(o, 11.0, 94.0, 478.0, 150.0);
-            let mut picked = None;
             let choices = self.video.as_ref().map_or(&[][..], |(_, c)| c.as_slice());
+            let audio_row = choices.iter().any(|choice| choice.manifest_audio.is_some());
+            let list = r(o, 11.0, 94.0, 478.0, if audio_row { 122.0 } else { 150.0 });
+            let mut picked = None;
             self.rows.selected = Some(self.chosen).filter(|c| *c < choices.len());
             // i18n: what a screen reader calls the list of a video's formats (1080p, 720p, audio only…)
             self.rows.name = crate::i18n::t("Quality");
@@ -869,7 +927,7 @@ impl VideoDialog {
                 17.0,
                 &mut self.rows,
                 |ui, clip, i, row, look| {
-                    let c = &choices[i];
+                    let c = self.audio_pick.choice(&choices[i]);
                     // The icon of the file this choice gives, then the format ("1080p mp4, 60
                     // fps", left to right); its size at the trailing edge.
                     let file = format!("video.{}", c.ext);
@@ -938,6 +996,8 @@ impl VideoDialog {
             },
             // i18n: label before the list of a video's subtitle languages
             crate::i18n::t("Subtitles"),
+            self.manifest_audio()
+                .map_or("", |_| crate::i18n::t("Audio track")),
         ];
         let widest = labels
             .iter()
@@ -956,6 +1016,25 @@ impl VideoDialog {
                 ("video-label", y as i32),
             );
         };
+        if let Some(audio) = self.manifest_audio() {
+            label(ui, 237.0, labels[3], winui::TEXT());
+            if let Some(pick) = self.audio_row(ui, r(o, bx, 224.0, 489.0 - bx, 21.0), audio) {
+                let old_ext = self.chosen_quality().map(|c| c.ext.clone());
+                self.audio_pick = pick;
+                if let Some(new_ext) = self.chosen_quality().map(|c| c.ext.clone())
+                    && old_ext.as_deref() != Some(&new_ext)
+                    && Path::new(&self.name)
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        == old_ext.as_deref()
+                {
+                    self.name = Path::new(&self.name)
+                        .with_extension(new_ext)
+                        .to_string_lossy()
+                        .into_owned();
+                }
+            }
+        }
         label(ui, 266.0, labels[0], winui::TEXT());
         winui::edit(
             ui,
@@ -1001,14 +1080,15 @@ impl VideoDialog {
         if recording {
             invalid_section = self.recording_controls(ui, o);
         } else if self.list.is_none() {
-            let choice = self
-                .video
-                .as_ref()
-                .and_then(|(_, choices)| choices.get(self.chosen));
-            let sections_available = ffmpeg.is_some()
-                && choice.is_some_and(|choice| !sdl_tools::resolve::is_audio(choice));
-            let chapters_available =
-                ffmpeg.is_some() && choice.is_some_and(sdl_tools::resolve::holds_chapters);
+            let choice = self.chosen_quality();
+            let has_picture = choice
+                .as_deref()
+                .is_some_and(|choice| !sdl_tools::resolve::is_audio(choice));
+            let sections_available = ffmpeg.is_some() && has_picture;
+            let chapters_available = ffmpeg.is_some()
+                && choice
+                    .as_deref()
+                    .is_some_and(sdl_tools::resolve::holds_chapters);
             let cutting_section = self.section_enabled && sections_available;
             let cuts_timeline =
                 cutting_section || chapters_available && has_probe && self.chapters.remove_sponsors;
@@ -1136,6 +1216,23 @@ impl VideoDialog {
                     o.x + 489.0,
                     "sponsor-removal-help",
                 );
+            } else if !live
+                && self
+                    .video
+                    .as_ref()
+                    .is_some_and(|(v, _)| v.danmaku.is_some())
+            {
+                winui::checkbox_until(
+                    ui,
+                    pos2(o.x + 11.0, o.y + 405.0),
+                    &mut self.save_danmaku,
+                    "Save Bilibili danmaku (XML)",
+                    has_picture,
+                    Some(o.x + 489.0),
+                )
+                .on_hover_text(crate::i18n::t(
+                    "Save the original timed comments beside the full video.",
+                ));
             }
             if live && !cutting_section {
                 winui::fit(
@@ -1345,6 +1442,31 @@ impl VideoDialog {
 }
 
 impl VideoDialog {
+    fn audio_row(&self, ui: &mut Ui, rect: egui::Rect, audio: &ManifestAudio) -> Option<AudioPick> {
+        let mut items = vec![
+            crate::i18n::mark("Automatic audio"),
+            crate::i18n::mark("No audio"),
+            crate::i18n::mark("All audio tracks"),
+        ];
+        items.extend(audio.tracks.iter().map(|track| track.label.as_str()));
+        let selected = match &self.audio_pick {
+            AudioPick::Automatic => 0,
+            AudioPick::None => 1,
+            AudioPick::All => 2,
+            AudioPick::Track(id) => audio
+                .tracks
+                .iter()
+                .position(|track| &track.id == id)
+                .map_or(0, |i| i + 3),
+        };
+        winui::combo_light(ui, rect, &items, selected, true, "video-audio-track").map(|i| match i {
+            0 => AudioPick::Automatic,
+            1 => AudioPick::None,
+            2 => AudioPick::All,
+            i => AudioPick::Track(audio.tracks[i - 3].id.clone()),
+        })
+    }
+
     /// Subtitles (#68): a language the video has, from the uploader or the site's automatic
     /// captions, saved beside the video (`<name>.<language>.srt`) or put into it (ffmpeg).
     /// The list starts at `bx`, after the labels' column; true when it can be chosen from (its
@@ -1357,12 +1479,11 @@ impl VideoDialog {
         ffmpeg: bool,
         cuts_timeline: bool,
     ) -> bool {
-        let choice = self
-            .video
-            .as_ref()
-            .and_then(|(_, c)| c.get(self.chosen))
-            .cloned();
-        let audio = choice.as_ref().is_some_and(sdl_tools::resolve::is_audio);
+        let choice = self.chosen_quality();
+        let audio = choice.as_deref().is_some_and(sdl_tools::resolve::is_audio);
+        let holds = choice
+            .as_deref()
+            .is_some_and(sdl_tools::resolve::holds_subtitles);
         let on = !self.subs.is_empty() && !audio && !cuts_timeline;
         let items = sub_items(&self.subs, self.video.is_some());
         let shown: Vec<&str> = items.iter().map(String::as_str).collect();
@@ -1378,9 +1499,6 @@ impl VideoDialog {
             self.sub_pick = i;
         }
         let chosen = on && self.sub_pick > 0;
-        let holds = choice
-            .as_ref()
-            .is_some_and(sdl_tools::resolve::holds_subtitles);
         let mut embed = self.embed && chosen && ffmpeg && holds;
         let resp = winui::checkbox_until(
             ui,

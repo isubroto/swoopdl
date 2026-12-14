@@ -14,6 +14,7 @@ use crate::servers;
 mod adaptive;
 mod live;
 mod native;
+mod smooth;
 
 pub use live::RecordingOptions;
 
@@ -266,7 +267,15 @@ fn look_up_cancellable(
         .to_vec();
     args.extend(browser.iter().cloned());
     if let Some(selector) = selector {
+        let (selector, merge) = video_format(selector);
         args.extend(["-f".to_owned(), selector.to_owned()]);
+        if merge == "mkv" {
+            args.extend([
+                "--audio-multistreams".into(),
+                "--merge-output-format".into(),
+                merge.into(),
+            ]);
+        }
     }
     let out = proc::look_up_cancellable(
         exe,
@@ -311,6 +320,13 @@ fn selector_of(ours: &[String]) -> Option<&str> {
         .position(|a| a == "-f")
         .and_then(|i| ours.get(i + 1))
         .map(String::as_str)
+}
+
+fn video_format(selector: &str) -> (&str, &'static str) {
+    match selector.strip_prefix(crate::resolve::MANIFEST_AUDIO_MERGE) {
+        Some(format) => (format, "mkv"),
+        None => (selector, "mp4"),
+    }
 }
 
 /// `ours` with another format selector.
@@ -1082,7 +1098,13 @@ impl VideoJob {
         let output = dir.join(format!("{}.%(ext)s", template_text(stem)));
         // An MP3, Opus or FLAC choice (#32, #70): the best sound, converted by ffmpeg.
         let convert = crate::resolve::audio_conversion(selector);
-        let format = if convert.is_some() { "ba/b" } else { selector };
+        let (format, merge) = video_format(if convert.is_some() { "ba/b" } else { selector });
+        if merge == "mkv" && ffmpeg.is_none() {
+            return Err(ProcError::Failed {
+                tool: "Video download".into(),
+                message: "Saving the selected audio tracks requires ffmpeg".into(),
+            });
+        }
         let video = convert.is_none() && selector != "ba";
         let cuts_timeline = chapters.section.is_some() || chapters.remove_sponsors;
         if cuts_timeline && (!video || ffmpeg.is_none()) {
@@ -1151,6 +1173,9 @@ impl VideoJob {
         if let Some(r) = rate {
             ours.extend(["--limit-rate".into(), r.to_string()]);
         }
+        if merge == "mkv" {
+            ours.push("--audio-multistreams".into());
+        }
         // A subtitles-only second run, for the ones a site refuses (#68): the same output name.
         let mut retry_base: Vec<String> = vec![
             "-o".into(),
@@ -1168,6 +1193,10 @@ impl VideoJob {
             None => ours.extend(subtitle_args(subs, ffmpeg.is_some())),
         }
         let (theirs, cookies) = browser.args(url)?;
+        let browser_user_agent = browser
+            .user_agent
+            .as_deref()
+            .is_some_and(|agent| !agent.trim().is_empty());
         retry_base.extend(theirs.iter().cloned());
         ours.extend(theirs.iter().cloned());
         if let Some(dir) = ffmpeg.and_then(Path::parent) {
@@ -1175,7 +1204,7 @@ impl VideoJob {
                 "--ffmpeg-location".into(),
                 dir.to_string_lossy().into_owned(),
                 "--merge-output-format".into(),
-                "mp4".into(),
+                merge.into(),
             ]);
             retry_base.extend([
                 "--ffmpeg-location".into(),
@@ -1221,6 +1250,7 @@ impl VideoJob {
             let (exe, url) = (exe.to_owned(), url.to_owned());
             let (dir, stem) = (dir.to_owned(), stem.to_owned());
             let ffmpeg = ffmpeg.map(Path::to_owned);
+            let selector = selector.to_owned();
             std::thread::spawn(move || {
                 // The cookie file lives as long as the run.
                 let _cookies = cookies;
@@ -1230,8 +1260,7 @@ impl VideoJob {
                     let mut media_cache = None;
                     if let Some((rt, options)) = native
                         && !native::stopped(&progress)
-                        && let Some(selector) = selector_of(&ours)
-                        && let Ok(info) = look_up(&exe, &url, &theirs, Some(selector))
+                        && let Ok(info) = look_up(&exe, &url, &theirs, Some(&selector))
                     {
                         if let Some(stream) = native::direct_stream(&info.0) {
                             note(
@@ -1244,9 +1273,10 @@ impl VideoJob {
                                 return;
                             }
                         } else if let Some(ffmpeg) = &ffmpeg
-                            && let Some(media) = adaptive::selection(&info.0)
+                            && let Some(media) =
+                                adaptive::selection(&info.0, merge, browser_user_agent)
                         {
-                            let cache = adaptive::cache_path(&dir, &stem, &url, selector);
+                            let cache = adaptive::cache_path(&dir, &stem, &url, &selector);
                             if rt.block_on(adaptive::transfer(
                                 media, ffmpeg, &dir, &stem, &cache, options, &progress,
                             )) {

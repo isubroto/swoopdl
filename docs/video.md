@@ -28,9 +28,11 @@ Open **Tasks → Local tools** to choose files from disk. Convert one file to MP
 
 ## yt-dlp and ffmpeg
 
-yt-dlp selects the format. Swoopdl's HTTP engine can download direct media files, unencrypted on-demand HLS and DASH, and separate video and audio tracks. ffmpeg remuxes these streams without re-encoding.
+yt-dlp selects the format. Swoopdl's HTTP engine downloads eligible direct media, separate video and audio tracks, and unencrypted on-demand HLS, DASH, and Microsoft Smooth Streaming (MSS). FFmpeg remuxes these streams without re-encoding.
 
-When you resume a stopped HLS, DASH, or separate-track download, Swoopdl reuses completed segments and tracks if the selected sources are still the same. yt-dlp handles unsupported streams, including authenticated streams and byte-range HLS playlists. It also handles subtitle and chapter requests and takes over if a native on-demand transfer fails.
+When you resume a stopped download, Swoopdl reuses completed segments and tracks if the selected sources still match. yt-dlp handles authenticated streams, byte-range HLS playlists, subtitle and chapter requests, and fallback after a native transfer fails.
+
+For Smooth Streaming, paste the manifest URL into **Download video from page** or select an **MSS** entry in the browser extension's media list. **Add URL** also opens recognized MSS manifest links in the video dialog. Choose a quality and start the download. With FFmpeg installed, Swoopdl can resume unencrypted on-demand H.264 video and AAC audio and save paired tracks as MP4. Live and protected MSS are outside this feature.
 
 SDL offers its two helpers on its first start, and again the first time they are needed. It
 downloads them from their official releases with its own downloader, so a cut connection
@@ -63,6 +65,10 @@ Already have yt-dlp or ffmpeg for another program? Use those instead of a second
 5. Click **Download Now**, or **Later** to add it to the list without starting.
 
 The video gets its own row in the list and progress window. The window shows the combined progress of the selected tracks.
+
+### Choose a manifest audio track
+
+Install FFmpeg and look up an on-demand HLS, DASH, or Smooth Streaming manifest that lists separate audio and video renditions. Pick a video quality, then use **Audio track** to choose **Automatic audio**, a listed track, **All audio tracks**, or **No audio**. **Automatic audio** keeps the usual quality selection. Picking a track or keeping all tracks saves one MKV. **No audio** saves the video alone in the file type shown in the quality list.
 
 ## Record a live stream
 

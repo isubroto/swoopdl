@@ -1,6 +1,10 @@
 {
   "language": "fr",
   "translations": {
+    "Download arXiv papers in development": "Télécharger des articles arXiv dans la version de développement",
+    "Paste an arXiv abstract, HTML, or PDF link into Add URL. Select the PDF, source archive, or BibTeX citation and choose a folder. Use Download Now or Later. An explicit article version in the link applies to all selected files. Source availability depends on the paper.": "Collez un lien arXiv vers le résumé, la page HTML ou le PDF dans Ajouter une URL. Sélectionnez le PDF, l’archive des sources ou la référence BibTeX et choisissez un dossier. Utilisez Télécharger maintenant ou Plus tard. Si le lien indique une version précise de l’article, elle s’applique à tous les fichiers sélectionnés. La disponibilité des sources dépend de l’article.",
+    "Save Bilibili danmaku in development": "Enregistrer les danmaku de Bilibili dans la version de développement",
+    "Look up a Bilibili video or a specific part in Download video from a page. When timed comments are available, select Save Bilibili danmaku (XML) to save them beside the full video. The XML appears as a separate download with its own progress and retry controls.": "Recherchez une vidéo Bilibili ou une partie précise dans Télécharger une vidéo depuis une page. Lorsque des commentaires synchronisés sont disponibles, sélectionnez « Save Bilibili danmaku (XML) » pour les enregistrer à côté de la vidéo complète. Le fichier XML apparaît comme un téléchargement distinct, avec son propre suivi de progression et ses commandes de nouvelle tentative.",
     "Live recording in 0.2.3": "Enregistrement en direct dans la version 0.2.3",
     "Record supported unencrypted HLS streams to MKV. Set a time limit or use Stop and save to finish early. Recording requires FFmpeg and a stream that carries video and audio together.": "Enregistrez les flux HLS non chiffrés compatibles au format MKV. Définissez une limite de durée ou utilisez « Stop and save » pour terminer plus tôt. FFmpeg et un flux réunissant vidéo et audio sont nécessaires.",
     "Read the video and live recording guide": "Lire le guide vidéo et enregistrement en direct",

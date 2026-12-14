@@ -3,15 +3,25 @@
 #   Swoopdl-<version>-portable.zip  the same programs with a `data` folder (portable
 #                                                 mode: settings beside the exe, no registry)
 #   Swoopdl-<version>-x64.zip       the same programs, data in %APPDATA% as installed
-#   SHA256SUMS.txt
+#   ARM64: -windows-arm64-setup.exe, -windows-arm64-portable.zip, -windows-arm64.zip
+#   SHA256SUMS.txt (x64) or SHA256SUMS-windows-arm64.txt (ARM64)
 # Needs Node.js for extension validation and Inno Setup 6 (ISCC.exe on PATH, in $env:ISCC, or in its default folders).
-# Needs the Visual Studio x64 C++ redistributable files (discovered via vswhere or VCToolsRedistDir).
+# Needs the matching Visual Studio C++ redistributable files (via vswhere or VCToolsRedistDir).
 # Code signing: set $env:SDL_SIGN_COMMAND to a signtool command line with $f for the file, e.g.
 #   signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a $f
 # Inno Setup then signs the programs (in place, so the zip carries them signed too), the
 # installer and its uninstaller.
-param([switch]$NoBuild, [string]$SignCommand = $env:SDL_SIGN_COMMAND)
+param(
+  [switch]$NoBuild,
+  [string]$SignCommand = $env:SDL_SIGN_COMMAND,
+  [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64'
+)
 $ErrorActionPreference = "Stop"
+$programs = "swoopdl.exe", "swoopdl-nmhost.exe", "swoopdl-cli.exe", "swoopdl-mcp.exe"
+if (-not $PSBoundParameters.ContainsKey('Architecture') -and
+    [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') {
+  $Architecture = 'arm64'
+}
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 foreach ($required in 'LICENSE', 'ATTRIBUTION.md') {
   $requiredPath = Join-Path $root $required
@@ -20,11 +30,27 @@ foreach ($required in 'LICENSE', 'ATTRIBUTION.md') {
   }
 }
 $dist = Join-Path $root "target\dist"
+$stageRoot = Join-Path $dist "stage-windows-$Architecture"
 $bin = Join-Path $root "target\release"
 
 $cargo = Get-Content (Join-Path $root "Cargo.toml") -Raw
 $version = [regex]::Match($cargo, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
 if (-not $version) { throw "no version in Cargo.toml" }
+
+$targetArgs = @()
+$stageArgs = @{}
+$package = "Swoopdl-$version"
+$plain = "$package-x64"
+$checksums = 'SHA256SUMS.txt'
+if ($Architecture -eq 'arm64') {
+  $rustTarget = 'aarch64-pc-windows-msvc'
+  $targetArgs = @('--target', $rustTarget)
+  $stageArgs.Target = $rustTarget
+  $bin = Join-Path $root "target\$rustTarget\release"
+  $package += '-windows-arm64'
+  $plain = $package
+  $checksums = 'SHA256SUMS-windows-arm64.txt'
+}
 
 if (-not $NoBuild) {
   # The build machine's paths out of the programs (#25): panic locations and debug info say
@@ -33,7 +59,7 @@ if (-not $NoBuild) {
   $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
   $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$cargoHome=cargo" + [char]0x1f + "--remap-path-prefix=$root=sdl"
   try {
-    & cargo build --release -p sdl-app -p sdl-nmhost -p sdl-cli -p sdl-mcp
+    & cargo build --release --locked @targetArgs -p sdl-app -p sdl-nmhost -p sdl-cli -p sdl-mcp
     if ($LASTEXITCODE) { throw "cargo build failed" }
   } finally {
     Remove-Item Env:CARGO_ENCODED_RUSTFLAGS
@@ -41,8 +67,22 @@ if (-not $NoBuild) {
 }
 
 # Stage the offline extension files beside the completed binaries before packaging.
+$machine = if ($Architecture -eq 'arm64') { 0xAA64 } else { 0x8664 }
+foreach ($exe in $programs) {
+  $path = Join-Path $bin $exe
+  $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($path))
+  try {
+    $reader.BaseStream.Position = 0x3c
+    $reader.BaseStream.Position = $reader.ReadUInt32()
+    if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $machine) {
+      throw "Expected a Windows $Architecture executable: $path"
+    }
+  } finally {
+    $reader.Dispose()
+  }
+}
 & (Join-Path $root "tools\extension\pack.ps1")
-& (Join-Path $root "tools\extension\stage-release.ps1")
+& (Join-Path $root "tools\extension\stage-release.ps1") @stageArgs
 & node (Join-Path $root "tools\extension\check-pack.mjs") $bin
 if ($LASTEXITCODE) { throw "extension package validation failed" }
 
@@ -60,23 +100,27 @@ $redistRoot = $env:VCToolsRedistDir
 if (-not $redistRoot) {
   $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
   if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
-    $vsInstall = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
+    $vsInstall = & $vswhere -latest -products '*' -property installationPath
     if ($vsInstall) {
       $redistRoot = Get-ChildItem -LiteralPath (Join-Path $vsInstall 'VC\Redist\MSVC') -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^\d+\.\d+\.\d+(\.\d+)?$' } |
+        Where-Object {
+          $_.Name -match '^\d+\.\d+\.\d+(\.\d+)?$' -and
+          (Test-Path -LiteralPath (Join-Path $_.FullName $Architecture) -PathType Container)
+        } |
         Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1 -ExpandProperty FullName
     }
   }
 }
 $vcRuntime = if ($redistRoot) {
-  Get-ChildItem -LiteralPath (Join-Path $redistRoot 'x64') -Directory -Filter 'Microsoft.VC14*.CRT' -ErrorAction SilentlyContinue |
+  Get-ChildItem -LiteralPath (Join-Path $redistRoot $Architecture) -Directory -Filter 'Microsoft.VC14*.CRT' -ErrorAction SilentlyContinue |
     Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'vcruntime140.dll') -PathType Leaf } |
     Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
 }
-if (-not $vcRuntime) { throw 'Visual C++ x64 runtime files not found. Install the Visual Studio C++ Redistributable component or set VCToolsRedistDir.' }
+if (-not $vcRuntime) { throw "Visual C++ $Architecture runtime files not found. Install the Visual Studio C++ Redistributable component or set VCToolsRedistDir." }
 
 New-Item -ItemType Directory -Force $dist | Out-Null
 $isccArgs = @("/Qp", "/DAppVersion=$version", "/DVcRuntimeDir=$vcRuntime")
+if ($Architecture -eq 'arm64') { $isccArgs += '/DArm64' }
 if ($SignCommand) {
   # Inno expands $q after parsing its arguments. Literal quotes split the /S argument.
   $innoSignCommand = $SignCommand.Replace('"', '$q')
@@ -88,10 +132,10 @@ if ($LASTEXITCODE) { throw "ISCC failed" }
 # The zips: the same programs; the portable one adds a `data` folder next to the exe, which
 # switches the app to portable mode. The plain zip keeps its data in %APPDATA% as installed.
 function New-Zip([string]$name, [bool]$portable) {
-  $stage = Join-Path $dist "stage\$name"
+  $stage = Join-Path $stageRoot $name
   if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
   New-Item -ItemType Directory -Force $stage | Out-Null
-  foreach ($exe in "swoopdl.exe", "swoopdl-nmhost.exe", "swoopdl-cli.exe", "swoopdl-mcp.exe") {
+  foreach ($exe in $programs) {
     Copy-Item (Join-Path $bin $exe) $stage
   }
   Copy-Item (Join-Path $vcRuntime '*.dll') $stage
@@ -132,11 +176,15 @@ Run its setup helper to register browser integration and approve the local exten
   }
 }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-New-Zip "Swoopdl-$version-portable" $true
-New-Zip "Swoopdl-$version-x64" $false
-Remove-Item -LiteralPath (Join-Path $dist "stage") -Recurse -Force
+New-Zip "$package-portable" $true
+New-Zip $plain $false
+Remove-Item -LiteralPath $stageRoot -Recurse -Force
 
-$files = Get-ChildItem $dist -File | Where-Object { $_.Name -like "Swoopdl-$version-*" }
+$files = Get-Item -LiteralPath @(
+  (Join-Path $dist "$package-setup.exe")
+  (Join-Path $dist "$package-portable.zip")
+  (Join-Path $dist "$plain.zip")
+)
 $files | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
-  Set-Content -Encoding ascii (Join-Path $dist "SHA256SUMS.txt")
+  Set-Content -Encoding ascii (Join-Path $dist $checksums)
 $files | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }

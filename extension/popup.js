@@ -119,10 +119,11 @@ const TYPES = {
   "audio/wav": "WAV",
 };
 
-// Its type as a short tag: HLS, DASH, else the file's extension or its type's.
+// Its type as a short tag: HLS, DASH, MSS, else the file's extension or its type's.
 function tagOf(m) {
   if (m.kind === "hls") return "HLS";
   if (m.kind === "dash") return "DASH";
+  if (m.kind === "mss") return "MSS";
   const ext = (/\.([a-z0-9]{2,4})$/i.exec(m.url.split(/[?#]/)[0]) || [])[1];
   return (ext || TYPES[m.mime] || (m.kind === "audio" ? "AUDIO" : "VIDEO")).toUpperCase();
 }

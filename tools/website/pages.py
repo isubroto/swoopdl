@@ -6,6 +6,24 @@ LIVE_RECORDING_PREVIEW = (
     'Expanded live recording in development',
     'The development build can record live DASH, HLS with separate audio and video, byte-range HLS, and supported direct HTTP(S) streams to MKV. Set a time limit or click Stop and save. Advanced playlist controls apply to single HLS playlists.',
 )
+SMOOTH_STREAMING_PREVIEW = (
+    'Resumable Smooth Streaming in development',
+    'Open Media on this page in the browser extension and select an MSS entry, or paste the manifest URL into Download video from page. The development build resumes unencrypted on-demand Microsoft Smooth Streaming with H.264 video or AAC audio. Install FFmpeg to join video and audio into MP4 without re-encoding.',
+)
+MANIFEST_AUDIO_PREVIEW = (
+    'Choose manifest audio in development',
+    'Install FFmpeg and look up an on-demand HLS, DASH, or Smooth Streaming manifest with separate tracks. Pick a video quality, then use Audio track to keep the automatic choice, pick one track, keep all listed tracks, or save without audio. Picking one track or keeping all tracks saves one MKV.',
+)
+
+
+ARXIV_PREVIEW = (
+    'Download arXiv papers in development',
+    'Paste an arXiv abstract, HTML, or PDF link into Add URL. Select the PDF, source archive, or BibTeX citation and choose a folder. Use Download Now or Later. An explicit article version in the link applies to all selected files. Source availability depends on the paper.',
+)
+BILIBILI_PREVIEW = (
+    'Save Bilibili danmaku in development',
+    'Look up a Bilibili video or a specific part in Download video from a page. When timed comments are available, select Save Bilibili danmaku (XML) to save them beside the full video. The XML appears as a separate download with its own progress and retry controls.',
+)
 
 
 THEMES = [
@@ -104,8 +122,12 @@ def extra_pages(write, article, icon, esc):
         'Development status', 'Swoopdl releases and platform availability.', [
             ('Published packages', '[[PACKAGE_HELP]]'),
             ('Current source version', 'The source checkout is at version [[VERSION]].'),
+            ARXIV_PREVIEW,
+            BILIBILI_PREVIEW,
+            MANIFEST_AUDIO_PREVIEW,
+            SMOOTH_STREAMING_PREVIEW,
             ('0.2.3 · Live recording controls', 'Record supported live HLS streams to MKV. Set a time limit, adjust playlist refresh timing, or choose how many existing segments to capture before following the stream.'),
-        LIVE_RECORDING_PREVIEW,
+            LIVE_RECORDING_PREVIEW,
             ('0.2.2 changes', 'Added resumable eD2k downloads, GitHub download mirrors with checksum verification, and broader browser capture.'),
             ('0.2.1 · December 8, 2026', 'Added resumable HLS and DASH downloads, per-host download profiles, and configuration backup and restore.'),
             ('0.2.0 · December 3, 2026', 'Added HTTP mirror failover with checksum verification and Metalink import.'),
@@ -125,11 +147,16 @@ def help_pages():
             blocks = [(*setup, 'not-installed'), (*capture, 'options')]
         if slug == 'video':
             blocks.extend([
+                BILIBILI_PREVIEW,
+                MANIFEST_AUDIO_PREVIEW,
+                SMOOTH_STREAMING_PREVIEW,
                 ('Record a live stream with 0.2.3', 'Look up a live page or paste a direct .m3u8 link into the video dialog. Select an MKV recording quality and click Record now. Version 0.2.3 requires FFmpeg and an unencrypted HLS stream that carries video and audio together.'),
                 LIVE_RECORDING_PREVIEW,
                 ('Set a time limit', 'Enter seconds, M:SS, or H:MM:SS. The timer starts when Swoopdl saves the first segment. Leave the field blank to record until the stream ends or you click Stop and save.'),
                 ('Adjust playlist refresh and initial segments', 'Open Advanced to set a minimum playlist refresh interval in seconds or choose how many recent segments to capture at the start. Leave the fields blank to follow the playlist timing and start near the live edge. Set Initial segments to 0 to wait for new segments.'),
                 ('Save the recording', 'The progress window shows elapsed time and captured bytes. Swoopdl saves the recording as an MKV file. If finalizing fails, click Resume to retry using the captured segments.'),
             ])
+        if slug == 'adding-downloads':
+            blocks.append(ARXIV_PREVIEW)
         guides[slug] = (feature[1], feature[2], blocks)
     return guides

@@ -1,6 +1,10 @@
 {
   "language": "ar",
   "translations": {
+    "Download arXiv papers in development": "تنزيل أوراق arXiv في إصدار التطوير",
+    "Paste an arXiv abstract, HTML, or PDF link into Add URL. Select the PDF, source archive, or BibTeX citation and choose a folder. Use Download Now or Later. An explicit article version in the link applies to all selected files. Source availability depends on the paper.": "ألصق رابط الملخص أو HTML أو PDF من arXiv في «Add URL». حدد ملف PDF أو أرشيف المصدر أو اقتباس BibTeX واختر مجلدًا. استخدم «Download Now» أو «Later». إذا حدد الرابط إصدارًا من الورقة، فسيُستخدم ذلك الإصدار لجميع الملفات المحددة. يعتمد توفر المصدر على الورقة.",
+    "Save Bilibili danmaku in development": "حفظ تعليقات Bilibili المتزامنة في إصدار التطوير",
+    "Look up a Bilibili video or a specific part in Download video from a page. When timed comments are available, select Save Bilibili danmaku (XML) to save them beside the full video. The XML appears as a separate download with its own progress and retry controls.": "ابحث عن فيديو Bilibili أو جزء محدد منه في «Download video from a page». عند توفر تعليقات متزامنة، اختر «Save Bilibili danmaku (XML)» لحفظها بجانب الفيديو الكامل. يظهر ملف XML كتنزيل مستقل مع مؤشر تقدم وعناصر تحكم لإعادة المحاولة.",
     "Live recording in 0.2.3": "التسجيل المباشر في الإصدار 0.2.3",
     "Expanded live recording in development": "دعم أوسع للتسجيل المباشر في إصدار التطوير",
     "The development build can record live DASH, HLS with separate audio and video, byte-range HLS, and supported direct HTTP(S) streams to MKV. Set a time limit or click Stop and save. Advanced playlist controls apply to single HLS playlists.": "يتيح إصدار التطوير تسجيل بث DASH المباشر وبث HLS ذي المسارات الصوتية والمرئية المنفصلة وبث HLS بنطاقات البايت وتدفقات HTTP(S) المباشرة المدعومة بصيغة MKV. حدّد مدة قصوى أو انقر على إيقاف وحفظ. تنطبق الإعدادات المتقدمة على تدفقات HLS ذات قائمة تشغيل واحدة.",

@@ -5,17 +5,27 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 ## [Unreleased]
 
 ### Added
+- Paste an arXiv article or PDF link into **Add URL** to save the PDF, source archive, or BibTeX citation. Choose which files to download now or queue in one folder.
+- Save Bilibili danmaku as a separate XML file beside a full video when lookup finds timed comments for that video or part.
 
+- Choose one listed audio rendition, keep all listed renditions, or save without audio independently of video quality for on-demand HLS, DASH, and Smooth Streaming manifests with separate tracks. FFmpeg joins selected audio and video into MKV.
+- Download and resume unencrypted on-demand Microsoft Smooth Streaming (MSS) with H.264 video or AAC audio. Swoopdl reuses completed fragments and uses FFmpeg to join video and audio into MP4 without re-encoding.
+- Send supported MSS streams from the browser extension's media list or player menu. The media list shows available video heights, duration, and live or protected status.
+
+### Fixed
+
+- Resuming an adaptive download reuses completed fragments when yt-dlp rotates its default user agent.
 
 ## [0.2.3] — Live recording and Windows installer fix
 
 ### Added
 
+- Native ARM64 packages for Windows 11 on Arm (installer, portable ZIP, and plain ZIP) and ARM64 Linux (AppImage, DEB, RPM, and tar.gz). The download page and in-app updater match the package to the device architecture.
 - Record supported unencrypted live HLS streams to MKV with FFmpeg, including direct `.m3u8` links that carry both video and audio. Set a time limit, playlist refresh interval, and initial segment count. Use **Stop and save** to finish early or **Resume** to retry finalizing captured segments.
 - Close the live recording progress window while capture continues. Uncheck **Advanced** to use the default playlist refresh interval and initial segment count.
 - Record audio-only and video-only live HLS playlists with the same MKV recording controls available for combined streams.
 - Record live DASH, supported direct HTTP(S) streams, and HLS with separate video and audio renditions to MKV. The recorder can also read HLS byte-range playlists with default playlist settings.
-  
+
 ### Fixed
 
 - Fixed a Windows installer issue that caused WinGet to offer the wrong update for Swoopdl.

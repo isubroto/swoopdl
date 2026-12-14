@@ -1093,6 +1093,65 @@ const MPD = (protect) => `<?xml version="1.0"?>
   assert.equal(fetched.length, reads, "each read once");
   ok("#171: manifests without .m3u8/.mpd or their type: noted, read only when asked, listed");
 }
+
+{
+  const page = "https://watch.test/smooth";
+  const manifest = "https://cdn.test/video.ism/Manifest?token=signed";
+  const protectedManifest = "https://cdn.test/protected.ismc";
+  const typed = "https://cdn.test/live";
+  const sniffed = "https://cdn.test/api/stream?id=1";
+  const fragment = "https://cdn.test/video.ism/QualityLevels(300000)/Fragments(video=0)";
+  const switcher = "https://cdn.test/switch.ism/Manifest";
+  const xml = (attributes, protection = "") => `\uFEFF<?xml version="1.0"?>
+<!-- MSS manifest -->
+<SmoothStreamingMedia ${attributes}>
+  ${protection}
+  <StreamIndex Type="video">
+    <QualityLevel MaxHeight="720"/><QualityLevel Height='360'/><QualityLevel Height='720'/>
+    <!-- <QualityLevel Height="1080"/> -->
+  </StreamIndex>
+  <StreamIndex Type="audio"><QualityLevel Height="480"/></StreamIndex>
+</SmoothStreamingMedia>`;
+  served = {
+    [manifest]: { body: xml('TimeScale="1000" Duration="9250"') },
+    [protectedManifest]: { body: xml('Duration="60000000"', '<Protection><ProtectionHeader>opaque</ProtectionHeader></Protection>') },
+    [typed]: { body: xml('IsLive="TRUE" Duration="0"') },
+    [sniffed]: { body: xml('Duration="10000000"') },
+    [switcher]: { body: '{"manifest":"not XML"}' },
+  };
+  const tabs = { 9: { id: 9, url: page, title: "MSS fixture" } };
+  const frames = { 0: { href: page, players: [{ src: `blob:${page}`, drm: false }] } };
+  const sender = { id: "ours", url: page, tab: tabs[9], frameId: 0, documentId: "mss" };
+  const { api, calls, listeners } = fakeApi({ tabs, frames });
+  load(api, false);
+  listeners.tabUpdated(9, { url: page });
+  for (const [url, mime] of [
+    [manifest, "text/xml"], [protectedManifest, "application/octet-stream"],
+    [typed, "application/vnd.ms-sstr+xml; charset=utf-8"], [sniffed, "text/plain"],
+    [fragment, "video/mp4"], [switcher, "application/json"],
+  ]) {
+    listeners.responseStarted(res(url, "xmlhttprequest", H(mime, { "Content-Length": "1200000" }), { documentId: "mss" }));
+  }
+  const ask = (m) => new Promise((resolve) => listeners.message(m, sender, (v) => resolve(JSON.parse(JSON.stringify(v)))));
+  const { media } = await popupAsk(listeners, { type: "media", tab: 9 });
+  assert.deepEqual(media.map((m) => [m.url, m.kind, m.heights, m.duration, m.live, m.drm]), [
+    [manifest, "mss", [720, 360], 9.25, false, false],
+    [protectedManifest, "mss", [720, 360], 6, false, true],
+    [typed, "mss", [720, 360], 0, true, false],
+    [sniffed, "mss", [720, 360], 1, false, false],
+  ]);
+  assert.equal((await popupAsk(listeners, { type: "media-download", tab: 9, url: manifest })).ok, true);
+  assert.equal(natives(calls).at(-1).src, manifest);
+  assert.deepEqual(await popupAsk(listeners, { type: "media-download", tab: 9, url: protectedManifest }), { ok: false, why: "drm" });
+  assert.deepEqual(await ask({ type: "video", src: protectedManifest }), { ok: false, why: "drm" });
+  assert.equal((await ask({ type: "video", src: `blob:${page}` })).ok, true);
+  assert.equal(natives(calls).at(-1).src, manifest);
+  await listeners.menu({ menuItemId: "sdl-link", pageUrl: page, linkUrl: manifest }, tabs[9]);
+  assert.equal(natives(calls).at(-1).src, manifest);
+  await listeners.menu({ menuItemId: "sdl-link", pageUrl: page, linkUrl: sniffed }, tabs[9]);
+  assert.equal(natives(calls).at(-1).src, sniffed);
+  ok("Smooth Streaming: manifest discovery, media metadata, protected stream, and signed URL handoff");
+}
 {
   // SVT Play (#377): the player first loads .../dash-full.mpd, a JSON answer naming the manifest,
   // then the manifest itself from an address without .mpd. The button must send the manifest.

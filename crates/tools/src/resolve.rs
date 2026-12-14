@@ -17,6 +17,8 @@ pub struct Video {
     pub formats: Vec<Format>,
     /// The uploader's subtitles, by name (#68).
     pub subtitles: Vec<Track>,
+    /// Bilibili's original timed comments, offered separately from subtitles.
+    pub danmaku: Option<reqwest::Url>,
     /// The site's automatic captions (speech recognition, and their machine translations).
     pub automatic: Vec<Track>,
     /// The language the video is spoken in, when the site says (`en`, `pt-BR`).
@@ -53,6 +55,10 @@ pub struct Track {
 pub struct Format {
     pub id: String,
     live_protocol: Option<LiveProtocol>,
+    manifest: Option<(ManifestKind, Option<String>)>,
+    hls_rendition: Option<(String, Option<u32>)>,
+    language: Option<String>,
+    note: Option<String>,
     pub ext: String,
     pub height: Option<u32>,
     pub fps: Option<f64>,
@@ -73,6 +79,74 @@ pub struct Choice {
     /// The container of the result (for the file name).
     pub ext: String,
     pub size: Option<u64>,
+    pub manifest_audio: Option<ManifestAudio>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ManifestKind {
+    Hls,
+    Dash,
+    Smooth,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestAudio {
+    video: ChoiceVideo,
+    pub tracks: Vec<ManifestTrack>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ChoiceVideo {
+    id: String,
+    quality: String,
+    ext: String,
+    size: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestTrack {
+    pub id: String,
+    pub label: String,
+    size: Option<u64>,
+}
+
+pub(crate) const MANIFEST_AUDIO_MERGE: &str = "manifest-audio:";
+
+impl ManifestAudio {
+    /// The selected video rendition alone, with one listed track, or with every listed track.
+    pub fn choice(&self, tracks: &[ManifestTrack]) -> Choice {
+        let mut selector = exact("bv", &self.video.id);
+        let mut size = self.video.size;
+        for track in tracks {
+            selector.push('+');
+            selector.push_str(&exact("ba", &track.id));
+            size = size.zip(track.size).and_then(|(a, b)| a.checked_add(b));
+        }
+        let ext = if tracks.is_empty() {
+            self.video.ext.clone()
+        } else {
+            selector.insert_str(0, MANIFEST_AUDIO_MERGE);
+            "mkv".into()
+        };
+        Choice {
+            label: format!("{} {}", self.video.quality, ext.to_uppercase()),
+            selector,
+            ext,
+            size,
+            manifest_audio: None,
+        }
+    }
+}
+
+fn exact(kind: &str, id: &str) -> String {
+    let quote = if id.contains('\'') { '"' } else { '\'' };
+    format!("{kind}[format_id={quote}{id}{quote}]")
+}
+
+fn selectable_id(id: &str) -> bool {
+    !id.is_empty()
+        && !id.contains(['\\', '[', ']', '\r', '\n'])
+        && !(id.contains('\'') && id.contains('"'))
 }
 
 #[derive(Deserialize)]
@@ -93,15 +167,37 @@ struct RawVideo {
     direct: bool,
 }
 
-/// One file of a subtitle language (its formats: srt, vtt, json3…); only the name is read.
+/// One file of a subtitle language (its formats: srt, vtt, json3…).
 #[derive(Deserialize)]
 struct RawSub {
     name: Option<String>,
+    ext: Option<String>,
+    url: Option<String>,
 }
 
 /// Not subtitles, though yt-dlp lists them with them: a live stream's chat replay, comments
 /// laid over the picture.
 const NOT_SUBTITLES: [&str; 2] = ["live_chat", "danmaku"];
+
+fn bilibili_danmaku(raw: &RawVideo) -> Option<reqwest::Url> {
+    if !matches!(
+        raw.extractor_key.as_deref(),
+        Some("BiliBili" | "BiliBiliBangumi")
+    ) {
+        return None;
+    }
+    raw.subtitles
+        .as_ref()?
+        .get("danmaku")?
+        .iter()
+        .find_map(|file| {
+            if file.ext.as_deref() != Some("xml") {
+                return None;
+            }
+            let url = reqwest::Url::parse(file.url.as_deref()?).ok()?;
+            crate::pages::is_bilibili_danmaku(&url).then_some(url)
+        })
+}
 
 /// A page's subtitle languages, by name (the code when the site gives none).
 fn tracks(raw: Option<std::collections::BTreeMap<String, Vec<RawSub>>>) -> Vec<Track> {
@@ -138,6 +234,26 @@ struct RawFormat {
     filesize: Option<u64>,
     filesize_approx: Option<u64>,
     tbr: Option<f64>,
+    language: Option<String>,
+    format_note: Option<String>,
+    format_index: Option<u32>,
+}
+
+fn manifest_format(f: &RawFormat) -> Option<(ManifestKind, Option<String>)> {
+    if !matches!(
+        f.has_drm,
+        None | Some(serde_json::Value::Null | serde_json::Value::Bool(false))
+    ) || !selectable_id(&f.format_id)
+    {
+        return None;
+    }
+    let kind = match f.protocol.as_deref()? {
+        "m3u8" | "m3u8_native" => ManifestKind::Hls,
+        "http_dash_segments" | "dash" => ManifestKind::Dash,
+        "ism" => ManifestKind::Smooth,
+        _ => return None,
+    };
+    Some((kind, f.manifest_url.clone()))
 }
 
 /// Whether `title` is only the last part of `page`'s address, which is what yt-dlp calls a video
@@ -157,6 +273,7 @@ pub fn named_after_address(title: &str, page: &str) -> bool {
 /// Parse `yt-dlp -J` output.
 pub fn parse(json: &[u8]) -> Option<Video> {
     let raw: RawVideo = serde_json::from_slice(json).ok()?;
+    let danmaku = bilibili_danmaku(&raw);
     let generic_single_format =
         raw.extractor_key.as_deref() == Some("Generic") && raw.formats.len() == 1;
     // yt-dlp: "none" means the stream isn't there; a missing codec is just unknown (plain
@@ -170,6 +287,14 @@ pub fn parse(json: &[u8]) -> Option<Video> {
             .formats
             .into_iter()
             .map(|f| Format {
+                manifest: manifest_format(&f),
+                hls_rendition: if matches!(f.protocol.as_deref(), Some("m3u8" | "m3u8_native")) {
+                    f.url.clone().map(|url| (url, f.format_index))
+                } else {
+                    None
+                },
+                language: f.language,
+                note: f.format_note,
                 live_protocol: live_protocol(
                     f.protocol.as_deref(),
                     f.has_drm.as_ref(),
@@ -189,6 +314,7 @@ pub fn parse(json: &[u8]) -> Option<Video> {
             })
             .collect(),
         subtitles: tracks(raw.subtitles),
+        danmaku,
         automatic: tracks(raw.automatic_captions),
         language: raw.language,
         direct: raw.direct,
@@ -342,6 +468,7 @@ pub fn recording_choices(video: &Video) -> Vec<Choice> {
                 selector: format!("{FFMPEG_RECORDING}{}+{}", f.id, audio.id),
                 ext: "mkv".into(),
                 size: None,
+                manifest_audio: None,
             });
         }
         let choice = Choice {
@@ -357,6 +484,7 @@ pub fn recording_choices(video: &Video) -> Vec<Choice> {
             },
             ext: "mkv".into(),
             size: None,
+            manifest_audio: None,
         };
         if f.video && f.audio {
             combined.push(choice);
@@ -555,7 +683,7 @@ pub fn mp3_quality(selector: &str) -> Option<String> {
 fn audio_container(ext: &str) -> bool {
     matches!(
         ext.to_ascii_lowercase().as_str(),
-        "m4a" | "mp3" | "opus" | "aac" | "flac" | "wav" | "weba" | "oga" | "mka"
+        "m4a" | "mp3" | "opus" | "aac" | "flac" | "wav" | "weba" | "oga" | "mka" | "isma"
     )
 }
 
@@ -591,9 +719,95 @@ pub fn needs_merging(v: &Video) -> bool {
     best(true) > best(false)
 }
 
+fn manifest_audio(v: &Video, height: u32) -> Option<ManifestAudio> {
+    // yt-dlp lists formats from worst to best. Prefer its best split video at this height.
+    let video = v.formats.iter().rfind(|f| {
+        f.video && !f.audio && f.height == Some(height) && f.manifest.is_some() && !f.ext.is_empty()
+    })?;
+    let (kind, _) = video.manifest.as_ref()?;
+    let mut seen = std::collections::HashSet::new();
+    let mut playlists = std::collections::HashSet::new();
+    let mut renditions: Vec<_> = v
+        .formats
+        .iter()
+        .rev()
+        .filter(|f| f.audio && !f.video && f.manifest == video.manifest)
+        .collect();
+    if *kind == ManifestKind::Hls {
+        // HLS can list the same playlist as named media and as a bare stream variant.
+        renditions.sort_by_key(|f| (f.language.is_none(), f.note.is_none()));
+    }
+    let mut tracks: Vec<_> = renditions
+        .into_iter()
+        .filter_map(|f| {
+            if let Some(playlist) = &f.hls_rendition
+                && !playlists.insert(playlist)
+            {
+                return None;
+            }
+            let name = match kind {
+                // Smooth Streaming appends the bitrate to each representation of a stream.
+                ManifestKind::Smooth => f.id.rsplit_once('-').map(|(name, _)| name),
+                _ => f.note.as_deref(),
+            }
+            .filter(|name| !matches!(*name, "" | "DASH audio"));
+            let language = f
+                .language
+                .as_deref()
+                .filter(|lang| !matches!(*lang, "" | "und"));
+            let identity = if *kind == ManifestKind::Smooth {
+                (name.unwrap_or(&f.id), language)
+            } else {
+                (f.id.as_str(), language)
+            };
+            if !seen.insert(identity) {
+                return None;
+            }
+            let label = match (name, language) {
+                (Some(name), Some(lang)) if !name.eq_ignore_ascii_case(lang) => {
+                    format!("{name} ({lang})")
+                }
+                (Some(name), _) | (_, Some(name)) => name.to_owned(),
+                _ => f.id.clone(),
+            };
+            Some(ManifestTrack {
+                id: f.id.clone(),
+                label,
+                size: f.size,
+            })
+        })
+        .collect();
+    if tracks.is_empty() {
+        return None;
+    }
+    let mut counts = std::collections::HashMap::new();
+    for track in &tracks {
+        *counts.entry(track.label.clone()).or_insert(0) += 1;
+    }
+    for track in &mut tracks {
+        if counts[&track.label] > 1 {
+            track.label = format!("{} ({})", track.label, track.id);
+        }
+    }
+    let mut quality = format!("{height}p");
+    if let Some(fps) = video.fps.filter(|fps| *fps > 31.0) {
+        quality.push_str(&format!(" {}fps", fps.round()));
+    }
+    Some(ManifestAudio {
+        video: ChoiceVideo {
+            id: video.id.clone(),
+            quality,
+            ext: video.ext.clone(),
+            size: video.size,
+        },
+        tracks,
+    })
+}
+
 /// The choices, best first: each resolution (merged with the best audio when ffmpeg is there,
 /// else only formats that carry both), then audio only.
 pub fn choices(v: &Video, can_merge: bool) -> Vec<Choice> {
+    let has_audio = v.formats.iter().any(|f| f.audio);
     let mut heights: Vec<u32> = v
         .formats
         .iter()
@@ -621,26 +835,36 @@ pub fn choices(v: &Video, can_merge: bool) -> Vec<Choice> {
                 .filter(|fps| *fps > 31.0)
                 .map(|fps| format!(" {}fps", fps.round()))
                 .unwrap_or_default();
-            let (selector, ext, size) = if can_merge {
-                let audio = best.filter(|f| !f.audio).and(best_audio);
-                (
-                    format!("bv*[height={h}]+ba/b[height={h}]"),
-                    "mp4".to_owned(),
-                    best.and_then(|f| f.size)
-                        .map(|s| s + audio.and_then(|a| a.size).unwrap_or(0)),
-                )
-            } else {
-                (
-                    format!("b[height={h}]"),
-                    best.map(|f| f.ext.clone()).unwrap_or_else(|| "mp4".into()),
-                    best.and_then(|f| f.size),
-                )
-            };
+            let (selector, ext, size) =
+                if can_merge && !has_audio && best.is_some_and(|f| f.ext == "ismv") {
+                    (
+                        format!("bv[height={h}][ext=ismv]"),
+                        "ismv".to_owned(),
+                        best.and_then(|f| f.size),
+                    )
+                } else if can_merge {
+                    let audio = best.filter(|f| !f.audio).and(best_audio);
+                    (
+                        format!("bv*[height={h}]+ba/b[height={h}]"),
+                        "mp4".to_owned(),
+                        best.and_then(|f| f.size)
+                            .map(|s| s + audio.and_then(|a| a.size).unwrap_or(0)),
+                    )
+                } else {
+                    (
+                        format!("b[height={h}]"),
+                        best.map(|f| f.ext.clone()).unwrap_or_else(|| "mp4".into()),
+                        best.and_then(|f| f.size),
+                    )
+                };
             Choice {
                 label: format!("{}p{fps} {}", h, ext.to_uppercase()),
                 selector,
                 ext,
                 size,
+                manifest_audio: (can_merge && !v.live)
+                    .then(|| manifest_audio(v, h))
+                    .flatten(),
             }
         })
         .collect();
@@ -669,6 +893,7 @@ pub fn choices(v: &Video, can_merge: bool) -> Vec<Choice> {
             selector: f.id.clone(),
             ext: f.ext.clone(),
             size: f.size,
+            manifest_audio: None,
         });
     }
     if let Some(a) = best_audio {
@@ -679,11 +904,11 @@ pub fn choices(v: &Video, can_merge: bool) -> Vec<Choice> {
             selector: "ba".into(),
             ext: a.ext.clone(),
             size: a.size,
+            manifest_audio: None,
         });
     }
     // MP3, converted by ffmpeg from the best sound (#32): its best variable bitrate, then each
     // constant one. Sizes from the duration (a variable one's is about 245 kbit/s).
-    let has_audio = v.formats.iter().any(|f| f.audio);
     if can_merge && has_audio {
         let size = |kbps: u32| v.duration.map(|s| (s * f64::from(kbps) * 125.0) as u64);
         out.push(Choice {
@@ -691,6 +916,7 @@ pub fn choices(v: &Video, can_merge: bool) -> Vec<Choice> {
             selector: format!("{MP3}0"),
             ext: "mp3".into(),
             size: size(245),
+            manifest_audio: None,
         });
         for kbps in MP3_RATES {
             out.push(Choice {
@@ -698,6 +924,7 @@ pub fn choices(v: &Video, can_merge: bool) -> Vec<Choice> {
                 selector: format!("{MP3}{kbps}"),
                 ext: "mp3".into(),
                 size: size(kbps),
+                manifest_audio: None,
             });
         }
         // Opus (#70): about the size of the best sound when that is Opus already (it is only
@@ -711,6 +938,7 @@ pub fn choices(v: &Video, can_merge: bool) -> Vec<Choice> {
             selector: OPUS.into(),
             ext: "opus".into(),
             size: opus_size,
+            manifest_audio: None,
         });
         // FLAC (#70): lossless from a lossy source, about 900 kbit/s for 48 kHz stereo.
         out.push(Choice {
@@ -718,6 +946,7 @@ pub fn choices(v: &Video, can_merge: bool) -> Vec<Choice> {
             selector: FLAC.into(),
             ext: "flac".into(),
             size: size(900),
+            manifest_audio: None,
         });
     }
     out
@@ -739,6 +968,44 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn manifest_audio_uses_one_representation_per_smooth_track_and_excludes_other_sources() {
+        let video = parse(br#"{"formats":[
+            {"format_id":"video-1000","protocol":"ism","ext":"ismv","manifest_url":"https://media.test/a.ism/Manifest","vcodec":"H264","acodec":"none","height":720,"filesize":1000},
+            {"format_id":"English-64","protocol":"ism","manifest_url":"https://media.test/a.ism/Manifest","vcodec":"none","acodec":"AAC","language":"eng","filesize":64},
+            {"format_id":"French-128","protocol":"ism","manifest_url":"https://media.test/a.ism/Manifest","vcodec":"none","acodec":"AAC","language":"fra","filesize":128},
+            {"format_id":"English-192","protocol":"ism","manifest_url":"https://media.test/a.ism/Manifest","vcodec":"none","acodec":"AAC","language":"eng","filesize":192},
+            {"format_id":"protected-192","protocol":"ism","manifest_url":"https://media.test/a.ism/Manifest","vcodec":"none","acodec":"AAC","has_drm":true},
+            {"format_id":"unrelated-192","protocol":"ism","manifest_url":"https://media.test/b.ism/Manifest","vcodec":"none","acodec":"AAC"}
+        ]}"#).unwrap();
+        assert!(
+            choices(&video, false)
+                .iter()
+                .all(|quality| quality.manifest_audio.is_none())
+        );
+        let choices = choices(&video, true);
+        let audio = choices[0].manifest_audio.as_ref().unwrap();
+        assert_eq!(
+            audio
+                .tracks
+                .iter()
+                .map(|track| track.id.as_str())
+                .collect::<Vec<_>>(),
+            ["English-192", "French-128"]
+        );
+        let silent = audio.choice(&[]);
+        assert_eq!(silent.selector, "bv[format_id='video-1000']");
+        assert_eq!(silent.ext, "ismv");
+        assert_eq!(silent.size, Some(1000));
+        let merged = audio.choice(&audio.tracks);
+        assert_eq!(
+            merged.selector,
+            "manifest-audio:bv[format_id='video-1000']+ba[format_id='English-192']+ba[format_id='French-128']"
+        );
+        assert_eq!(merged.ext, "mkv");
+        assert_eq!(merged.size, Some(1320));
+    }
 
     #[test]
     fn recording_choices_include_single_track_hls_and_prioritize_combined() {
@@ -774,6 +1041,10 @@ mod tests {
     #[test]
     fn a_streams_variants_by_bitrate() {
         let fmt = |id: &str, tbr: f64| Format {
+            manifest: None,
+            hls_rendition: None,
+            language: None,
+            note: None,
             live_protocol: None,
             id: id.into(),
             ext: "mp4".into(),
@@ -794,6 +1065,7 @@ mod tests {
                 fmt("hls-1280b", 1280.0),
             ],
             subtitles: Vec::new(),
+            danmaku: None,
             automatic: Vec::new(),
             language: None,
             direct: false,
@@ -956,6 +1228,7 @@ mod tests {
             selector: FLAC.into(),
             ext: "flac".into(),
             size: None,
+            manifest_audio: None,
         };
         assert!(is_audio(&flac));
     }
@@ -1046,6 +1319,35 @@ mod tests {
         // A page without any: nothing to offer.
         let none = parse(br#"{"title": "T", "formats": []}"#).unwrap();
         assert!(sub_choices(&none, "en").is_empty());
+    }
+
+    #[test]
+    fn bilibili_comments_are_separate_and_use_the_selected_parts_xml() {
+        let metadata = |extractor, url| {
+            serde_json::to_vec(&serde_json::json!({
+                "extractor_key": extractor,
+                "subtitles": {
+                    "danmaku": [{"ext": "xml", "url": url}],
+                    "en": [{"name": "English"}]
+                }
+            }))
+            .unwrap()
+        };
+        let url = "https://comment.bilibili.com/123456.xml";
+        let video = parse(&metadata("BiliBili", url)).unwrap();
+        assert_eq!(video.danmaku.unwrap().as_str(), url);
+        assert_eq!(video.subtitles.len(), 1);
+        assert_eq!(video.subtitles[0].code, "en");
+        assert!(parse(&metadata("Generic", url)).unwrap().danmaku.is_none());
+        assert!(
+            parse(&metadata(
+                "BiliBili",
+                "https://comment.bilibili.com.example/123456.xml"
+            ))
+            .unwrap()
+            .danmaku
+            .is_none()
+        );
     }
 
     #[test]

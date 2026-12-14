@@ -723,7 +723,8 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
       const title = (og || document.title || "").trim();
       const r = await send({ type: "video", src, title, url, at });
       if (r.gone) return;
-      flash(r.ok ? "ok" : "err", t(r.ok ? "video_sent" : r.why === "options" ? "video_off" : r.why === "unnamed" ? "video_unnamed" : "video_failed"));
+      const error = { drm: "video_drm", options: "video_off", unnamed: "video_unnamed" };
+      flash(r.ok ? "ok" : "err", t(r.ok ? "video_sent" : error[r.why] || "video_failed"));
     } finally {
       busy = false;
     }
@@ -763,7 +764,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
     const file = new URL(media.url).pathname.split("/").pop() || media.kind.toUpperCase();
     try { name.textContent = decodeURIComponent(file); } catch { name.textContent = file; }
     name.title = name.textContent;
-    const format = media.kind === "hls" || media.kind === "dash"
+    const format = media.kind === "hls" || media.kind === "dash" || media.kind === "mss"
       ? media.kind.toUpperCase()
       : ((/\.([\w]{2,5})$/.exec(file) || [])[1] || media.mime?.split("/")[1] || media.kind).toUpperCase();
     badge.textContent = format;

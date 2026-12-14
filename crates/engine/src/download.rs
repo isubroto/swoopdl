@@ -12,14 +12,17 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
+use futures::{Stream, StreamExt, TryStreamExt};
 use reqwest::header::{self, HeaderMap, HeaderValue};
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use tokio::task::JoinSet;
+use tokio_util::io::{ReaderStream, StreamReader};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -95,6 +98,8 @@ pub struct Options {
     /// bot checks (Cloudflare, seen on a public PDF), while SDL's own passes. Set when
     /// `user_agent` is the browser's. A later 403 is left to the download.
     pub agent_fallback: Option<String>,
+    /// Decode a server's raw DEFLATE response before publishing the file.
+    pub decode_raw_deflate: bool,
     /// How often resume state is saved (IDM: "several times per minute").
     pub save_interval: Duration,
     /// Speed limit for this download, bytes/s (IDM's limiter is per file). None = unlimited.
@@ -264,6 +269,7 @@ impl Default for Options {
             retry_delay: Duration::from_secs(1),
             user_agent: DEFAULT_USER_AGENT.to_owned(),
             agent_fallback: None,
+            decode_raw_deflate: false,
             save_interval: Duration::from_secs(2),
             speed_limit: None,
             verify_overlap: 64,
@@ -1421,14 +1427,22 @@ struct Ctx {
 enum Body {
     Http(Response),
     Ftp(crate::ftp::Transfer),
+    Decoded(Pin<Box<dyn Stream<Item = io::Result<Bytes>> + Send>>),
 }
 
 impl Body {
+    fn raw_deflate(response: Response) -> Self {
+        let wire = StreamReader::new(Box::pin(response.bytes_stream().map_err(io::Error::other)));
+        let decoded = async_compression::tokio::bufread::DeflateDecoder::new(wire);
+        Self::Decoded(Box::pin(ReaderStream::new(decoded)))
+    }
+
     /// The next bytes; None at the end.
     async fn chunk(&mut self) -> Result<Option<bytes::Bytes>, Error> {
         match self {
             Body::Http(r) => Ok(r.chunk().await?),
             Body::Ftp(t) => t.chunk().await,
+            Body::Decoded(s) => Ok(s.next().await.transpose()?),
         }
     }
 
@@ -1437,6 +1451,7 @@ impl Body {
         match self {
             Body::Http(r) => r.content_length(),
             Body::Ftp(t) => t.expected(),
+            Body::Decoded(_) => None,
         }
     }
 
@@ -1450,6 +1465,7 @@ impl Body {
                 }
             }
             Body::Ftp(t) => t.done(at_end).await,
+            Body::Decoded(_) => {}
         }
     }
 }
@@ -1836,7 +1852,14 @@ async fn run_fresh(
         opts.max_connections = opts.max_connections.min(cap);
     }
     let preempt_after = (ttfb * PREEMPT_TTFB).max(PREEMPT_MIN);
+    let raw_deflate = opts.decode_raw_deflate
+        && header_str(resp.headers(), header::CONTENT_ENCODING)
+            .is_some_and(|encoding| encoding.trim().eq_ignore_ascii_case("deflate"));
+    if raw_deflate && resp.status() == StatusCode::PARTIAL_CONTENT {
+        return Err(Error::BadRange("deflate response was partial".into()));
+    }
     let size = match resp.status() {
+        StatusCode::OK if raw_deflate => None,
         StatusCode::OK => resp.content_length(),
         // Some servers answer partially even without Range; accept it if it starts at 0.
         StatusCode::PARTIAL_CONTENT => match parse_content_range(resp.headers())? {
@@ -1845,7 +1868,9 @@ async fn run_fresh(
         },
         s => return Err(Error::Status(s)),
     };
-    let ranges = if resp.status() == StatusCode::PARTIAL_CONTENT {
+    let ranges = if raw_deflate {
+        RANGES_NO
+    } else if resp.status() == StatusCode::PARTIAL_CONTENT {
         RANGES_YES
     } else if header_str(resp.headers(), header::ACCEPT_RANGES)
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("none"))
@@ -1881,7 +1906,7 @@ async fn run_fresh(
     let h = resp.headers();
     // The expected hash: the user's, else what a full (200) answer announces for its content.
     let checksum = opts.checksum.clone().or_else(|| {
-        (resp.status() == StatusCode::OK)
+        (resp.status() == StatusCode::OK && !raw_deflate)
             .then(|| crate::verify::Hash::from_headers(h))
             .flatten()
     });
@@ -1979,7 +2004,11 @@ async fn run_fresh(
             Err(e) => return Err(e),
         }
     } else {
-        let body = Body::Http(resp);
+        let body = if raw_deflate {
+            Body::raw_deflate(resp)
+        } else {
+            Body::Http(resp)
+        };
         single_stream(body, &file, shared, opts.global.as_ref(), cancel).await?
     };
     verify_part(shared, &dest, checksum.as_ref()).await?;

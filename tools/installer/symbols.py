@@ -34,7 +34,7 @@ def fetch_dump_syms(work):
         name = ("dump_syms-aarch64-apple-darwin.tar.xz" if platform.machine() == "arm64"
                 else "dump_syms-x86_64-apple-darwin.tar.xz")
     else:
-        name = "dump_syms-x86_64-unknown-linux-gnu.tar.xz"
+        name = f"dump_syms-{platform.machine()}-unknown-linux-gnu.tar.xz"
     data = fetch("mozilla/dump_syms", DUMP_SYMS, name)
     want = fetch("mozilla/dump_syms", DUMP_SYMS, name + ".sha256").decode().split()[0]
     got = hashlib.sha256(data).hexdigest()

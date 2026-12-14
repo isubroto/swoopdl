@@ -538,6 +538,7 @@ pub struct App {
     /// Verify checksum windows, one per download.
     checksums: Vec<crate::checksum::ChecksumDialog>,
     batch: Option<crate::batch::Batch>,
+    arxiv_dlg: Option<crate::arxivdlg::ArxivDialog>,
     video_dlg: Option<crate::videodlg::VideoDialog>,
     /// Download a gallery (#58).
     gallery_dlg: Option<crate::gallerydlg::GalleryDialog>,
@@ -1191,6 +1192,7 @@ impl App {
             properties: Vec::new(),
             checksums: Vec::new(),
             batch: None,
+            arxiv_dlg: None,
             video_dlg: None,
             gallery_dlg: None,
             media_library: Default::default(),
@@ -2836,6 +2838,7 @@ impl App {
                 }
             }),
             post: context.post.clone().map(|body| body.into_bytes().into()),
+            decode_raw_deflate: sdl_tools::pages::is_bilibili_danmaku(url),
             on_file_created: Some(mark_hook(url, context.referer.as_deref())),
             ..Options::default()
         };
@@ -3908,6 +3911,20 @@ impl App {
                         .is_some_and(|s| s.to_string_lossy().to_lowercase() == stem.to_lowercase())
             })
         });
+        let comments = add.danmaku.and_then(|url| {
+            let stem = dest.file_stem()?.to_str()?;
+            let name = format!("{stem}.danmaku.xml");
+            let context = ipc::Command {
+                private: add.context.private,
+                user_agent: add.context.user_agent.clone(),
+                proxy: add.context.proxy.clone(),
+                proxy_pac: add.context.proxy_pac.clone(),
+                proxy_login: add.context.proxy_login,
+                queue: add.context.queue.clone(),
+                ..Default::default()
+            };
+            Some((url, name, context))
+        });
         let id = self.push_item(
             add.page,
             dest,
@@ -3935,10 +3952,23 @@ impl App {
             self.settings.video_subs = subs;
         }
         self.selection.set(id);
+        let mut ids = vec![id];
+        if let Some((url, name, context)) = comments {
+            ids.push(self.add_site_file(
+                url,
+                &folder,
+                &name,
+                Category::Video,
+                context,
+                crate::i18n::mark("from Bilibili danmaku"),
+            ));
+        }
         if add.start_now {
-            self.start(id, true);
+            for file in ids {
+                self.start(file, file == id);
+            }
         } else {
-            self.queue_later(vec![id], self.settings.queue_panel_later);
+            self.queue_later(ids, self.settings.queue_panel_later);
         }
         self.dirty = true;
     }
@@ -5064,6 +5094,59 @@ impl App {
             };
             item.note(note);
             self.dirty = true;
+        }
+    }
+
+    fn add_site_file(
+        &mut self,
+        url: url::Url,
+        folder: &std::path::Path,
+        name: &str,
+        category: Category,
+        context: ipc::Command,
+        source: &str,
+    ) -> u64 {
+        let mut taken = self.items.iter().map(|i| i.dest.clone()).collect();
+        let dest = place_in(folder, name, &mut taken);
+        let id = self.push_item(
+            url,
+            dest,
+            category,
+            String::new(),
+            None,
+            None,
+            context,
+            source,
+        );
+        self.set_direct(id, true);
+        id
+    }
+
+    fn add_arxiv(&mut self, added: crate::arxivdlg::Added) {
+        let ids: Vec<_> = added
+            .files
+            .into_iter()
+            .map(|(url, name)| {
+                let category = Category::of(&name);
+                self.add_site_file(
+                    url,
+                    &added.folder,
+                    &name,
+                    category,
+                    Default::default(),
+                    crate::i18n::mark("from arXiv"),
+                )
+            })
+            .collect();
+        if let Some(&first) = ids.first() {
+            self.selection.set(first);
+            if added.now {
+                for id in ids {
+                    self.start(id, id == first);
+                }
+            } else {
+                self.queue_later(ids, self.settings.queue_panel_later);
+            }
         }
     }
 
@@ -9703,6 +9786,15 @@ impl App {
                     self.add_url = None;
                     self.open_torrent_dialog(Some(new.url.to_string()), ctx);
                 }
+                Outcome::Done(new) if sdl_tools::pages::arxiv_id(&new.url).is_some() => {
+                    self.add_url = None;
+                    let dir =
+                        self.settings
+                            .file_dir(&new.url, Category::Documents, &self.downloads);
+                    if let Some(id) = sdl_tools::pages::arxiv_id(&new.url) {
+                        self.arxiv_dlg = Some(crate::arxivdlg::ArxivDialog::new(id, &dir));
+                    }
+                }
                 // A .torrent's address (#39): Add torrent fetches it and shows what it holds.
                 Outcome::Done(new) if crate::torrents::is_torrent_url(&new.url, None, None) => {
                     self.add_url = None;
@@ -10070,6 +10162,16 @@ impl App {
                         crate::videodlg::VideoOut::One(add) => self.add_video(add),
                         crate::videodlg::VideoOut::Many(add) => self.add_playlist(add),
                     }
+                }
+            }
+        }
+        if let Some(d) = &mut self.arxiv_dlg {
+            match d.show(ctx) {
+                Outcome::Open => {}
+                Outcome::Closed => self.arxiv_dlg = None,
+                Outcome::Done(added) => {
+                    self.arxiv_dlg = None;
+                    self.add_arxiv(added);
                 }
             }
         }

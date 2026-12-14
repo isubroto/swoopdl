@@ -280,17 +280,18 @@ mod tests {
                 .map(|n| (n.to_string(), format!("https://x/{n}")))
                 .collect()
         };
-        let full = a(&[
-            "Swoopdl-0.2.2-setup.exe",
-            "SHA256SUMS.txt",
-            "SHA256SUMS.txt.sig",
-        ]);
+        let setup = if cfg!(target_arch = "aarch64") {
+            "Swoopdl-0.2.2-windows-arm64-setup.exe"
+        } else {
+            "Swoopdl-0.2.2-setup.exe"
+        };
+        let full = a(&[setup, "SHA256SUMS.txt", "SHA256SUMS.txt.sig"]);
         assert_eq!(
             asset_for(Install::Installer, "0.2.2", &full).as_deref(),
-            Some("Swoopdl-0.2.2-setup.exe")
+            Some(setup)
         );
         // An unsigned release, another kind's file, a build from source: no.
-        let unsigned = a(&["Swoopdl-0.2.2-setup.exe", "SHA256SUMS.txt"]);
+        let unsigned = a(&[setup, "SHA256SUMS.txt"]);
         assert_eq!(asset_for(Install::Installer, "0.2.2", &unsigned), None);
         assert_eq!(asset_for(Install::PortableZip, "0.2.2", &full), None);
         assert_eq!(asset_for(Install::Source, "0.2.2", &full), None);
@@ -308,10 +309,21 @@ mod tests {
                 .collect()
         };
         let old = "Swoopdl-0.3.0-linux-x86_64-experimental.AppImage";
-        let new = "Swoopdl-0.3.0-linux-x86_64.AppImage";
-        let deb = "Swoopdl-0.3.0-linux-x86_64.deb";
+        let (new, deb, legacy) = if cfg!(target_arch = "aarch64") {
+            (
+                "Swoopdl-0.3.0-linux-aarch64.AppImage",
+                "Swoopdl-0.3.0-linux-aarch64.deb",
+                None,
+            )
+        } else {
+            (
+                "Swoopdl-0.3.0-linux-x86_64.AppImage",
+                "Swoopdl-0.3.0-linux-x86_64.deb",
+                Some(old),
+            )
+        };
         for (assets, want) in [
-            (release(&[old]), Some(old)),
+            (release(&[old]), legacy),
             (release(&[new, deb]), Some(new)),
             (release(&[old, new]), Some(new)),
             (release(&[deb]), None),

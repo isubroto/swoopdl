@@ -9,7 +9,9 @@ use crate::github::REPO;
 
 /// This build's system in the zip's name.
 pub fn platform() -> &'static str {
-    if cfg!(windows) {
+    if cfg!(all(windows, target_arch = "aarch64")) {
+        "windows-arm64"
+    } else if cfg!(windows) {
         "windows-x64"
     } else if cfg!(target_os = "macos") {
         // One zip per processor, as the .dmg (tools/installer/build-macos.sh).
@@ -18,6 +20,8 @@ pub fn platform() -> &'static str {
         } else {
             "macos-x86_64"
         }
+    } else if cfg!(target_arch = "aarch64") {
+        "linux-aarch64"
     } else {
         "linux-x86_64"
     }

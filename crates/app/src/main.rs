@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod arxivdlg;
 mod backup;
 mod batch;
 mod categories;

@@ -10391,14 +10391,14 @@ impl eframe::App for App {
 impl App {
     /// What runs at every frame, window or not (`logic`, and a headless run's loop).
     pub fn tick(&mut self, ctx: &egui::Context) {
+        // The freeze watchdog times this as it times `ui` (crash.rs): a command or the clock
+        // that hangs is reported too, minimized or not (#202).
+        crate::crash::logic_begin();
         let hub_added = self.huggingface.tick();
         self.site_grabber.sync_items(&self.items);
         if let Some(action) = self.site_grabber.poll(ctx) {
             self.site_grabber_action(action, ctx);
         }
-        // The freeze watchdog times this as it times `ui` (crash.rs): a command or the clock
-        // that hangs is reported too, minimized or not (#202).
-        crate::crash::logic_begin();
         let mut handled = false;
         while let Ok(inc) = self.commands.try_recv() {
             handled = true;

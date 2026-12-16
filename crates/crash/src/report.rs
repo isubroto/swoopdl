@@ -129,6 +129,9 @@ pub fn text(input: &Input, home: Option<&Path>) -> String {
                     );
                 }
             }
+            if let Some(phase) = input.notes.freeze.as_ref().and_then(|f| f.phase) {
+                let _ = writeln!(s, "Frame phase: {}", phase.label());
+            }
             if input.notes.recovered {
                 let _ = writeln!(s, "It answered again later.");
             }
@@ -507,19 +510,21 @@ fn key_thread<'a>(kind: Kind, input: &Input<'a>) -> Option<&'a Thread> {
     a.thread(a.requesting?)
 }
 
-/// A freeze whose window thread was already back in the event loop's wait when the dump was taken:
-/// a frame in progress never has that on its stack, so the frame had ended. The dump follows the
-/// watchdog's request, and came 7 s after it on a stalled computer (#355). winit's wait, on Windows;
-/// other systems' stacks keep the verdicts below.
+/// A freeze whose window thread was already back in winit's Windows event wait when the dump was
+/// taken (#355). Winit can also dispatch callbacks from `wait_for_messages`, so the wait must be
+/// the first application or library frame after OS and Rust runtime frames.
 fn over_before_snapshot(kind: Kind, input: &Input) -> bool {
     kind == Kind::Freeze
         && input.notes.freeze.is_some()
         && key_thread(kind, input).is_some_and(|t| {
-            t.frames.iter().any(|f| {
-                f.function
-                    .as_deref()
-                    .is_some_and(|n| n.contains("wait_for_messages"))
-            })
+            t.frames
+                .iter()
+                .filter_map(|f| f.function.as_deref())
+                .find(|n| is_code(n))
+                .is_some_and(|n| {
+                    n.starts_with("winit::platform_impl::windows::event_loop::")
+                        && n.contains("::wait_for_messages")
+                })
         })
 }
 
@@ -722,6 +727,7 @@ mod tests {
                     main: false,
                     seconds: 9,
                     busy: None,
+                    phase: None,
                 }),
                 session: Some(Session {
                     version: "0.2.3".into(),
@@ -792,6 +798,7 @@ mod tests {
                         cpu_ms,
                         faults: Some(12_000),
                     }),
+                    phase: Some(crate::protocol::FreezePhase::Logic),
                 }),
                 ..Default::default()
             },
@@ -873,13 +880,20 @@ mod tests {
             "{t}"
         );
         assert!(t.contains("Its thread ran 0.0 of 7.5 s"), "{t}");
+        assert!(t.contains("Frame phase: logic"), "{t}");
         assert!(!t.contains("deadlock"), "{t}");
         assert!(!t.contains("one frame never finished"), "{t}");
     }
 
     #[test]
     fn a_freeze_in_a_lock_is_a_wait_and_keeps_its_place() {
-        let a = frozen();
+        let mut a = frozen();
+        a.threads[0].frames.extend([
+            frame(
+                "winit::platform_impl::windows::event_loop::runner::EventLoopRunner::prepare_wait",
+            ),
+            frame("winit::platform_impl::windows::event_loop::EventLoop::wait_for_messages"),
+        ]);
         let input = freeze_with(&a, 10);
         assert_eq!(
             signature(Kind::Freeze, &input),

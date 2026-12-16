@@ -160,6 +160,7 @@ fn freeze_while(state: &str, what: &str, kind: &str, recovers: bool) {
             report.contains("The window did not answer for") && report.contains(kind),
             "the freeze report doesn't say \"{kind}\":\n{report}"
         );
+        assert!(report.contains("Frame phase: logic"), "{report}");
         if recovers {
             wait_until(&mut app, data, "the window answering again", wait, || {
                 log(data).contains("the window answers again")

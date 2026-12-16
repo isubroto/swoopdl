@@ -52,6 +52,23 @@ pub struct Panic {
     pub backtrace: String,
 }
 
+/// Which part of the frame was running when the watchdog detected a freeze.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FreezePhase {
+    Logic,
+    Ui,
+}
+
+impl FreezePhase {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Logic => "logic",
+            Self::Ui => "UI",
+        }
+    }
+}
+
 /// The window stopped answering: the thread that draws it and how long one frame has run.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Freeze {
@@ -67,6 +84,8 @@ pub struct Freeze {
     /// SDL or on macOS). It tells a loop from a wait from a computer too busy to run SDL.
     #[serde(default)]
     pub busy: Option<Busy>,
+    #[serde(default)]
+    pub phase: Option<FreezePhase>,
 }
 
 /// The window thread's use of the processor over a stretch of a frozen frame.
@@ -158,7 +177,7 @@ impl Notes {
     pub fn dump_kind(&self) -> Kind {
         if self.panic.is_some() {
             Kind::Panic
-        } else if self.freeze_dump_due || (self.freeze.is_some() && !self.recovered) {
+        } else if self.freeze_dump_due {
             Kind::Freeze
         } else {
             Kind::Crash
@@ -185,6 +204,14 @@ mod tests {
         assert_eq!(n.dump_kind(), Kind::Freeze);
         n.dump_done();
         assert_eq!(n.dump_kind(), Kind::Crash, "a later dump is a real crash");
+    }
+
+    #[test]
+    fn a_crash_after_a_freeze_dump_can_arrive_before_recovery() {
+        let mut n = Notes::default();
+        n.take(kind::FREEZE, br#"{"ui_thread":7,"seconds":8}"#);
+        n.dump_done();
+        assert_eq!(n.dump_kind(), Kind::Crash);
     }
 
     #[test]

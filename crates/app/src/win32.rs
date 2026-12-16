@@ -3635,12 +3635,29 @@ pub fn thread_id() -> u32 {
 /// pages go to the standby list, still in RAM, and come back on first touch (soft faults, no
 /// disk). What Task Manager's "Memory" column shows for a tray app is this working set.
 pub fn trim_working_set() {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use windows_sys::Win32::System::ProcessStatus::EmptyWorkingSet;
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    // SAFETY: a plain call on this process's own pseudo-handle.
-    let ok = unsafe { EmptyWorkingSet(GetCurrentProcess()) } != 0;
-    if !ok {
-        tracing::debug!("EmptyWorkingSet failed");
+
+    // The memory manager can make the caller wait. Keep it off the window thread
+    // and skip later trims if one is still running.
+    static TRIMMING: AtomicBool = AtomicBool::new(false);
+    if TRIMMING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if let Err(error) = std::thread::Builder::new()
+        .name("trim working set".into())
+        .spawn(|| {
+            // SAFETY: a plain call on this process's own pseudo-handle.
+            let ok = unsafe { EmptyWorkingSet(GetCurrentProcess()) } != 0;
+            TRIMMING.store(false, Ordering::Release);
+            if !ok {
+                tracing::debug!("EmptyWorkingSet failed");
+            }
+        })
+    {
+        TRIMMING.store(false, Ordering::Release);
+        tracing::debug!(%error, "could not start working set trim");
     }
 }
 

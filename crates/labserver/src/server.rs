@@ -854,9 +854,11 @@ async fn files(
         return (StatusCode::NOT_FOUND, "no such file\n").into_response();
     };
     let size = data.len() as u64;
+    let etag = format!("\"{}\"", hex::encode(Sha256::digest(&data)));
     let range = entry
         .range
         .as_deref()
+        .filter(|_| entry.if_range.as_deref().is_none_or(|sent| sent == etag))
         .and_then(|r| http_range_header::parse_range_header(r).ok())
         .and_then(|r| r.validate(size).ok())
         .filter(|v| v.len() == 1)
@@ -869,6 +871,7 @@ async fn files(
         .status(status)
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(header::CONTENT_LENGTH, end - start)
+        .header(header::ETAG, etag)
         .header(header::ACCEPT_RANGES, "bytes");
     if status == StatusCode::PARTIAL_CONTENT {
         builder = builder.header(

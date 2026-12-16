@@ -180,6 +180,7 @@ enum Cmd {
     VerifyChecksum,
     /// Right-click → Extract (beyond IDM, #37): a finished archive, into its folder.
     Extract,
+    VerifyArchive,
     /// Tasks → Link grabber… (#37): the window, empty (links pasted in) or as it is.
     LinkGrabber,
     SiteGrabber,
@@ -237,6 +238,7 @@ fn move_file(from: &std::path::Path, to: &std::path::Path) -> Result<(), String>
 fn can_move(i: &Item) -> bool {
     i.live.is_none()
         && i.scan_pending.is_none()
+        && !i.archive_busy
         && (i.status == Status::Complete || i.downloaded == 0)
 }
 
@@ -526,6 +528,8 @@ pub struct App {
     assistive_checked: Option<Instant>,
     /// Archives extracted when their download completes (#37).
     extracts: crate::extractq::Extracts,
+    archive_checks: crate::archive_check::Checks,
+    archive_prompts: std::collections::VecDeque<crate::archive_check::Prompt>,
     scanner: crate::scanner::Scanner,
     /// Add category / Properties from the Categories tree.
     category_dlg: Option<crate::categories::CategoryDialog>,
@@ -1183,6 +1187,8 @@ impl App {
             huggingface,
             assistive_checked: None,
             extracts: Default::default(),
+            archive_checks: Default::default(),
+            archive_prompts: Default::default(),
             scanner: Default::default(),
             queue_pick: None,
             drop_target: None,
@@ -1619,7 +1625,16 @@ impl App {
                 it.file_name.clone(),
                 String::new(),
                 it.size.map_or(String::new(), model::size_list),
-                if self.extracts.extracting(it.id) {
+                if it.archive_busy {
+                    crate::i18n::t(if self.archive_checks.repairing(it.id) {
+                        crate::i18n::mark("Repairing ZIP…")
+                    } else {
+                        crate::i18n::mark("Verifying archive…")
+                    })
+                    .to_owned()
+                } else if it.archive_damaged {
+                    crate::i18n::t("Damaged archive").to_owned()
+                } else if self.extracts.extracting(it.id) {
                     // i18n: a download's status: its archive is being extracted (#37)
                     crate::i18n::t("Extracting...").to_owned()
                 } else {
@@ -3226,7 +3241,10 @@ impl App {
     /// Take a download off the list (not while it runs); with `files`, its file goes from disk
     /// too: a finished file, or the data so far (a torrent's files when its session runs).
     fn remove_download(&mut self, id: u64, files: bool) {
-        if self.item(id).is_some_and(|i| i.live.is_none()) {
+        if self
+            .item(id)
+            .is_some_and(|i| i.live.is_none() && !i.archive_busy)
+        {
             if let Some(spec) = self.item(id).and_then(|i| i.torrent.clone()) {
                 self.torrent_host.forget(&self.rt, &spec.hash, files);
             } else if files
@@ -6138,6 +6156,11 @@ impl App {
                     }
                 }
             }
+            Cmd::VerifyArchive => {
+                for id in self.targets(target) {
+                    self.verify_archive(id, false);
+                }
+            }
             Cmd::VerifyChecksum => {
                 if let Some(id) = target
                     && !self.checksums.iter().any(|c| c.id == id)
@@ -6427,6 +6450,204 @@ impl App {
         }
     }
 
+    fn verify_archive(&mut self, id: u64, automatic: bool) -> bool {
+        use crate::archive_check::{self, AUTO_LIMIT};
+        let Some(item) = self.items.iter().find(|item| item.id == id) else {
+            return false;
+        };
+        if !archive_check::eligible(item) {
+            return false;
+        }
+        let ids = archive_check::group(item, &self.items);
+        let members = self.items.iter().filter(|item| ids.contains(&item.id));
+        if members.clone().any(|item| {
+            !archive_check::eligible(item)
+                || item.archive_busy
+                || self.extracts.scheduled(item.id)
+                || self.moving.iter().any(|(id, _, _)| *id == item.id)
+                || (automatic
+                    && item
+                        .scan_result
+                        .is_some_and(|result| result != crate::scanner::ScanResult::Clean))
+        }) {
+            if !automatic {
+                self.notice = Some((
+                    crate::i18n::mark("Verify archive"),
+                    crate::i18n::t("An archive volume is still downloading or in use.").to_owned(),
+                ));
+            }
+            return false;
+        }
+        if automatic
+            && members.fold(0u64, |total, item| {
+                total.saturating_add(item.size.unwrap_or(item.downloaded))
+            }) > AUTO_LIMIT
+        {
+            return false;
+        }
+        let path = item.dest.clone();
+        self.start_archive_job(archive_check::Job {
+            id,
+            ids,
+            path,
+            automatic,
+            repair: None,
+        });
+        true
+    }
+
+    fn start_archive_job(&mut self, job: crate::archive_check::Job) {
+        for item in self
+            .items
+            .iter_mut()
+            .filter(|item| job.ids.contains(&item.id))
+        {
+            item.archive_busy = true;
+        }
+        self.archive_checks.push(job);
+    }
+
+    fn repair_archive(&mut self, prompt: crate::archive_check::Prompt) {
+        let Some(item) = self.items.iter().find(|item| item.id == prompt.id) else {
+            return;
+        };
+        let Some(source) = item.archive_source.clone().filter(|_| {
+            item.dest == prompt.path
+                && !item.archive_busy
+                && item.archive_damaged
+                && crate::archive_check::eligible(item)
+                && !self.extracts.scheduled(item.id)
+                && !self.moving.iter().any(|(id, _, _)| *id == item.id)
+        }) else {
+            return;
+        };
+        let request =
+            self.request_parts(&item.url, item.login.as_ref(), &item.context, item.direct);
+        self.start_archive_job(crate::archive_check::Job {
+            id: item.id,
+            ids: vec![item.id],
+            path: prompt.path,
+            automatic: false,
+            repair: Some(crate::archive_check::Repair {
+                damage: prompt.damage,
+                modified: prompt.modified,
+                source,
+                request,
+                scanner: PathBuf::from(self.settings.scanner_program.trim()),
+            }),
+        });
+    }
+
+    fn poll_archive_checks(&mut self, ctx: &egui::Context) -> Option<u64> {
+        use crate::archive_check::{Prompt, ResultInfo};
+        use crate::i18n::{fmt, isolate, mark, t};
+        use sdl_extract::check::Verdict;
+
+        let (job, result) = self.archive_checks.poll(&self.rt, ctx)?;
+        let mut extract = false;
+        let mut message = None;
+        let mut show_result = !job.automatic || job.repair.is_some();
+        for item in self
+            .items
+            .iter_mut()
+            .filter(|item| job.ids.contains(&item.id))
+        {
+            item.archive_busy = false;
+            match &result {
+                ResultInfo::Tested(Verdict::Whole, _) | ResultInfo::Repaired(_) => {
+                    item.archive_damaged = false
+                }
+                ResultInfo::Tested(Verdict::Damaged(_), _) => item.archive_damaged = true,
+                _ => {}
+            }
+        }
+        if let Some(item) = self.items.iter_mut().find(|item| item.id == job.id) {
+            let name = isolate(&item.file_name);
+            let title = mark("Verify archive");
+            let text = match result {
+                ResultInfo::Tested(Verdict::Whole, _) => {
+                    extract = job.automatic;
+                    fmt(t("{name} passed archive verification."), &[("name", &name)])
+                }
+                ResultInfo::Tested(Verdict::Damaged(damage), modified) => {
+                    let details = damage
+                        .entries
+                        .iter()
+                        .filter(|name| !name.is_empty())
+                        .take(5)
+                        .map(|name| isolate(name))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let mut text = fmt(t("{name} is damaged."), &[("name", &name)]);
+                    if !details.is_empty() {
+                        text.push_str("\n\n");
+                        text.push_str(&details);
+                    }
+                    if let Some(ranges) = &damage.ranges
+                        && item.archive_source.is_some()
+                    {
+                        let bytes = ranges.iter().map(|(start, end)| end - start).sum();
+                        let question = fmt(
+                            t(
+                                "Download the damaged ZIP ranges again ({size})? Repair needs enough free space for a temporary copy.",
+                            ),
+                            &[("size", &model::size_list(bytes))],
+                        );
+                        self.archive_prompts.push_back(Prompt {
+                            id: job.id,
+                            path: job.path,
+                            modified,
+                            damage,
+                            dialog: dialogs::Confirm::new(
+                                mark("Repair ZIP"),
+                                format!("{text}\n\n{question}"),
+                            ),
+                        });
+                        show_result = false;
+                    } else {
+                        show_result = true;
+                    }
+                    text
+                }
+                ResultInfo::Skipped(error) => {
+                    extract = job.automatic
+                        && matches!(
+                            error,
+                            sdl_extract::Error::NeedsPassword | sdl_extract::Error::NoTool
+                        );
+                    fmt(
+                        t("Could not verify {name}.\n{error}"),
+                        &[("name", &name), ("error", &error.to_string())],
+                    )
+                }
+                ResultInfo::Repaired(bytes) => {
+                    extract = true;
+                    fmt(
+                        t("{name} passed verification after refetching {size}."),
+                        &[("name", &name), ("size", &model::size_list(bytes))],
+                    )
+                }
+                ResultInfo::Failed(error) => fmt(
+                    t("Archive operation failed for {name}.\n{error}"),
+                    &[("name", &name), ("error", &error.to_string())],
+                ),
+            };
+            if show_result {
+                message = Some((title, text.clone()));
+            }
+            item.note(text);
+        }
+        if let Some(message) = message {
+            self.notice = Some(message);
+        }
+        if extract {
+            self.extracts.finished(job.id, &self.items, &self.settings);
+        }
+        ctx.request_repaint();
+        self.dirty = true;
+        job.automatic.then_some(job.id)
+    }
+
     /// Pull engine progress into the rows; open "Download complete" when one finishes.
     fn poll(&mut self, ctx: &egui::Context) {
         self.poll_moves();
@@ -6487,9 +6708,6 @@ impl App {
         }
         let now = Instant::now();
         self.check_limits(now);
-        if !finished.is_empty() {
-            self.sound(0);
-        }
         if !failed.is_empty() {
             self.sound(1);
         }
@@ -6502,12 +6720,23 @@ impl App {
         }
         for id in &finished {
             self.failures.remove(id);
-            // Its archive, when it is to be extracted and its last volume is in (#37).
-            self.extracts.finished(*id, &self.items, &self.settings);
             // Finished files leave download queues (synchronization queues keep them).
             for q in self.queues.iter_mut().filter(|q| !q.sync) {
                 q.items.retain(|x| x != id);
             }
+        }
+        finished.retain(|id| {
+            if self.settings.verify_archives && self.verify_archive(*id, true) {
+                return false;
+            }
+            self.extracts.finished(*id, &self.items, &self.settings);
+            true
+        });
+        if let Some(id) = self.poll_archive_checks(ctx) {
+            finished.push(id);
+        }
+        if !finished.is_empty() {
+            self.sound(0);
         }
         if self.extracts.poll(&mut self.items, ctx) {
             self.dirty = true;
@@ -7146,6 +7375,8 @@ impl App {
         let refresh_enabled = any && chosen.iter().all(|i| i.file_refresh.is_some());
         let extractable = chosen.iter().any(|i| {
             i.status == Status::Complete
+                && !i.archive_busy
+                && !i.archive_damaged
                 && i.torrent.is_none()
                 && i.video.is_none()
                 && crate::extractq::archive_name(&i.file_name)
@@ -7192,6 +7423,14 @@ impl App {
             ),
             // i18n: verb: unpack the downloaded archive (zip, 7z, rar) into its folder
             I("Extract", Cmd::Extract, extractable, false),
+            I(
+                "Verify archive",
+                Cmd::VerifyArchive,
+                chosen
+                    .iter()
+                    .any(|i| !i.archive_busy && crate::archive_check::eligible(i)),
+                false,
+            ),
             Sep,
             // i18n: verb: removes the download from the list
             I("Remove", Cmd::Remove, any_idle, false),
@@ -9207,7 +9446,11 @@ impl App {
     /// (torrents re-check their data instead; a video's file is yt-dlp's to replace).
     fn can_redownload(&self, id: u64) -> bool {
         self.items.iter().find(|i| i.id == id).is_some_and(|i| {
-            i.live.is_none() && i.scan_pending.is_none() && i.torrent.is_none() && i.video.is_none()
+            i.live.is_none()
+                && i.scan_pending.is_none()
+                && !i.archive_busy
+                && i.torrent.is_none()
+                && i.video.is_none()
         })
     }
 
@@ -9232,13 +9475,16 @@ impl App {
         item.downloaded = 0;
         item.status = Status::Stopped;
         item.error = None;
+        item.archive_source = None;
+        item.archive_damaged = false;
         item.note(crate::i18n::t("Downloading again from the start"));
         self.dirty = true;
         self.start(id, true);
     }
 
     fn can_refresh_file(&self, item: &Item) -> bool {
-        crate::file_refresh::eligible(item)
+        !item.archive_busy
+            && crate::file_refresh::eligible(item)
             && self
                 .debrid_route()
                 .unlocker(&item.url, item.direct)
@@ -9287,6 +9533,8 @@ impl App {
                 if let Some(item) = self.item(active.id) {
                     match result.and_then(|checked| checked.commit(item, now)) {
                         Ok(true) => {
+                            item.archive_source = None;
+                            item.archive_damaged = false;
                             item.scan_result = (!scanner.as_os_str().is_empty())
                                 .then_some(crate::scanner::ScanResult::Clean);
                             item.note(crate::i18n::t("File refreshed automatically"));
@@ -9737,6 +9985,16 @@ impl App {
                     let id = *id;
                     self.confirm_redownload = None;
                     self.redownload(id);
+                }
+            }
+        }
+        if let Some(mut prompt) = self.archive_prompts.pop_front() {
+            match prompt.dialog.show(ctx) {
+                Outcome::Open => self.archive_prompts.push_front(prompt),
+                Outcome::Closed => {}
+                Outcome::Done(()) => {
+                    self.repair_archive(prompt);
+                    ctx.request_repaint();
                 }
             }
         }

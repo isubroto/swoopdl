@@ -1,6 +1,8 @@
 {
   "language": "ar",
   "translations": {
+    "Archive verification and ZIP repair in development": "التحقق من الأرشيفات وإصلاح ملفات ZIP في إصدار التطوير",
+    "The development build checks completed ZIP, 7z, and RAR archives up to 4 GiB. Right-click a completed download and choose Verify archive to check it manually. Install 7-Zip for 7z and RAR. When a server still serves the original ZIP and supports byte ranges, Swoopdl can download damaged entries again and verify the repaired copy before replacing the original.": "يفحص إصدار التطوير تنزيلات ZIP و7z وRAR المكتملة حتى 4 غيبيبايت. انقر بزر الفأرة الأيمن على تنزيل مكتمل واختر «Verify archive» لفحصه يدويًا. ثبّت 7-Zip للتحقق من ملفات 7z وRAR. إذا ظل الخادم يقدّم ملف ZIP الأصلي ويدعم نطاقات البايت، يمكن لـ Swoopdl إعادة تنزيل بيانات الملفات التالفة والتحقق من النسخة المُصلحة قبل استبدال الأصل.",
     "Download arXiv papers in development": "تنزيل أوراق arXiv في إصدار التطوير",
     "Paste an arXiv abstract, HTML, or PDF link into Add URL. Select the PDF, source archive, or BibTeX citation and choose a folder. Use Download Now or Later. An explicit article version in the link applies to all selected files. Source availability depends on the paper.": "ألصق رابط الملخص أو HTML أو PDF من arXiv في «Add URL». حدد ملف PDF أو أرشيف المصدر أو اقتباس BibTeX واختر مجلدًا. استخدم «Download Now» أو «Later». إذا حدد الرابط إصدارًا من الورقة، فسيُستخدم ذلك الإصدار لجميع الملفات المحددة. يعتمد توفر المصدر على الورقة.",
     "Save Bilibili danmaku in development": "حفظ تعليقات Bilibili المتزامنة في إصدار التطوير",

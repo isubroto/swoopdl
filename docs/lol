@@ -1,0 +1,34 @@
+TOPIC: Verify completed ZIP, 7z, and RAR archives. Refetch damaged ZIP ranges.
+
+Implement TOPIC in this project, fully and end to end, with no stubs or TODOs.
+
+Reference: https://github.com/anefzaoui/misterdownloadmanager
+
+1. Study first
+   - Read our related code and mdm's implementation.
+   - If you can't find or open mdm's code, stop and tell me needed files of mdm.
+   - Show a short plan with scope and edge cases, then continue without waiting.
+
+2. Copy and implement
+   - Copy if needed the code directly from mdm.
+   - Adapt it to our architecture and fill any gaps against TOPIC.
+   - Handle errors, cancellation, retries and large inputs.
+   - Never corrupt or lose user data.
+   - Add the needed UI and settings.
+   - Check licenses of new dependencies.
+
+3. Test and fix
+   - Test with real files and real scenarios, not only mocks. Copied code is untested until it passes here.
+   - Cover success, failure, interruption and edge cases.
+   - Fix every failure, add a regression test and rerun until all pass.
+   - Never weaken or skip a test to make it pass.
+   - Run cargo test, cargo clippy -D warnings and the frontend build.
+
+4. Docs
+   - Update CHANGELOG.md under Unreleased.
+   - Update the website (sdl.isubroto.com.bd), listing only what passed testing.
+
+5. Final report
+   - Files changed, what was copied from mdm, test commands with actual results, known limitations.
+   - State clearly anything not tested or not working. Never claim an unrun test passed.
+   - update upstream-code-reuse.md also

@@ -11,8 +11,10 @@
 //!
 //! Portable, no unsafe, no UI and no words: errors are an enum the app words.
 
+pub mod check;
 mod external;
 pub mod remote_zip;
+pub mod repair;
 pub mod safe;
 mod single;
 mod tar_fmt;
@@ -66,7 +68,15 @@ impl Format {
 
     fn from_head(head: &[u8], name: &str) -> Option<Format> {
         let tar_named = |exts: &[&str]| exts.iter().any(|e| name.ends_with(e));
-        if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
+        if [
+            b"PK\x03\x04".as_slice(),
+            b"PK\x05\x06",
+            b"PK\x07\x08PK",
+            b"PK00PK",
+        ]
+        .iter()
+        .any(|signature| head.starts_with(signature))
+        {
             Some(Format::Zip)
         } else if head.starts_with(&[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C]) {
             Some(Format::SevenZip)

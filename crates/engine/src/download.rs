@@ -1163,6 +1163,7 @@ impl Download {
                 server: None,
             }),
             seen: Default::default(),
+            repair_source: Default::default(),
             planner: Mutex::new(None),
             limiter: Arc::new(Limiter::new(None)),
             queue_limit: tokio::sync::watch::Sender::new(queue_limit),
@@ -1179,6 +1180,11 @@ impl Download {
 
     pub fn snapshot(&self) -> Snapshot {
         self.shared.snapshot()
+    }
+
+    /// The identity of the HTTP ZIP that just finished, for selective repair.
+    pub fn repair_source(&self) -> Option<crate::repair::Source> {
+        self.shared.repair_source.lock().unwrap().clone()
     }
 
     pub fn cancel(&self) {
@@ -1259,6 +1265,7 @@ pub async fn fetch(
 struct Shared {
     capture: std::sync::atomic::AtomicBool,
     view: Mutex<Snapshot>,
+    repair_source: Mutex<Option<crate::repair::Source>>,
     /// What the download's client learnt of its server (#140); the look's when it went on
     /// from the look's answer.
     seen: Mutex<Arc<crate::server::ServerSeen>>,
@@ -2008,7 +2015,7 @@ async fn run_fresh(
         single_stream(body, &file, shared, opts.global.as_ref(), cancel).await?
     };
     verify_part(shared, &dest, checksum.as_ref()).await?;
-    finish(shared, file, &dest, size, stamp)
+    finish(shared, file, &dest, size, stamp, opts.post.is_none())
 }
 
 /// Prepare the destination of a new download of `size` bytes (if known), named `name()` in a
@@ -2197,7 +2204,7 @@ async fn run_fresh_ftp(
         single_stream(first, &file, shared, opts.global.as_ref(), cancel).await?
     };
     verify_part(shared, &dest, opts.checksum.as_ref()).await?;
-    finish(shared, file, &dest, size, stamp)
+    finish(shared, file, &dest, size, stamp, false)
 }
 
 async fn run_resume(
@@ -2363,9 +2370,10 @@ async fn run_resume(
         .then(|| ctx.validators.lock().unwrap().last_modified.clone())
         .flatten()
         .and_then(|lm| httpdate::parse_http_date(&lm).ok());
+    let repairable = ctx.opts.post.is_none() && !saved.final_get;
     segmented(ctx, saved, None).await?;
     verify_part(&shared, &dest, checksum.as_ref()).await?;
-    finish(&shared, file, &dest, size, stamp)
+    finish(&shared, file, &dest, size, stamp, repairable)
 }
 
 /// Follow the original address again (with its own headers, and a POST download's body) as the
@@ -2440,6 +2448,7 @@ fn finish(
     dest: &Path,
     size: u64,
     stamp: Option<std::time::SystemTime>,
+    repairable: bool,
 ) -> Result<Outcome, Error> {
     shared.set_state(State::Completing);
     let file = Arc::try_unwrap(file).map_err(|_| io::Error::other("part file still in use"))?;
@@ -2478,8 +2487,20 @@ fn finish(
     craft_atomic::retry_rename(craft_atomic::RenameRetry::platform(), || {
         std::fs::rename(&part, &dest)
     })?;
-    // Only now is the resume state obsolete.
-    let _ = std::fs::remove_file(state_path(original));
+    // Retain the original representation's identity before removing its resume state.
+    let state = state_path(original);
+    if repairable
+        && dest
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+        && shared.view.lock().unwrap().resumable != Some(false)
+        && let Ok(saved) = ResumeState::load(&state)
+        && saved.size == size
+        && saved.downloaded() == size
+    {
+        *shared.repair_source.lock().unwrap() = crate::repair::Source::from_state(saved);
+    }
+    let _ = std::fs::remove_file(state);
     Ok(Outcome { path: dest, size })
 }
 
@@ -3753,7 +3774,7 @@ fn write_all_at(file: &File, mut at: u64, mut data: &[u8]) -> io::Result<()> {
 }
 
 /// `Content-Range: bytes a-b/total` → `(a, b, total)`; `total` is `None` for `*`.
-fn parse_content_range(h: &HeaderMap) -> Result<(u64, u64, Option<u64>), Error> {
+pub(crate) fn parse_content_range(h: &HeaderMap) -> Result<(u64, u64, Option<u64>), Error> {
     let raw = h
         .get(header::CONTENT_RANGE)
         .and_then(|v| v.to_str().ok())

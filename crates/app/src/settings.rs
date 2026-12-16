@@ -379,6 +379,8 @@ pub struct Settings {
     /// Options → Archives (#37): extract an archive when its download completes (a Link grabber
     /// package says so itself). Off, as a browser leaves archives alone.
     pub extract_auto: bool,
+    /// Verify supported archives up to 4 GiB when the download completes.
+    pub verify_archives: bool,
     /// Then move the archive (every volume of it) to the Recycle Bin (the Trash). Off.
     pub extract_delete: bool,
     /// Into a folder named after the archive: 0 when it holds several things at its top (smart),
@@ -576,6 +578,7 @@ impl Default for Settings {
             video_cookies: String::new(),
             video_cookies_profile: String::new(),
             extract_auto: false,
+            verify_archives: true,
             extract_delete: false,
             extract_subfolder: 0,
             grabber_check: true,

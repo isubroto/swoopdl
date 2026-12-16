@@ -364,6 +364,12 @@ pub struct Item {
     #[serde(default)]
     pub checksum: Option<sdl_engine::verify::Hash>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_source: Option<sdl_engine::repair::Source>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archive_damaged: bool,
+    #[serde(skip)]
+    pub archive_busy: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scan_result: Option<crate::scanner::ScanResult>,
     #[serde(skip)]
     pub scan_pending: Option<crate::scanner::Pending>,
@@ -753,6 +759,9 @@ impl Item {
             error: None,
             resumable: None,
             checksum: None,
+            archive_source: None,
+            archive_damaged: false,
+            archive_busy: false,
             scan_result: None,
             scan_pending: None,
             mirrors: Vec::new(),
@@ -877,6 +886,11 @@ impl Item {
                 if status == Status::Complete {
                     self.downloaded = self.size.unwrap_or(self.downloaded);
                     if !live.seed_only {
+                        self.archive_source = match &live.dl {
+                            Job::File(dl) => dl.repair_source(),
+                            _ => None,
+                        };
+                        self.archive_damaged = false;
                         self.scan_result = None;
                         if let Some(files) = scan_files {
                             match &live.dl {
@@ -1083,6 +1097,9 @@ impl Item {
         let mut notices = self.notices.clone();
         if let Some(result) = self.scan_result {
             notices.insert(0, result.text().into());
+        }
+        if self.archive_damaged {
+            notices.insert(0, crate::i18n::t("Damaged archive").into());
         }
         notices
     }

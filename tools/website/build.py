@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from content import FEATURES, FAQ, LEGAL
 from developer import developer_pages
 import localization
-from pages import BILIBILI_PREVIEW, HELP_GROUPS, LIVE_RECORDING_PREVIEW, THEMES, extra_pages, help_pages
+from pages import ARCHIVE_PREVIEW, BILIBILI_PREVIEW, HELP_GROUPS, LIVE_RECORDING_PREVIEW, THEMES, extra_pages, help_pages
 
 SOURCE_VERSION = tomllib.loads((ROOT / 'Cargo.toml').read_text('utf-8'))['workspace']['package']['version']
 
@@ -574,6 +574,8 @@ def build(output=OUT, config=None, *, base_path=None):
             blocks.insert(2, LIVE_RECORDING_PREVIEW)
             blocks.insert(3, BILIBILI_PREVIEW)
             extra = '<p><a class="text-link" href="/help/video.html">Read the video and live recording guide</a></p>' + extra
+        if slug == 'archives':
+            blocks.insert(1, ARCHIVE_PREVIEW)
         write(f'/features/{slug}.html', title, summary, article(title, summary, blocks, label='Features', extra=extra))
     help_topics = help_pages()
     help_labels = {slug: label for _, items in HELP_GROUPS for slug, label in items}

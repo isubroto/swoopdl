@@ -14,6 +14,7 @@ publish.workspace = true
 zip = { version = "9.1.3", default-features = false, features = ["deflate", "deflate64", "aes-crypto"] }
 tar = { version = "0.4.46", default-features = false }
 flate2.workspace = true
+crc32fast.workspace = true
 # The xz decoder (.xz, .tar.xz).
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std", "xz", "optimization"] }
 sdl-engine.workspace = true

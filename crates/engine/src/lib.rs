@@ -12,6 +12,7 @@ pub mod naming;
 pub mod net;
 pub mod pac;
 pub mod planner;
+pub mod repair;
 pub mod server;
 pub mod sites;
 mod sparse;

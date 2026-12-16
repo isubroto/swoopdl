@@ -386,6 +386,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	American Samoa	American Samoa
+#. message or event log entry in the main window
+	An archive volume is still downloading or in use.	An archive volume is still downloading or in use.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Andorra	Andorra
@@ -422,6 +424,10 @@
 	April	April
 #. text in media_library.rs
 	archive	archive
+#. message or event log entry in the main window
+#. {name} = a file name; {error} = an error message (keep the braces as they are)
+#. \\n starts a new line: break lines where they fit the translation
+	Archive operation failed for {name}.\n{error}	Archive operation failed for {name}.\n{error}
 #. window title in extracting archives (a download's log, the Archive password window); text in extracting archives (a download's log, the Archive password window); text in the Link grabber window
 #. what a screen reader calls the Archive password window's box
 #. what a screen reader calls Link grabber's password box
@@ -949,6 +955,10 @@
 	Could not reach the Hub. Check the server and network settings.	Could not reach the Hub. Check the server and network settings.
 #. text in torrentdlg/qbittorrent.rs
 	Could not send the torrent to qBittorrent.	Could not send the torrent to qBittorrent.
+#. message or event log entry in the main window
+#. {name} = a file name; {error} = an error message (keep the braces as they are)
+#. \\n starts a new line: break lines where they fit the translation
+	Could not verify {name}.\n{error}	Could not verify {name}.\n{error}
 #. text in extracting archives (a download's log, the Archive password window)
 #. in a download's log: {name} is the archive's file name, {why} the reason
 #. {name} = a file name (keep the braces as they are)
@@ -1004,6 +1014,8 @@
 #. text in the Scheduler window; option (radio button) in the Scheduler window
 #. adverb: every day (the other choice is once, on a date)
 	Daily	Daily
+#. message or event log entry in the main window; text in the download list (sizes, speeds, status)
+	Damaged archive	Damaged archive
 #. text in huggingface/hub.rs
 	Datasets	Datasets
 #. text in the Options window
@@ -1185,6 +1197,9 @@
 	Download supported file-host links through these accounts	Download supported file-host links through these accounts
 #. text in a download's progress window
 	Download telemetry	Download telemetry
+#. message or event log entry in the main window
+#. {size} = a file size such as "4.2 MB" (keep the braces as they are)
+	Download the damaged ZIP ranges again ({size})? Repair needs enough free space for a temporary copy.	Download the damaged ZIP ranges again ({size})? Repair needs enough free space for a temporary copy.
 #. text in the Options window
 	Download through accounts	Download through accounts
 #. text in a dialog box
@@ -3215,6 +3230,10 @@
 #. remote control page (on a phone): question before removing a download; {name} its file name
 #. {name} = a file name (keep the braces as they are)
 	Remove {name} from the list?	Remove {name} from the list?
+#. message or event log entry in the main window
+	Repair ZIP	Repair ZIP
+#. message or event log entry in the main window
+	Repairing ZIP…	Repairing ZIP…
 #. text in the Batch download window
 #. group box title: what the * in the address is replaced with (numbers or letters)
 	Replace asterisk to	Replace asterisk to
@@ -4765,8 +4784,14 @@
 #. text in the Checksum window
 #. both verbs: Verify = check the file now; Close = close the window
 	Verify	Verify
+#. message or event log entry in the main window
+	Verify archive	Verify archive
 #. window title in the Checksum window; text in the Checksum window
 	Verify checksum	Verify checksum
+#. checkbox in the Options window
+	Verify ZIP, 7z and RAR on completion (up to 4 GiB)	Verify ZIP, 7z and RAR on completion (up to 4 GiB)
+#. message or event log entry in the main window
+	Verifying archive…	Verifying archive…
 #. text in the download list (sizes, speeds, status)
 #. the trailing ... means it is still going on: keep it
 	Verifying...	Verifying...
@@ -5088,6 +5113,9 @@
 #. in the "7-Zip needed" window: {name} is the archive's file name; 7-Zip is a program's name
 #. {name} = a file name (keep the braces as they are)
 	{name} is a 7z or RAR archive. SDL extracts those with 7-Zip, which isn't installed.	{name} is a 7z or RAR archive. SDL extracts those with 7-Zip, which isn't installed.
+#. message or event log entry in the main window
+#. {name} = a file name (keep the braces as they are)
+	{name} is damaged.	{name} is damaged.
 #. text in extracting archives (a download's log, the Archive password window)
 #. in Archive password: {name} is the archive's file name
 #. {name} = a file name (keep the braces as they are)
@@ -5096,6 +5124,12 @@
 #. Options → DNS: this service can't be asked this way; {how} is e.g. "plain DNS"
 #. {name} = a file name (keep the braces as they are)
 	{name} isn't offered as {how}.	{name} isn't offered as {how}.
+#. message or event log entry in the main window
+#. {name} = a file name (keep the braces as they are)
+	{name} passed archive verification.	{name} passed archive verification.
+#. message or event log entry in the main window
+#. {name} = a file name; {size} = a file size such as "4.2 MB" (keep the braces as they are)
+	{name} passed verification after refetching {size}.	{name} passed verification after refetching {size}.
 #. text in errors.rs
 #. error: a program chosen as a helper is too old; {name} = gallery-dl, {version} = its version, {oldest} = the oldest one SDL can use
 #. {name} = a file name; {version} = a version number (keep the braces as they are)
@@ -5976,6 +6010,8 @@ menu	Turn o&n	Turn o&n
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Turn of&f	Turn of&f
+#. menu command in the main window
+menu	Verify archive	Verify archive
 #. menu command in the main window
 #. the trailing ... means it opens a window: keep it
 menu	Verify checksum...	Verify checksum...

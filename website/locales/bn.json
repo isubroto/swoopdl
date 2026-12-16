@@ -1,6 +1,8 @@
 {
   "language": "bn",
   "translations": {
+    "Archive verification and ZIP repair in development": "উন্নয়ন সংস্করণে আর্কাইভ যাচাই ও ZIP মেরামত",
+    "The development build checks completed ZIP, 7z, and RAR archives up to 4 GiB. Right-click a completed download and choose Verify archive to check it manually. Install 7-Zip for 7z and RAR. When a server still serves the original ZIP and supports byte ranges, Swoopdl can download damaged entries again and verify the repaired copy before replacing the original.": "উন্নয়ন সংস্করণে ৪ GiB পর্যন্ত সম্পূর্ণ ZIP, 7z ও RAR আর্কাইভ যাচাই করা হয়। নিজে যাচাই করতে সম্পূর্ণ ডাউনলোডে ডান ক্লিক করে Verify archive বেছে নিন। 7z ও RAR যাচাই করতে 7-Zip ইনস্টল করুন। সার্ভারে মূল ZIP ফাইলটি এখনও থাকলে এবং সার্ভার বাইট রেঞ্জ সমর্থন করলে, Swoopdl আর্কাইভের ক্ষতিগ্রস্ত অংশ আবার ডাউনলোড করে মেরামত করা কপি যাচাই করে মূল ফাইলটি প্রতিস্থাপন করতে পারে।",
     "Download arXiv papers in development": "উন্নয়ন সংস্করণে arXiv গবেষণাপত্র ডাউনলোড",
     "Paste an arXiv abstract, HTML, or PDF link into Add URL. Select the PDF, source archive, or BibTeX citation and choose a folder. Use Download Now or Later. An explicit article version in the link applies to all selected files. Source availability depends on the paper.": "Add URL-এ arXiv-এর সারসংক্ষেপ, HTML বা PDF লিংক পেস্ট করুন। PDF, সোর্স আর্কাইভ বা BibTeX উদ্ধৃতি নির্বাচন করে একটি ফোল্ডার বেছে নিন। Download Now বা Later ব্যবহার করুন। লিংকে গবেষণাপত্রের সংস্করণ উল্লেখ থাকলে নির্বাচিত সব ফাইলের জন্য সেই সংস্করণ ব্যবহার করা হবে। সোর্স আর্কাইভের প্রাপ্যতা গবেষণাপত্রের ওপর নির্ভর করে।",
     "Save Bilibili danmaku in development": "উন্নয়ন সংস্করণে Bilibili দানমাকু সংরক্ষণ",

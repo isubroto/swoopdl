@@ -24,6 +24,10 @@ BILIBILI_PREVIEW = (
     'Save Bilibili danmaku in development',
     'Look up a Bilibili video or a specific part in Download video from a page. When timed comments are available, select Save Bilibili danmaku (XML) to save them beside the full video. The XML appears as a separate download with its own progress and retry controls.',
 )
+ARCHIVE_PREVIEW = (
+    'Archive verification and ZIP repair in development',
+    'The development build checks completed ZIP, 7z, and RAR archives up to 4 GiB. Right-click a completed download and choose Verify archive to check it manually. Install 7-Zip for 7z and RAR. When a server still serves the original ZIP and supports byte ranges, Swoopdl can download damaged entries again and verify the repaired copy before replacing the original.',
+)
 
 
 THEMES = [
@@ -122,6 +126,7 @@ def extra_pages(write, article, icon, esc):
         'Development status', 'Swoopdl releases and platform availability.', [
             ('Published packages', '[[PACKAGE_HELP]]'),
             ('Current source version', 'The source checkout is at version [[VERSION]].'),
+            ARCHIVE_PREVIEW,
             ARXIV_PREVIEW,
             BILIBILI_PREVIEW,
             MANIFEST_AUDIO_PREVIEW,

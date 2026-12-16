@@ -4025,6 +4025,13 @@ impl OptionsDialog {
             true,
         );
         modern_field_label(ui, o, 298.0, "What an archive holds goes:");
+        winui::checkbox_light(
+            ui,
+            o + vec2(32.0, 266.0),
+            &mut s.verify_archives,
+            "Verify ZIP, 7z and RAR on completion (up to 4 GiB)",
+            true,
+        );
         const INTO: [&str; 3] = [
             crate::i18n::mark("Into a folder named after it, when it holds several things"),
             crate::i18n::mark("Always into a folder named after it"),
@@ -4574,6 +4581,13 @@ impl OptionsDialog {
                 // i18n: Options → Archives check box (Linux and macOS)
                 "Then move the archives to the Trash"
             },
+            true,
+        );
+        winui::checkbox_light(
+            ui,
+            settings_form_pos(o, 30.0, 154.0),
+            &mut s.verify_archives,
+            "Verify ZIP, 7z and RAR on completion (up to 4 GiB)",
             true,
         );
         text(

@@ -421,7 +421,7 @@ pub(super) async fn transfer(
     }
     verify_part(&shared, &dest, checksum).await?;
     shared.view.lock().unwrap().downloaded = link.size;
-    let outcome = finish(&shared, Arc::new(file), &dest, link.size, None)?;
+    let outcome = finish(&shared, Arc::new(file), &dest, link.size, None, false)?;
     if let Some(session) = session {
         session.forget(link.hash, part_absolute);
     }

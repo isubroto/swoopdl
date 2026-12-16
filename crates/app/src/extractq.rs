@@ -127,7 +127,9 @@ impl Extracts {
         let set = volume_set(item, items);
         // Every volume downloaded, numbered from 1 with none missing in between (a later one
         // may still be to come: the extractor says so then).
-        if set.iter().any(|(_, i)| i.status != Status::Complete)
+        if set
+            .iter()
+            .any(|(_, i)| i.status != Status::Complete || i.archive_busy || i.archive_damaged)
             || (!by_hand
                 && set.iter().any(|(_, i)| {
                     i.scan_result
@@ -169,6 +171,10 @@ impl Extracts {
         self.running
             .as_ref()
             .is_some_and(|r| r.job.ids.contains(&id))
+    }
+
+    pub fn scheduled(&self, id: u64) -> bool {
+        self.extracting(id) || self.queue.iter().any(|job| job.ids.contains(&id))
     }
 
     /// Stop extracting the archive of any of `ids` (they are being deleted), and forget the

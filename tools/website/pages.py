@@ -26,6 +26,12 @@ BILIBILI_PREVIEW = (
 )
 
 
+ARCHIVE_PREVIEW = (
+    'Archive verification and ZIP repair in development',
+    'Windows testing on the archive verification development branch covered completed ZIP, 7z, and RAR downloads. The 7z and RAR checks require 7-Zip. For an eligible single-file HTTP(S) ZIP, Swoopdl refetches damaged entry ranges. Repair needs byte-range support, the same file on the server, and free space for a temporary copy. The verified copy replaces the original only after repair succeeds.',
+)
+
+
 THEMES = [
     ('fluent', 'Swoopdl Fluent'), ('win', 'Win'), ('mac', 'Mac'), ('aqua', 'Aqua'),
     ('classic', 'IDM Classic'), ('metro', 'Metro'), ('high-contrast', 'High contrast'),
@@ -122,6 +128,7 @@ def extra_pages(write, article, icon, esc):
         'Development status', 'Swoopdl releases and platform availability.', [
             ('Published packages', '[[PACKAGE_HELP]]'),
             ('Current source version', 'The source checkout is at version [[VERSION]].'),
+            ARCHIVE_PREVIEW,
             ARXIV_PREVIEW,
             BILIBILI_PREVIEW,
             MANIFEST_AUDIO_PREVIEW,

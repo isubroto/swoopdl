@@ -87,6 +87,9 @@ enum Cmd {
         ef2: bool,
     },
     ImportMetalink,
+    BackUpList,
+    RestoreList,
+    CancelListBackup,
     BackUpSettings,
     RestoreSettings,
     /// Download again from the start (File menu, right-click), after asking.
@@ -659,6 +662,8 @@ pub struct App {
     /// Redownload, asking first: the download and the question.
     confirm_redownload: Option<(u64, dialogs::Confirm)>,
     confirm_restore: Option<(crate::backup::Backup, dialogs::Confirm)>,
+    list_backup_work: Option<crate::listbackup::Work>,
+    confirm_list_restore: Option<(crate::listbackup::Backup, dialogs::Confirm)>,
     /// A duplicate address asking what to do: the download already there, what was being added.
     duplicate: Option<(u64, Pending, dialogs::Duplicate)>,
     /// Duplicates that came while one was being asked about, next in turn.
@@ -1268,6 +1273,8 @@ impl App {
             confirm_queue_delete: None,
             confirm_redownload: None,
             confirm_restore: None,
+            list_backup_work: None,
+            confirm_list_restore: None,
             duplicate: None,
             duplicates_waiting: Default::default(),
             duplicate_cleared: false,
@@ -2887,6 +2894,15 @@ impl App {
         let rt = self.rt.clone();
         let Some(item) = self.item(id) else { return };
         // A finished gallery may start again: it fetches the files not there yet (#58).
+        if item.backup_history_only {
+            if show {
+                self.notice = Some((
+                    crate::i18n::mark("Download list backup"),
+                    crate::i18n::t("This history entry needs its original Site Grabber project or debrid account.").into(),
+                ));
+            }
+            return;
+        }
         if item.live.is_some()
             || item.scan_pending.is_some()
             || (item.status == Status::Complete && item.gallery.is_none())
@@ -5746,6 +5762,9 @@ impl App {
 
     fn member_of(&self, i: &Item, now: Instant) -> Member {
         let id = i.id;
+        if i.backup_history_only && i.status != Status::Complete {
+            return Member::Held;
+        }
         if i.scan_pending.is_some() {
             return Member::Running;
         }
@@ -6389,6 +6408,13 @@ impl App {
             Cmd::Export { ef2 } => self.export(ef2),
             Cmd::Import { ef2 } => self.import(Some(ef2)),
             Cmd::ImportMetalink => self.import(None),
+            Cmd::BackUpList => self.pick_list_backup(true),
+            Cmd::RestoreList => self.pick_list_backup(false),
+            Cmd::CancelListBackup => {
+                if let Some(work) = &self.list_backup_work {
+                    work.cancel();
+                }
+            }
             Cmd::BackUpSettings => self.pick_settings_backup(true),
             Cmd::RestoreSettings => self.pick_settings_backup(false),
             Cmd::LinkGrabber => {
@@ -6904,15 +6930,26 @@ impl App {
                 // i18n: verb: save the download list to a file
                 Sub(
                     "E&xport",
-                    !self.items.is_empty(),
+                    true,
                     vec![
                         I(
                             "To &IDM export file...",
                             Cmd::Export { ef2: true },
-                            true,
+                            !self.items.is_empty(),
                             false,
                         ),
-                        I("To &text file...", Cmd::Export { ef2: false }, true, false),
+                        I(
+                            "To &text file...",
+                            Cmd::Export { ef2: false },
+                            !self.items.is_empty(),
+                            false,
+                        ),
+                        I(
+                            "Download list backup...",
+                            Cmd::BackUpList,
+                            self.list_backup_work.is_none() && self.confirm_list_restore.is_none(),
+                            false,
+                        ),
                     ],
                 ),
                 // i18n: verb: load downloads from a file
@@ -6933,7 +6970,19 @@ impl App {
                             false,
                         ),
                         I("From &Metalink file...", Cmd::ImportMetalink, true, false),
+                        I(
+                            "Download list backup...",
+                            Cmd::RestoreList,
+                            self.list_backup_work.is_none() && self.confirm_list_restore.is_none(),
+                            false,
+                        ),
                     ],
+                ),
+                I(
+                    "Cancel download list operation",
+                    Cmd::CancelListBackup,
+                    self.list_backup_work.is_some(),
+                    false,
                 ),
                 I("Back up settings...", Cmd::BackUpSettings, true, false),
                 I(
@@ -8980,6 +9029,210 @@ impl App {
         });
     }
 
+    fn pick_list_backup(&self, save: bool) {
+        if self.list_backup_work.is_some() || self.confirm_list_restore.is_some() {
+            return;
+        }
+        let (title, key) = if save {
+            (
+                crate::i18n::t("Export download list backup"),
+                "app-export-list",
+            )
+        } else {
+            (
+                crate::i18n::t("Restore download list backup"),
+                "app-import-list",
+            )
+        };
+        let kind = crate::i18n::t("Swoopdl download list backup");
+        winui::start_pick(&self.ui_ctx, key, move || {
+            let dialog = rfd::FileDialog::new()
+                .set_title(title)
+                .add_filter(kind, &["json"]);
+            if save {
+                dialog
+                    .set_file_name(crate::listbackup::FILE_NAME)
+                    .save_file()
+            } else {
+                dialog.pick_file()
+            }
+        });
+    }
+
+    fn list_backup_notice(&mut self, message: String) {
+        self.notice = Some((crate::i18n::mark("Download list backup"), message));
+    }
+
+    fn list_backup_error(&mut self, error: std::io::Error) {
+        use crate::i18n::{fmt, t};
+        self.list_backup_notice(fmt(
+            t("Download list operation failed: {error}"),
+            &[("error", &error.to_string())],
+        ));
+    }
+
+    fn poll_list_backup(&mut self, ctx: &egui::Context) {
+        use crate::i18n::{fmt, mark, t};
+        if let Some(path) = winui::picked(ctx, "app-export-list")
+            && self.list_backup_work.is_none()
+            && self.confirm_list_restore.is_none()
+        {
+            match crate::listbackup::snapshot(
+                &self.items,
+                &self.queues,
+                &self.settings.custom_categories,
+            )
+            .and_then(|(bytes, count)| crate::listbackup::Work::export(ctx, path, bytes, count))
+            {
+                Ok(work) => self.list_backup_work = Some(work),
+                Err(error) => self.list_backup_error(error),
+            }
+        }
+        if let Some(path) = winui::picked(ctx, "app-import-list")
+            && self.list_backup_work.is_none()
+            && self.confirm_list_restore.is_none()
+        {
+            match crate::listbackup::Work::import(ctx, path) {
+                Ok(work) => self.list_backup_work = Some(work),
+                Err(error) => self.list_backup_error(error),
+            }
+        }
+        if let Some(result) = self
+            .list_backup_work
+            .as_ref()
+            .and_then(crate::listbackup::Work::poll)
+        {
+            self.list_backup_work = None;
+            match result {
+                Ok(crate::listbackup::Event::Exported(count)) => self.list_backup_notice(fmt(
+                    t("Download list backup saved with {count} entries."),
+                    &[("count", &count.to_string())],
+                )),
+                Ok(crate::listbackup::Event::Loaded(backup)) => {
+                    let count = backup.count().to_string();
+                    self.confirm_list_restore = Some((
+                        backup,
+                        dialogs::Confirm::new(
+                            mark("Restore download list backup"),
+                            fmt(
+                                t(
+                                    "Merge this backup of {count} entries into the download list? Restored downloads wait for you to start them. Restore backups you trust.",
+                                ),
+                                &[("count", &count)],
+                            ),
+                        ),
+                    ));
+                }
+                Ok(crate::listbackup::Event::Planned { plan, local }) => {
+                    self.apply_list_backup(plan, local);
+                }
+                Err(error) => self.list_backup_error(error),
+            }
+        }
+    }
+
+    fn list_backup_local(&self) -> crate::listbackup::Local {
+        crate::listbackup::Local::snapshot(
+            &self.items,
+            &self.queues,
+            &self.settings.custom_categories,
+            self.next_id,
+            &self
+                .settings
+                .category_dir(Category::General, &self.downloads),
+        )
+    }
+
+    fn list_restore_ready(&mut self) -> bool {
+        if self.options.is_some() || self.scheduler.is_some() || self.confirm_restore.is_some() {
+            self.list_backup_notice(crate::i18n::t("Close Options, Scheduler, and Restore settings before restoring a download list.").into());
+            return false;
+        }
+        true
+    }
+
+    fn restore_list_backup(&mut self, backup: crate::listbackup::Backup, ctx: &egui::Context) {
+        if self.list_restore_ready() {
+            match crate::listbackup::Work::plan(ctx, backup, self.list_backup_local()) {
+                Ok(work) => self.list_backup_work = Some(work),
+                Err(error) => self.list_backup_error(error),
+            }
+        }
+    }
+
+    fn apply_list_backup(
+        &mut self,
+        plan: crate::listbackup::Plan,
+        local: crate::listbackup::Local,
+    ) {
+        use crate::i18n::{fmt, t};
+        if !self.list_restore_ready() {
+            return;
+        }
+        if self.list_backup_local() != local {
+            self.list_backup_notice(
+                t("The download list changed during restore. Open the backup and try again.")
+                    .into(),
+            );
+            return;
+        }
+        let result = self.commit_list_backup(plan);
+        match result {
+            Ok((added, duplicates, relocated, history_only)) => self.list_backup_notice(fmt(
+                t("Downloads added: {added}. Duplicates skipped: {duplicates}. Destinations changed: {relocated}. History entries: {history}."),
+                &[
+                    ("added", &added.to_string()),
+                    ("duplicates", &duplicates.to_string()),
+                    ("relocated", &relocated.to_string()),
+                    ("history", &history_only.to_string()),
+                ],
+            )),
+            Err(error) => self.list_backup_error(error),
+        }
+    }
+
+    fn commit_list_backup(
+        &mut self,
+        plan: crate::listbackup::Plan,
+    ) -> std::io::Result<(usize, usize, usize, usize)> {
+        let added = plan.items.len();
+        let summary = (added, plan.duplicates, plan.relocated, plan.history_only);
+        if added == 0
+            && self.settings.custom_categories == plan.categories
+            && self.queues == plan.queues
+        {
+            return Ok(summary);
+        }
+        let path = store::path()
+            .ok_or_else(|| std::io::Error::other("Application data folder unavailable"))?;
+        // Serialize against the background saver. The guarded-job store is unaffected by this
+        // merge, so the regular list is the only transaction participant.
+        self.saver.flush();
+        let mut settings = self.settings.clone();
+        settings.custom_categories = plan.categories;
+        let before = self.items.len();
+        self.items.extend(plan.items);
+        if let Err(error) = store::save_to(
+            &path,
+            plan.next_id,
+            &self.items,
+            &self.list.layout(),
+            &settings,
+            &plan.queues,
+            &self.statistics,
+        ) {
+            self.items.truncate(before);
+            return Err(error);
+        }
+        self.next_id = plan.next_id;
+        self.settings = settings;
+        self.settings.publish_categories();
+        self.queues = plan.queues;
+        self.queue_limiters.refresh(&self.queues);
+        self.dirty = true;
+        Ok(summary)
+    }
+
     fn pick_settings_backup(&self, save: bool) {
         let (title, key) = if save {
             (crate::i18n::t("Back up settings"), "app-backup-settings")
@@ -9049,6 +9302,7 @@ impl App {
     /// The system dialogs opened from the main window, answered (winui::start_pick): their
     /// work goes on.
     fn poll_picks(&mut self, ctx: &egui::Context) {
+        self.poll_list_backup(ctx);
         if let Some(f) = winui::picked(ctx, "app-torrent-file") {
             self.open_torrent_dialog(Some(f.display().to_string()), ctx);
         }
@@ -9465,6 +9719,7 @@ impl App {
             i.live.is_none()
                 && i.scan_pending.is_none()
                 && !i.archive_busy
+                && !i.backup_history_only
                 && i.torrent.is_none()
                 && i.video.is_none()
         })
@@ -10012,6 +10267,13 @@ impl App {
                     self.repair_archive(prompt);
                     ctx.request_repaint();
                 }
+            }
+        }
+        if let Some((backup, mut dialog)) = self.confirm_list_restore.take() {
+            match dialog.show(ctx) {
+                Outcome::Open => self.confirm_list_restore = Some((backup, dialog)),
+                Outcome::Closed => {}
+                Outcome::Done(()) => self.restore_list_backup(backup, ctx),
             }
         }
         if let Some((backup, mut dialog)) = self.confirm_restore.take() {

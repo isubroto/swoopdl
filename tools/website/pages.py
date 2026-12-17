@@ -24,6 +24,14 @@ BILIBILI_PREVIEW = (
     'Save Bilibili danmaku in development',
     'Look up a Bilibili video or a specific part in Download video from a page. When timed comments are available, select Save Bilibili danmaku (XML) to save them beside the full video. The XML appears as a separate download with its own progress and retry controls.',
 )
+
+
+DOWNLOAD_LIST_BACKUP_PREVIEW = (
+    'Download list backup in development',
+    'Windows tests covered saving and restoring download lists, including queue order and custom categories, and reading a backup of 100,000 entries. Use Tasks → Export → Download list backup to save a JSON file, and Tasks → Import → Download list backup to review and merge it. Restored unfinished downloads wait for you to start them. Keep the downloaded files separately.',
+)
+
+
 ARCHIVE_PREVIEW = (
     'Archive verification and ZIP repair in development',
     'Windows testing on the archive verification development branch covered completed ZIP, 7z, and RAR downloads. The 7z and RAR checks require 7-Zip. For an eligible single-file HTTP(S) ZIP, Swoopdl refetches damaged entry ranges. Repair needs byte-range support, the same file on the server, and free space for a temporary copy. The verified copy replaces the original only after repair succeeds.',
@@ -126,6 +134,7 @@ def extra_pages(write, article, icon, esc):
         'Development status', 'Swoopdl releases and platform availability.', [
             ('Published packages', '[[PACKAGE_HELP]]'),
             ('Current source version', 'The source checkout is at version [[VERSION]].'),
+            DOWNLOAD_LIST_BACKUP_PREVIEW,
             ARCHIVE_PREVIEW,
             ARXIV_PREVIEW,
             BILIBILI_PREVIEW,

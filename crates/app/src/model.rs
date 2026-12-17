@@ -347,6 +347,12 @@ pub struct Item {
     #[serde(skip)]
     pub site: Option<sdl_grabber::jobs::SiteDownloadRequest>,
     pub id: u64,
+    /// Original destination if a list restore had to relocate this row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_origin: Option<PathBuf>,
+    /// A portable history row that depends on a local Site Grabber project or debrid account.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub backup_history_only: bool,
     pub url: Url,
     pub file_name: String,
     pub dest: PathBuf,
@@ -743,6 +749,8 @@ impl Item {
             huggingface: None,
             site: None,
             id,
+            backup_origin: None,
+            backup_history_only: false,
             url,
             file_name: dest
                 .file_name()

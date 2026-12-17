@@ -35,6 +35,7 @@ mod icons;
 mod langpick;
 mod launch;
 mod list;
+mod listbackup;
 mod media_library;
 mod model;
 mod native;

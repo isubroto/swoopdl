@@ -5,6 +5,7 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 ## [Unreleased]
 
 ### Added
+- Export and restore the download list using **Tasks → Export/Import → Download list backup**. The JSON backup includes non-private download entries, queue membership, and custom categories. Restore merges into the current list and leaves unfinished downloads stopped. Keep download files and partial transfer data separately.
 - Verify completed ZIP, 7z, and RAR downloads up to 4 GiB before automatic extraction. Right-click a completed archive and choose **Verify archive** to check it manually, including larger files. 7z and RAR verification requires 7-Zip.
 - Repair eligible single-file HTTP(S) ZIP downloads by refetching damaged entry ranges, with retries for transient HTTP failures. Swoopdl replaces the original only after the staged copy passes verification. Use **Cancel archive operation** to stop verification or repair from the download list.
 - ZIP verification checks entry boundaries and expanded sizes as well as CRCs. Archives with overlapping entries are reported as damaged.

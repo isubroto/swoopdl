@@ -855,6 +855,8 @@
 	Close a menu or dialog	Close a menu or dialog
 #. message or event log entry in the main window
 	Close Options and Scheduler before restoring settings.	Close Options and Scheduler before restoring settings.
+#. message or event log entry in the main window
+	Close Options, Scheduler, and Restore settings before restoring a download list.	Close Options, Scheduler, and Restore settings before restoring a download list.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Cocos (Keeling) Islands	Cocos (Keeling) Islands
@@ -1176,6 +1178,14 @@
 #. window title in a dialog box; text in the Options window; checkbox in the Options window; text in the Scheduler window
 #. the Scheduler's page (and checkbox) that caps how much is downloaded in a time
 	Download limits	Download limits
+#. message or event log entry in the main window
+	Download list backup	Download list backup
+#. message or event log entry in the main window
+#. {count} = a number (keep the braces as they are)
+	Download list backup saved with {count} entries.	Download list backup saved with {count} entries.
+#. message or event log entry in the main window
+#. {error} = an error message (keep the braces as they are)
+	Download list operation failed: {error}	Download list operation failed: {error}
 #. text in the Scheduler's download limits
 #. {mb} and {hours} are input boxes, drawn where they stand in the translation; keep the one line break: the second line sits under the first box
 #. {mb} = a number of megabytes; {hours} = a number of hours (keep the braces as they are)
@@ -1261,6 +1271,8 @@
 	Downloads	Downloads
 #. text in huggingface/mod.rs
 	downloads	downloads
+#. message or event log entry in the main window
+	Downloads added: {added}. Duplicates skipped: {duplicates}. Destinations changed: {relocated}. History entries: {history}.	Downloads added: {added}. Duplicates skipped: {duplicates}. Destinations changed: {relocated}. History entries: {history}.
 #. text in the tray icon's menu
 #. tray menu: a submenu of the downloads now running; choosing one shows its progress window
 	Downloads in progress	Downloads in progress
@@ -1478,6 +1490,8 @@
 	Exploring	Exploring
 #. message or event log entry in the main window; text in the Options window
 	Export	Export
+#. message or event log entry in the main window
+	Export download list backup	Export download list backup
 #. text in site_grabber/view.rs
 	Export report	Export report
 #. button in the Options window
@@ -2385,6 +2399,9 @@
 #. text in whereis.rs
 #. how far a download's server is, by its round trip (60 to 150 ms)
 	medium	medium
+#. message or event log entry in the main window
+#. {count} = a number (keep the braces as they are)
+	Merge this backup of {count} entries into the download list? Restored downloads wait for you to start them. Restore backups you trust.	Merge this backup of {count} entries into the download list? Restored downloads wait for you to start them. Restore backups you trust.
 #. text in transfer/metalink.rs
 	Metalink files must be at most 4 MiB.	Metalink files must be at most 4 MiB.
 #. text in countries.rs
@@ -3252,6 +3269,8 @@
 #. crash report window button: start SDL again
 	Restart SDL	Restart SDL
 #. message or event log entry in the main window
+	Restore download list backup	Restore download list backup
+#. message or event log entry in the main window
 	Restore settings	Restore settings
 #. button in the Options window; text in the Options window
 	Restore the built-in categories	Restore the built-in categories
@@ -3959,6 +3978,8 @@
 	Swoopdl Configuration	Swoopdl Configuration
 #. text in crashui.rs
 	Swoopdl crash report	Swoopdl crash report
+#. message or event log entry in the main window
+	Swoopdl download list backup	Swoopdl download list backup
 #. text in crashui.rs
 #. crash report window heading: an internal error, SDL still running
 	Swoopdl hit an internal error	Swoopdl hit an internal error
@@ -4111,6 +4132,8 @@
 	The download limit ({mb} MBytes every {hours} hours) has been reached.	The download limit ({mb} MBytes every {hours} hours) has been reached.
 #. text in errors.rs
 	the download link has expired (refresh the download address)	the download link has expired (refresh the download address)
+#. message or event log entry in the main window
+	The download list changed during restore. Open the backup and try again.	The download list changed during restore. Open the backup and try again.
 #. message or event log entry in the main window
 #. {error} = an error message (keep the braces as they are)
 	The download list could not be saved: {error}. Changes are kept while SDL runs.	The download list could not be saved: {error}. Changes are kept while SDL runs.
@@ -4384,6 +4407,8 @@
 #. text in errors.rs
 #. a download's error: a Google Drive file that isn't shared with everyone
 	this Google Drive file needs you to sign in: sign in to Google in your browser, then download it from there	this Google Drive file needs you to sign in: sign in to Google in your browser, then download it from there
+#. message or event log entry in the main window
+	This history entry needs its original Site Grabber project or debrid account.	This history entry needs its original Site Grabber project or debrid account.
 #. text in errors.rs
 #. a download's error: the address is a Google Drive folder, which isn't one file
 	this is a Google Drive folder, not a file	this is a Google Drive folder, not a file
@@ -5745,6 +5770,8 @@ menu	C&ustomize URL List...	C&ustomize URL List...
 #. menu command in the main window
 menu	Cancel archive operation	Cancel archive operation
 #. menu command in the main window
+menu	Cancel download list operation	Cancel download list operation
+#. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #. the trailing ... means it opens a window: keep it
 menu	Check for &updates...	Check for &updates...
@@ -5785,6 +5812,9 @@ menu	Download &video from a page...	Download &video from a page...
 #. menu command in the main window
 #. right-click → Torrent, a choice with a check mark: download the torrent's files from their start, to watch a video while it downloads
 menu	Download in order	Download in order
+#. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Download list backup...	Download list backup...
 #. menu command in the main window
 #. the trailing ... means it opens a window: keep it
 menu	Download statistics...	Download statistics...

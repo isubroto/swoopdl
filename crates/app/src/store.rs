@@ -263,7 +263,7 @@ pub fn save(
     save_to(&p, next_id, items, columns, settings, queues, statistics)
 }
 
-fn save_to(
+pub(crate) fn save_to(
     p: &Path,
     next_id: u64,
     items: &[Item],

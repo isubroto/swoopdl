@@ -62,6 +62,9 @@ pub struct Test<'a> {
 /// isn't there; [`Error::MissingVolume`]: a split archive not complete yet, a volume of it still
 /// to come; [`Error::Unsupported`]: not a ZIP, 7z or RAR).
 pub fn test(archive: &Path, how: &Test<'_>) -> Result<Verdict, Error> {
+    if how.cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(Error::Cancelled);
+    }
     // A set in several files is tested only once every volume is in: before, its end is
     // missing, which reads as damage (#1661).
     let (archive, several) = match on_disk(archive)? {
@@ -187,9 +190,11 @@ fn run_7zip(
     let mut out = child.stdout.take().expect("piped");
     let mut err = child.stderr.take().expect("piped");
     let errors = std::thread::spawn(move || {
+        const MAX_DIAGNOSTICS: u64 = 1024 * 1024;
         let mut s = Vec::new();
-        let _ = err.read_to_end(&mut s);
-        String::from_utf8_lossy(&s).into_owned()
+        (&mut err).take(MAX_DIAGNOSTICS).read_to_end(&mut s)?;
+        let truncated = std::io::copy(&mut err, &mut std::io::sink())? != 0;
+        Ok::<_, std::io::Error>((s, truncated))
     });
     // Its progress: "  42% 3 - name", rewritten in place with backspaces and carriage returns.
     let reader = std::thread::scope(|scope| {
@@ -225,6 +230,7 @@ fn run_7zip(
                 Ok(None) => std::thread::sleep(Duration::from_millis(100)),
                 Err(e) => {
                     let _ = child.kill();
+                    let _ = child.wait();
                     break Some(Err(e));
                 }
             }
@@ -232,12 +238,19 @@ fn run_7zip(
         let _ = read.join();
         status
     });
-    let errors = errors.join().unwrap_or_default();
+    let diagnostics = errors.join();
     let status = match reader {
         None => return Err(Error::Cancelled),
         Some(s) => s?,
     };
-    Ok(read_said(status.code(), &errors))
+    let (errors, truncated) =
+        diagnostics.map_err(|_| std::io::Error::other("7-Zip diagnostic reader stopped"))??;
+    let mut said = read_said(status.code(), &String::from_utf8_lossy(&errors));
+    if truncated && let Said::Damaged { entries, .. } = &mut said {
+        // A partial diagnostic list cannot locate all damaged members safely.
+        entries.clear();
+    }
+    Ok(said)
 }
 
 /// The last figure in 7-Zip's progress output: each update ("  42% 3 - name", "  5% T name") is
@@ -273,23 +286,10 @@ fn read_said(code: Option<i32>, errors: &str) -> Said {
     if code != Some(2) {
         return Said::CantTest(format!("7-Zip ended with {code:?}: {}", first()));
     }
-    let lower = errors.to_lowercase();
-    if lower.contains("missing volume") {
-        return Said::MissingVolume;
-    }
     let mut entries = Vec::new();
     let (mut password, mut unsupported, mut whole_archive) = (false, false, false);
-    let ended = lower.contains("unexpected end");
+    let mut ended = false;
     for line in errors.lines().map(str::trim) {
-        let l = line.to_lowercase();
-        if l.contains("wrong password") || l.contains("encrypted") {
-            password = true;
-            continue;
-        }
-        if l.contains("unsupported method") || l.contains("unsupported feature") {
-            unsupported = true;
-            continue;
-        }
         let entry = line.strip_prefix("ERROR: ").and_then(|rest| {
             const KINDS: [&str; 5] = [
                 "CRC Failed : ",
@@ -300,18 +300,27 @@ fn read_said(code: Option<i32>, errors: &str) -> Said {
             ];
             KINDS.iter().find_map(|k| rest.strip_prefix(k))
         });
-        match entry {
-            Some(name) => entries.push(name.replace('\\', "/")),
-            None if l.contains("headers error")
-                || l.contains("unexpected end")
-                || l.contains("cannot open")
-                || l.contains("is not archive")
-                || l.contains("data error")
-                || l.contains("crc failed") =>
-            {
-                whole_archive = true;
-            }
-            None => {}
+        if let Some(name) = entry {
+            entries.push(name.replace('\\', "/"));
+            continue;
+        }
+        let l = line.to_lowercase();
+        if l.contains("missing volume") {
+            return Said::MissingVolume;
+        }
+        ended |= l.contains("unexpected end");
+        if l.contains("wrong password") || l.contains("encrypted") {
+            password = true;
+        } else if l.contains("unsupported method") || l.contains("unsupported feature") {
+            unsupported = true;
+        } else if l.contains("headers error")
+            || l.contains("unexpected end")
+            || l.contains("cannot open")
+            || l.contains("is not archive")
+            || l.contains("data error")
+            || l.contains("crc failed")
+        {
+            whole_archive = true;
         }
     }
     entries.dedup();
@@ -348,6 +357,7 @@ struct Bad {
 #[derive(Debug, Default)]
 struct ZipFound {
     bad: Vec<Bad>,
+    structure: Option<&'static str>,
     /// Entries it couldn't check: encrypted ones (no password), a method it doesn't read.
     encrypted: bool,
     unread: bool,
@@ -357,9 +367,22 @@ struct ZipFound {
 }
 
 impl ZipFound {
+    fn structural_damage(why: &'static str) -> Self {
+        Self {
+            structure: Some(why),
+            ..Default::default()
+        }
+    }
+
     /// Without 7-Zip: its verdict. Damage found is damage; none found is whole only when every
     /// entry was checked.
     fn verdict(self, split: bool) -> Result<Verdict, Error> {
+        if let Some(why) = self.structure {
+            return Ok(Verdict::Damaged(Damage {
+                said: why.into(),
+                ..Default::default()
+            }));
+        }
         if !self.bad.is_empty() {
             let ranges = if split { None } else { self.ranges() };
             let said = format!(
@@ -437,16 +460,7 @@ fn read_zip<R: Read + Seek>(
             return Err(Error::Io(e));
         }
         // Its directory doesn't read: damaged as a whole, nowhere to place it.
-        Err(_) => {
-            return Ok(ZipFound {
-                bad: vec![Bad {
-                    name: String::new(),
-                    range: (0, len),
-                }],
-                placed: false,
-                ..Default::default()
-            });
-        }
+        Err(_) => return Ok(ZipFound::structural_damage("Invalid ZIP central directory")),
     };
     // Each entry's bytes: from its local header to the next one's, or to the directory.
     let dir = zip.central_directory_start();
@@ -454,15 +468,25 @@ fn read_zip<R: Read + Seek>(
         .filter_map(|i| zip.by_index_data(i).ok().map(|e| (e.header_start(), i)))
         .collect();
     starts.sort_unstable();
-    let mut placed = starts.len() == zip.len()
+    let placed = starts.len() == zip.len()
         && starts.windows(2).all(|w| w[0].0 < w[1].0)
         && starts.last().is_none_or(|(s, _)| *s < dir)
         && dir <= len;
+    if !placed {
+        return Ok(ZipFound::structural_damage("Invalid ZIP entry offsets"));
+    }
     let mut range = vec![(0u64, 0u64); zip.len()];
     for (k, (start, i)) in starts.iter().enumerate() {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(Error::Cancelled);
+        }
         let end = starts.get(k + 1).map_or(dir, |(s, _)| *s);
-        if end <= *start {
-            placed = false;
+        // Unreadable local headers are checked below so their ranges can still be repaired.
+        if let Ok(entry) = zip.by_index_raw(*i)
+            && let Some(data) = entry.data_start()
+            && data.saturating_add(entry.compressed_size()) > end
+        {
+            return Ok(ZipFound::structural_damage("ZIP entries overlap"));
         }
         range[*i] = (*start, end);
     }
@@ -520,13 +544,15 @@ fn read_zip<R: Read + Seek>(
             }
         };
         // Read to its end: the reader checks the CRC there.
+        let mut left = entry.size();
         let ok = loop {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
                 return Err(Error::Cancelled);
             }
             match entry.read(&mut buf) {
-                Ok(0) => break true,
-                Ok(_) => {}
+                Ok(0) => break left == 0,
+                Ok(n) if n as u64 <= left => left -= n as u64,
+                Ok(_) => break false,
                 Err(_) => break false,
             }
         };
@@ -536,8 +562,14 @@ fn read_zip<R: Read + Seek>(
         }
         done = done.saturating_add(csize);
         if let Some(p) = progress {
-            p.store(((done.min(total) * 1000) / total) as u32, Ordering::Relaxed);
+            p.store(
+                (u128::from(done.min(total)) * 1000 / u128::from(total)) as u32,
+                Ordering::Relaxed,
+            );
         }
+    }
+    if let Some(p) = progress {
+        p.store(1000, Ordering::Relaxed);
     }
     Ok(found)
 }
@@ -545,6 +577,18 @@ fn read_zip<R: Read + Seek>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damaged_member_names_do_not_change_the_7zip_verdict() {
+        let name = "encrypted missing volume unexpected end.dat";
+        let Said::Damaged { entries, ended, .. } =
+            read_said(Some(2), &format!("ERROR: CRC Failed : {name}"))
+        else {
+            panic!("missed damaged member with diagnostic words in its name");
+        };
+        assert_eq!(entries, [name]);
+        assert!(!ended);
+    }
 
     #[test]
     fn sevens_words_read_as_verdicts() {

@@ -5,8 +5,9 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 ## [Unreleased]
 
 ### Added
-- Verify completed ZIP, 7z, and RAR downloads up to 4 GiB before automatic extraction. Right-click a completed archive and choose **Verify archive** to check it manually. 7z and RAR verification requires 7-Zip.
-- Repair eligible single-file HTTP(S) ZIP downloads by downloading the damaged entry ranges again. Swoopdl replaces the original only after the repaired copy passes verification.
+- Verify completed ZIP, 7z, and RAR downloads up to 4 GiB before automatic extraction. Right-click a completed archive and choose **Verify archive** to check it manually, including larger files. 7z and RAR verification requires 7-Zip.
+- Repair eligible single-file HTTP(S) ZIP downloads by refetching damaged entry ranges, with retries for transient HTTP failures. Swoopdl replaces the original only after the staged copy passes verification. Use **Cancel archive operation** to stop verification or repair from the download list.
+- ZIP verification checks entry boundaries and expanded sizes as well as CRCs. Archives with overlapping entries are reported as damaged.
 - Paste an arXiv article or PDF link into **Add URL** to save the PDF, source archive, or BibTeX citation. Choose which files to download now or queue in one folder.
 - Save Bilibili danmaku as a separate XML file beside a full video when lookup finds timed comments for that video or part.
 

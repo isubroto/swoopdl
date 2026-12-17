@@ -70,6 +70,7 @@ pub struct Repair {
 pub enum ResultInfo {
     Tested(Verdict, SystemTime),
     Repaired(u64),
+    Cancelled,
     Skipped(sdl_extract::Error),
     Failed(io::Error),
 }
@@ -82,13 +83,26 @@ struct Running {
 
 #[derive(Default)]
 pub struct Checks {
-    queue: VecDeque<Job>,
+    queue: VecDeque<(Job, bool)>,
     running: Option<Running>,
 }
 
 impl Checks {
     pub fn push(&mut self, job: Job) {
-        self.queue.push_back(job);
+        self.queue.push_back((job, false));
+    }
+
+    pub fn cancel(&mut self, id: u64) {
+        if let Some(run) = &self.running
+            && run.job.ids.contains(&id)
+        {
+            run.cancel.store(true, Ordering::Relaxed);
+        }
+        for (job, cancelled) in &mut self.queue {
+            if job.ids.contains(&id) {
+                *cancelled = true;
+            }
+        }
     }
 
     pub fn repairing(&self, id: u64) -> bool {
@@ -98,10 +112,14 @@ impl Checks {
             || self
                 .queue
                 .iter()
-                .any(|job| job.id == id && job.repair.is_some())
+                .any(|(job, _)| job.id == id && job.repair.is_some())
     }
 
     pub fn poll(&mut self, rt: &Handle, ctx: &egui::Context) -> Option<(Job, ResultInfo)> {
+        if let Some(index) = self.queue.iter().position(|(_, cancelled)| *cancelled) {
+            let (job, _) = self.queue.remove(index).expect("cancelled job");
+            return Some((job, ResultInfo::Cancelled));
+        }
         if let Some(run) = &mut self.running {
             use oneshot::error::TryRecvError;
             let result = match run.result.try_recv() {
@@ -113,7 +131,7 @@ impl Checks {
             };
             return Some((self.running.take().expect("running").job, result));
         }
-        let job = self.queue.pop_front()?;
+        let (job, _) = self.queue.pop_front()?;
         let (send, result) = oneshot::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
@@ -158,6 +176,9 @@ impl Checks {
                     },
                 ) {
                     Ok(bytes) => ResultInfo::Repaired(bytes),
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                        ResultInfo::Cancelled
+                    }
                     Err(error) => ResultInfo::Failed(error),
                 }
             } else {
@@ -188,6 +209,9 @@ fn verify(path: &Path, how: &Test<'_>) -> ResultInfo {
     let checked = (|| {
         let before = modified()?;
         let verdict = sdl_extract::check::test(path, how);
+        if how.cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return Ok(ResultInfo::Cancelled);
+        }
         if modified()? != before {
             return Err(io::Error::other("The archive changed during verification."));
         }
@@ -197,4 +221,46 @@ fn verify(path: &Path, how: &Test<'_>) -> ResultInfo {
         })
     })();
     checked.unwrap_or_else(ResultInfo::Failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn queued_verification_can_be_cancelled_and_started_again() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("actual.zip");
+        let mut zip = [0; 22];
+        zip[..4].copy_from_slice(b"PK\x05\x06");
+        std::fs::write(&path, zip).unwrap();
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ctx = egui::Context::default();
+        let mut checks = Checks::default();
+        let job = || Job {
+            id: 1,
+            ids: vec![1],
+            path: path.clone(),
+            automatic: false,
+            repair: None,
+        };
+        checks.push(job());
+        checks.cancel(1);
+        assert!(matches!(
+            checks.poll(rt.handle(), &ctx),
+            Some((_, ResultInfo::Cancelled))
+        ));
+        checks.push(job());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some((_, result)) = checks.poll(rt.handle(), &ctx) {
+                assert!(matches!(result, ResultInfo::Tested(Verdict::Whole, _)));
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
 }

@@ -181,6 +181,7 @@ enum Cmd {
     /// Right-click → Extract (beyond IDM, #37): a finished archive, into its folder.
     Extract,
     VerifyArchive,
+    CancelArchive,
     /// Tasks → Link grabber… (#37): the window, empty (links pasted in) or as it is.
     LinkGrabber,
     SiteGrabber,
@@ -6161,6 +6162,11 @@ impl App {
                     self.verify_archive(id, false);
                 }
             }
+            Cmd::CancelArchive => {
+                for id in self.targets(target) {
+                    self.archive_checks.cancel(id);
+                }
+            }
             Cmd::VerifyChecksum => {
                 if let Some(id) = target
                     && !self.checksums.iter().any(|c| c.id == id)
@@ -6627,6 +6633,10 @@ impl App {
                         &[("name", &name), ("size", &model::size_list(bytes))],
                     )
                 }
+                ResultInfo::Cancelled => fmt(
+                    t("Archive operation cancelled for {name}."),
+                    &[("name", &name)],
+                ),
                 ResultInfo::Failed(error) => fmt(
                     t("Archive operation failed for {name}.\n{error}"),
                     &[("name", &name), ("error", &error.to_string())],
@@ -7429,6 +7439,12 @@ impl App {
                 chosen
                     .iter()
                     .any(|i| !i.archive_busy && crate::archive_check::eligible(i)),
+                false,
+            ),
+            I(
+                "Cancel archive operation",
+                Cmd::CancelArchive,
+                chosen.iter().any(|i| i.archive_busy),
                 false,
             ),
             Sep,

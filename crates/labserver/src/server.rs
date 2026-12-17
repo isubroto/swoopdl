@@ -841,7 +841,18 @@ async fn files(
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Response {
+    let faults = shared.faults();
+    if let Some(ms) = faults
+        .range_latency_ms
+        .filter(|_| headers.contains_key(header::RANGE))
+    {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+    }
     let entry = shared.begin(peer, &method, format!("/files/{name}"), None, &headers, &[]);
+    if faults.fail_first.is_some_and(|limit| entry.req <= limit) {
+        shared.record(entry, 503, "fault:fail_first");
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     let inside = !name
         .split(['/', '\\'])
         .any(|c| c == ".." || c.contains(':'));

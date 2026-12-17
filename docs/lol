@@ -1,5 +1,4 @@
-TOPIC: Verify completed ZIP, 7z, and RAR archives. Refetch damaged ZIP ranges.
-
+TOPIC: Export and restore the complete download list.
 Implement TOPIC in this project, fully and end to end, with no stubs or TODOs.
 
 Reference: https://github.com/anefzaoui/misterdownloadmanager
@@ -31,4 +30,4 @@ Reference: https://github.com/anefzaoui/misterdownloadmanager
 5. Final report
    - Files changed, what was copied from mdm, test commands with actual results, known limitations.
    - State clearly anything not tested or not working. Never claim an unrun test passed.
-   - update upstream-code-reuse.md also
+   - update upstream-code-reuse.md also if completely implemented then remove that as gap.

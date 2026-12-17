@@ -1,12 +1,25 @@
-# MDM features to port into Swoopdl
+# MDM code reuse in Swoopdl
 
-This inventory covers additional MDM features and broader MDM implementations worth reusing. File links point to the reviewed MDM snapshot at [`f8f341e`](https://github.com/anefzaoui/misterdownloadmanager/commit/f8f341e45b93af20a95890f63752522cb464bbc3), based on [MDM 0.6.0](https://github.com/anefzaoui/misterdownloadmanager/releases/tag/v0.6.0). Gap checks use committed SDL `c2502bd`. Patch links show the actual changed files and integration points.
+This inventory records completed ports and MDM features worth reusing. File links point to the reviewed MDM snapshot at [`f8f341e`](https://github.com/anefzaoui/misterdownloadmanager/commit/f8f341e45b93af20a95890f63752522cb464bbc3), based on [MDM 0.6.0](https://github.com/anefzaoui/misterdownloadmanager/releases/tag/v0.6.0). Pending entries use committed SDL `c2502bd`. Patch links show the actual changed files and integration points.
 
-## Download engine and recovery
+## Completed ports
+
+### Verify completed ZIP, 7z, and RAR archives. Refetch damaged ZIP ranges.
+
+Implemented and tested on Windows. Desktop tests covered completed ZIP, 7z, and RAR downloads, ZIP repair, and cancellation. Real HTTP tests covered retry and preservation of the original on failure.
+
+Swoopdl carries adapted archive-checking and volume-discovery code from MDM commit [`6f21aba`](https://github.com/anefzaoui/misterdownloadmanager/commit/6f21aba). The ZIP checker validates local entry boundaries before decompression and checks expanded lengths and CRCs. 7z and RAR use the user's installed 7-Zip executable.
+
+MDM's repair code moves the finished file back into the resume pipeline. Swoopdl uses MDM's damaged-entry range mapping and implements its own HTTP retries, desktop queue, and staged replacement. It retains the downloaded file at its final path until the staged ZIP passes verification and any configured malware scan. ZIP volume checks reuse the workspace's `crc32fast` dependency (MIT or Apache-2.0). Swoopdl neither links nor bundles 7-Zip or UnRAR for this feature.
+
+[Archive checker](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/extract/src/check.rs) · [Repair engine](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/src/repair.rs) · [Desktop flow](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/archtest.rs) · [End-to-end tests](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/tests/e2e.rs) · [Original patch](https://github.com/anefzaoui/misterdownloadmanager/commit/6f21aba)
+
+## Pending ports
+
+### Download engine and recovery
 
 | MDM capability | Upstream source and tests | Reuse scope |
 | --- | --- | --- |
-| Verify completed ZIP, 7z, and RAR archives. Refetch damaged ZIP ranges. | [`crates/extract/src/check.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/extract/src/check.rs) · [`crates/engine/src/repair.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/src/repair.rs) · [`crates/app/src/archtest.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/archtest.rs) · [`crates/engine/tests/e2e.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/tests/e2e.rs) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/6f21aba) | Start with the archive-check code. Adapt ZIP range repair and completion hooks with the lab-server fixtures in the patch. |
 | Export and restore the complete download list. | [`crates/app/src/listbackup.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/listbackup.rs) · [`crates/app/src/store.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/store.rs) · [list-backup patch](https://github.com/anefzaoui/misterdownloadmanager/commit/ee41677) · [snapshot fix](https://github.com/anefzaoui/misterdownloadmanager/commit/4b57cd2) | Copy the import, export, and validation logic where compatible. Map SDL item, queue, and storage types. Bring the tests in `listbackup.rs`. |
 | Export an unfinished download and resume it on another machine. | [`crates/app/src/partpack.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/partpack.rs) · [`crates/app/src/partpack/tests.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/partpack/tests.rs) · [`crates/engine/src/state.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/src/state.rs) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/a41749b) | Port packaging and resume handling together. Check state version support and resume validation before accepting a package. |
 | Fetch parts of one file from multiple verified mirrors at once. | [`crates/engine/src/mirrors.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/src/mirrors.rs) · [`crates/engine/src/download.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/src/download.rs) · [`crates/engine/tests/mirrors.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/tests/mirrors.rs) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/f45e933) | Reuse mirror identity checks and tests. Integrate source assignment with SDL’s scheduler, Metalink input, and existing failover. |
@@ -15,7 +28,7 @@ This inventory covers additional MDM features and broader MDM implementations wo
 | Import FTP folders and HTTP directory indexes into Link Grabber. | [`crates/engine/src/folder.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/src/folder.rs) · [`crates/app/src/grabber.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/grabber.rs) · [`crates/engine/tests/folder.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/tests/folder.rs) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/1b1f7f4) | Start with the folder parser and fixtures. Adapt FTP listing, recursion, and queue handoff. |
 | Set request headers and User-Agent by site. Edit connection settings for a stopped download. | [`crates/ipc/src/siterules.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/ipc/src/siterules.rs) · [`crates/app/src/requestedit.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/requestedit.rs) · [site-rule patch](https://github.com/anefzaoui/misterdownloadmanager/commit/df75212) · [proxy follow-up](https://github.com/anefzaoui/misterdownloadmanager/commit/54c6c00) | Reuse matching and override logic. Wire the rules into SDL downloads, CLI, and resume validation. |
 
-## Torrents and integrations
+### Torrents and integrations
 
 | MDM capability | Upstream source and tests | Reuse scope |
 | --- | --- | --- |
@@ -28,7 +41,7 @@ This inventory covers additional MDM features and broader MDM implementations wo
 | Accept Click’n’Load packages in Link Grabber. | [`crates/cnl/`](https://github.com/anefzaoui/misterdownloadmanager/tree/f8f341e45b93af20a95890f63752522cb464bbc3/crates/cnl) · [`crates/app/src/cnl.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/cnl.rs) · [Click’n’Load patch](https://github.com/anefzaoui/misterdownloadmanager/commit/79e9ad3) · [follow-up](https://github.com/anefzaoui/misterdownloadmanager/commit/2c6f8e0) | Start with the upstream crate. Adapt listener lifecycle and Link Grabber handoff. |
 | Add Mega-Debrid and TorBox providers. | [`crates/debrid/src/megadebrid.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/debrid/src/megadebrid.rs) · [`crates/debrid/src/torbox.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/debrid/src/torbox.rs) · [Mega-Debrid patch](https://github.com/anefzaoui/misterdownloadmanager/commit/a188a11) · [TorBox patch](https://github.com/anefzaoui/misterdownloadmanager/commit/26f5b00) | Start with the provider modules. Adapt account storage, service registration, and torrent integration. |
 
-## Desktop and platform features
+### Desktop and platform features
 
 | MDM capability | Upstream source and tests | Reuse scope |
 | --- | --- | --- |
@@ -53,4 +66,4 @@ git -C ../mdm-upstream show "f8f341e45b93af20a95890f63752522cb464bbc3:crates/eng
 
 SDL credits MDM as its upstream. Both manifests declare GPL-3.0-or-later. Preserve applicable copyright and license notices, mark modified files with the change date, and meet Corresponding Source requirements when distributing binaries. Check file-level terms for bundled third-party material. [SDL attribution](../ATTRIBUTION.md#upstream-acknowledgement) · [SDL manifest](../Cargo.toml#L10) · [MDM manifest](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/Cargo.toml) · [GPLv3 sections 4–6](https://www.gnu.org/licenses/gpl-3.0.en.html#section4)
 
-The inventory is a static source review. Port compatibility and runtime behavior remain untested.
+The unported entries are based on static source review.

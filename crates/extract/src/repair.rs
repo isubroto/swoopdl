@@ -1,6 +1,6 @@
 //! Replace a damaged ZIP only after the repaired copy passes archive verification.
 
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
@@ -38,7 +38,10 @@ pub fn zip(
     };
     let cancelled = || {
         if test.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-            return Err(io::Error::other("Archive repair cancelled."));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Archive repair cancelled.",
+            ));
         }
         Ok(())
     };
@@ -53,7 +56,21 @@ pub fn zip(
         .tempdir_in(parent)?;
     let staged = temp.path().join("archive.zip");
     let (headers, options) = request;
-    std::fs::copy(archive, &staged)?;
+    let original = std::fs::File::open(archive)?;
+    let permissions = original.metadata()?.permissions();
+    let mut original = original.take(source.size());
+    let mut copy = std::fs::File::create_new(&staged)?;
+    let mut buffer = vec![0; 1024 * 1024];
+    loop {
+        cancelled()?;
+        let count = original.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        copy.write_all(&buffer[..count])?;
+    }
+    drop(copy);
+    drop(original);
     unchanged()?;
     let mark = options.on_file_created.clone();
     let keep_time = options.server_time;
@@ -72,8 +89,12 @@ pub fn zip(
         tokio::select! { result = fetch => result, result = watch => result }
     })?;
     cancelled()?;
-    before_commit(&staged)?;
-    match crate::check::test(&staged, test).map_err(io::Error::other)? {
+    let scan = before_commit(&staged);
+    cancelled()?;
+    scan?;
+    let verdict = crate::check::test(&staged, test);
+    cancelled()?;
+    match verdict.map_err(io::Error::other)? {
         Verdict::Whole => {}
         Verdict::Damaged(_) => {
             return Err(io::Error::other(
@@ -82,7 +103,7 @@ pub fn zip(
         }
     }
     if let Some(hash) = &source.checksum
-        && !sdl_engine::verify::matches(&staged, hash)?
+        && !sdl_engine::verify::matches_while(&staged, hash, cancelled)?
     {
         return Err(io::Error::other(
             "The repaired ZIP does not match the original checksum.",
@@ -91,12 +112,13 @@ pub fn zip(
     if let Some(mark) = mark {
         (mark.0)(&staged);
     }
+    let staged_file = std::fs::File::options().write(true).open(&staged)?;
     if keep_time {
-        std::fs::File::options()
-            .write(true)
-            .open(&staged)?
-            .set_times(std::fs::FileTimes::new().set_modified(modified))?;
+        staged_file.set_times(std::fs::FileTimes::new().set_modified(modified))?;
     }
+    staged_file.set_permissions(permissions)?;
+    staged_file.sync_all()?;
+    drop(staged_file);
     unchanged()?;
     cancelled()?;
     std::fs::rename(&staged, archive)?;

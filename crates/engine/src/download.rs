@@ -457,7 +457,7 @@ impl Error {
 
     /// A failure of the first request that a later try may not have: a busy server (429, 503),
     /// a server error (500, 502, 504), a network that failed to connect or went quiet.
-    fn transient(&self) -> bool {
+    pub(crate) fn transient(&self) -> bool {
         match self {
             Error::Throttled(..) => true,
             Error::Status(s) => matches!(s.as_u16(), 500 | 502 | 504),
@@ -484,7 +484,7 @@ impl Error {
 /// How long to wait before try number `failures + 1` after `e`: the first retry at once (IDM
 /// reconnects within ~12 ms, lab S5), then `retry_delay` doubling up to 30 s; a busy server's
 /// Retry-After wins (capped at 5 minutes). One policy for the first request and every connection.
-fn retry_wait(opts: &Options, failures: u32, e: &Error) -> Option<Duration> {
+pub(crate) fn retry_wait(opts: &Options, failures: u32, e: &Error) -> Option<Duration> {
     match e {
         Error::Throttled(_, Some(after)) => Some((*after).min(Duration::from_secs(300))),
         _ if failures > 1 => {
@@ -3793,7 +3793,7 @@ pub(crate) fn parse_content_range(h: &HeaderMap) -> Result<(u64, u64, Option<u64
 }
 
 /// `Retry-After`: delay in seconds, or an HTTP date.
-fn retry_after(h: &HeaderMap) -> Option<Duration> {
+pub(crate) fn retry_after(h: &HeaderMap) -> Option<Duration> {
     let v = h.get(header::RETRY_AFTER)?.to_str().ok()?.trim();
     if let Ok(secs) = v.parse::<u64>() {
         return Some(Duration::from_secs(secs));

@@ -425,6 +425,9 @@
 #. text in media_library.rs
 	archive	archive
 #. message or event log entry in the main window
+#. {name} = a file name (keep the braces as they are)
+	Archive operation cancelled for {name}.	Archive operation cancelled for {name}.
+#. message or event log entry in the main window
 #. {name} = a file name; {error} = an error message (keep the braces as they are)
 #. \\n starts a new line: break lines where they fit the translation
 	Archive operation failed for {name}.\n{error}	Archive operation failed for {name}.\n{error}
@@ -5739,6 +5742,8 @@ menu	By Transfer &Rate	By Transfer &Rate
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #. the trailing ... means it opens a window: keep it
 menu	C&ustomize URL List...	C&ustomize URL List...
+#. menu command in the main window
+menu	Cancel archive operation	Cancel archive operation
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #. the trailing ... means it opens a window: keep it

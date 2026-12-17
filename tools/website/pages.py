@@ -26,7 +26,7 @@ BILIBILI_PREVIEW = (
 )
 ARCHIVE_PREVIEW = (
     'Archive verification and ZIP repair in development',
-    'The development build checks completed ZIP, 7z, and RAR archives up to 4 GiB. Right-click a completed download and choose Verify archive to check it manually. Install 7-Zip for 7z and RAR. When a server still serves the original ZIP and supports byte ranges, Swoopdl can download damaged entries again and verify the repaired copy before replacing the original.',
+    'Windows testing on the archive verification development branch covered completed ZIP, 7z, and RAR downloads. The 7z and RAR checks require 7-Zip. For an eligible single-file HTTP(S) ZIP, Swoopdl refetches damaged entry ranges. Repair needs byte-range support, the same file on the server, and free space for a temporary copy. The verified copy replaces the original only after repair succeeds.',
 )
 
 

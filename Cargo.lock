@@ -7389,6 +7389,7 @@ dependencies = [
  "security-framework",
  "serde",
  "serde_json",
+ "sha1",
  "sha2",
  "tempfile",
  "tokio",
@@ -7406,6 +7407,7 @@ dependencies = [
  "winresource",
  "x11rb",
  "zbus",
+ "zip",
 ]
 
 [[package]]

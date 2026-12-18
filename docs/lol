@@ -15,6 +15,7 @@ Reference: https://github.com/anefzaoui/misterdownloadmanager
    - Never corrupt or lose user data.
    - Add the needed UI and settings.
    - Check licenses of new dependencies.
+   - don't use mdm or misterdownloadmanager as a dependency and name mdm is sdl and misterdownloadmanager is swoopdl, copy the code and adapt it to our project. 
 
 3. Test and fix
    - Test with real files and real scenarios, not only mocks. Copied code is untested until it passes here.

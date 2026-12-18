@@ -13,6 +13,8 @@ name = "swoopdl"
 path = "src/main.rs"
 
 [features]
+# Opt-in Windows integration test for native transfer pickers.
+test-pickers = []
 # Update now's end-to-end tests only, never in a release (see sdl-tools): a test key for a fake
 # release (SDL_TEST_UPDATE_KEY), `/show update-now` (Update now in the window `/show updates`
 # opens), and SDL_TEST_UPDATE_HOLD (seconds the update waits before it's put in place, to see and
@@ -46,7 +48,9 @@ open.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha1.workspace = true
 sha2.workspace = true
+zip = { version = "9.1.3", default-features = false, features = ["aes-crypto"] }
 tempfile.workspace = true
 toml.workspace = true
 tokio.workspace = true

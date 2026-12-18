@@ -55,6 +55,14 @@ pub struct ResumeState {
     pub(crate) shared_ed2k: bool,
 }
 
+/// Allocate an empty staging file without filling gaps between saved ranges.
+pub fn prepare_sparse(file: &File, size: u64) -> io::Result<()> {
+    if size >= crate::sparse::MIN_SIZE {
+        crate::sparse::set(file, true);
+    }
+    file.set_len(size)
+}
+
 impl ResumeState {
     pub fn new(url: Url, final_url: Url, dest: PathBuf, size: u64, validators: Validators) -> Self {
         ResumeState {
@@ -86,10 +94,7 @@ impl ResumeState {
 
     /// Prepare a newly created staging file for non-contiguous ranges.
     pub fn prepare_part(&self, file: &File) -> io::Result<()> {
-        if self.size >= crate::sparse::MIN_SIZE {
-            crate::sparse::set(file, true);
-        }
-        file.set_len(self.size)
+        prepare_sparse(file, self.size)
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {

@@ -33,6 +33,8 @@ fn fixture(dir: &Path, size: u64) -> Source {
     part.write_all(b"xyz").unwrap();
     s.write(&state_path(&dest)).unwrap();
     Source {
+        torrent: None,
+        session: Session::default(),
         dest,
         url,
         referer: Some("https://user:secret@example.org/page".into()),
@@ -299,6 +301,8 @@ async fn ftp_change_preserves_import_and_retry_finishes() {
     let url = Url::parse(&server.url("/gen/8M/s17/data.bin")).unwrap();
     let path = pause(&url, dir.path()).await;
     let src = Source {
+        torrent: None,
+        session: Session::default(),
         url,
         dest: path,
         description: String::new(),
@@ -427,4 +431,260 @@ fn desktop_dialogs_paint_and_close_without_starting_a_transfer() {
             assert!(dialog.rx.is_none());
         }
     }
+}
+
+#[test]
+fn encrypted_session_requires_consent_and_never_enters_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut src = fixture(dir.path(), 128);
+    src.session = Session {
+        private: true,
+        cookies: Some("cookie=private-token".into()),
+        headers: vec![("authorization".into(), "Bearer only-in-memory".into())],
+    };
+    let pack = dir.path().join("private.sdlpart");
+    let settings = Settings {
+        credentials: true,
+        password: "a long unique test passphrase".into(),
+        ..Default::default()
+    };
+    let copy = Copying::default();
+    assert!(export(&src, false, &pack, &copy).is_err());
+    assert!(
+        save_package(
+            &src,
+            &Settings {
+                mdm: true,
+                ..settings.clone()
+            },
+            &pack,
+            &copy
+        )
+        .is_err()
+    );
+    assert!(!pack.exists());
+    save_package(&src, &settings, &pack, &copy).unwrap();
+    let bytes = fs::read(&pack).unwrap();
+    for secret in [
+        "secret",
+        "private-token",
+        "only-in-memory",
+        "source.bin",
+        "example.org",
+    ] {
+        assert!(!String::from_utf8_lossy(&bytes).contains(secret));
+    }
+    assert!(read(&pack).is_err());
+    assert!(open_package(&pack, "incorrect", true).is_err());
+    let no_auth = open_package(&pack, &settings.password, false).unwrap();
+    let item = no_auth.manifest.item(1, dir.path().join("example"));
+    assert!(
+        item.context.private
+            && item.context.cookies.is_none()
+            && item.context.curl_headers.is_none()
+    );
+    let dest = dir.path().join("restored.bin");
+    let history = dir.path().join("history.json");
+    let mut items = Vec::new();
+    let incoming = open_package(&pack, &settings.password, true).unwrap();
+    stage(incoming, dest.clone(), &copy)
+        .unwrap()
+        .commit(2, &mut items, |rows| {
+            crate::store::save_to(
+                &history,
+                3,
+                rows,
+                &crate::list::ListState::default().layout(),
+                &Default::default(),
+                &[],
+                &Default::default(),
+            )
+        })
+        .unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(history).unwrap()).unwrap();
+    assert_eq!(saved["items"], serde_json::json!([]));
+    let mut headers = reqwest::header::HeaderMap::new();
+    crate::curl::apply_headers(&items[0].context, &mut headers);
+    assert_eq!(headers["authorization"], "Bearer only-in-memory");
+    assert_eq!(items[0].context.cookies, src.session.cookies);
+    let state = fs::read_to_string(state_path(&dest)).unwrap();
+    assert!(!state.contains("private-token") && !state.contains("only-in-memory"));
+    let mut damaged = bytes;
+    let offset = damaged.windows(4).position(|s| s == b"PK\x01\x02").unwrap() - 1;
+    damaged[offset] ^= 1;
+    fs::write(&pack, damaged).unwrap();
+    let dest = dir.path().join("broken.bin");
+    assert!(
+        open_package(&pack, &settings.password, true)
+            .and_then(|inc| stage(inc, dest.clone(), &copy))
+            .is_err()
+    );
+    assert!(!has_files(&dest));
+}
+
+#[test]
+fn mdm_export_matches_stored_format_and_rejects_damaged_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = fixture(dir.path(), 32);
+    let path = dir.path().join("test.mdmpart");
+    let c = Copying::default();
+    save_package(
+        &src,
+        &Settings {
+            mdm: true,
+            include: true,
+            ..Default::default()
+        },
+        &path,
+        &c,
+    )
+    .unwrap();
+    {
+        let mut zip = zip::ZipArchive::new(File::open(&path).unwrap()).unwrap();
+        assert_eq!(zip.len(), 2);
+        let json: serde_json::Value =
+            serde_json::from_reader(zip.by_name("mdm-unfinished.json").unwrap()).unwrap();
+        assert_eq!(json["mdm_unfinished"], 1);
+        assert!(json.get("private").is_none());
+        assert_eq!(json["file_name"], "source.bin");
+        assert_eq!(json["resume"]["dest"], "source.bin");
+        let mut data = Vec::new();
+        zip.by_name("data.bin")
+            .unwrap()
+            .read_to_end(&mut data)
+            .unwrap();
+        assert_eq!(data, b"abcxyz");
+    }
+    let dest = dir.path().join("imported.bin");
+    stage(read(&path).unwrap(), dest.clone(), &c)
+        .unwrap()
+        .commit(1, &mut vec![], |_| Ok(()))
+        .unwrap();
+    assert_eq!(&fs::read(part_path(&dest)).unwrap()[24..27], b"xyz");
+    let mut bytes = fs::read(&path).unwrap();
+    let pos = bytes.windows(6).position(|w| w == b"abcxyz").unwrap();
+    bytes[pos] ^= 1;
+    fs::write(&path, bytes).unwrap();
+    let dest = dir.path().join("damaged.bin");
+    assert!(stage(read(&path).unwrap(), dest.clone(), &c).is_err());
+    assert!(!has_files(&dest));
+}
+
+#[test]
+fn mdm_import_ignores_plaintext_logins_and_rejects_unsupported_states() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("report.bin.mdmpart");
+    let mut json = serde_json::json!({
+        "mdm_unfinished":1,"mdm_version":"0.6.0","file_name":"report.bin",
+        "private":{"cookies":"sid=ignored","headers":[["Authorization","secret"]]},
+        "resume":{"version":1,"url":"https://login:secret@example.org/report","final_url":"https://example.org/report",
+            "asked_as_mdm":true,"dest":"report.bin","size":300000,
+            "segments":[{"start":0,"cursor":100000,"end":150000},{"start":150000,"cursor":284000,"end":300000}]}
+    });
+    let write = |value: &serde_json::Value| {
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("mdm-unfinished.json", options).unwrap();
+        serde_json::to_writer(&mut zip, value).unwrap();
+        zip.start_file("data.bin", options).unwrap();
+        let bytes: Vec<_> = (0..100000)
+            .chain(150000..284000)
+            .map(|i| (i * 31 % 251) as u8)
+            .collect();
+        zip.write_all(&bytes).unwrap();
+        zip.finish().unwrap();
+    };
+    write(&json);
+    {
+        let inc = open_package(&path, "", true).unwrap();
+        assert!(inc.manifest.session.is_none());
+        assert_eq!(
+            inc.manifest.resume.url.as_str(),
+            "https://example.org/report"
+        );
+        assert!(inc.manifest.resume.asked_as_sdl);
+        assert_eq!(inc.manifest.resume.downloaded(), 234000);
+    }
+    json["resume"]["content_encoding"] = "gzip".into();
+    write(&json);
+    assert!(read(&path).is_err());
+    json["resume"]["content_encoding"] = serde_json::Value::Null;
+    json["mdm_unfinished"] = 2.into();
+    write(&json);
+    assert!(read(&path).is_err());
+}
+
+#[cfg(all(windows, feature = "test-pickers"))]
+mod pickers;
+
+#[tokio::test]
+async fn transferred_sign_in_resumes_on_cookie_required_server() {
+    let server = LabServer::start(Config {
+        faults: Faults {
+            rate: Some(1 << 20),
+            stall_at: Some(4 << 20),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let url: Url = server.url("/gen/8M/file.bin?seed=14").parse().unwrap();
+    let path = pause(&url, dir.path()).await;
+    server.set_faults(Faults {
+        require_cookie: Some("sid=transfer".into()),
+        ..Default::default()
+    });
+    tokio::time::timeout(Duration::from_secs(20), server.settled())
+        .await
+        .unwrap();
+    server.clear_log();
+    let mut row = Item::new(1, url, path, Category::of("file.bin"));
+    row.status = Status::Stopped;
+    row.downloaded = ResumeState::load(&state_path(&row.dest))
+        .unwrap()
+        .downloaded();
+    row.context.curl_headers = Some(vec![
+        ("cookie".into(), "sid=transfer".into()),
+        ("authorization".into(), "Bearer good-transfer".into()),
+    ]);
+    let pack = dir.path().join("authenticated.sdlpart");
+    let settings = Settings {
+        credentials: true,
+        password: "only for this transfer test".into(),
+        ..Default::default()
+    };
+    save_package(&Source::of(&row), &settings, &pack, &Copying::default()).unwrap();
+    let mut rows = Vec::new();
+    let dest = dir.path().join("copy.bin");
+    stage(
+        open_package(&pack, &settings.password, true).unwrap(),
+        dest.clone(),
+        &Copying::default(),
+    )
+    .unwrap()
+    .commit(2, &mut rows, |_| Ok(()))
+    .unwrap();
+    let mut headers = reqwest::header::HeaderMap::new();
+    crate::curl::apply_headers(&rows[0].context, &mut headers);
+    let out = Download::resume(state_path(&dest), headers, Options::default())
+        .unwrap()
+        .wait()
+        .await
+        .unwrap();
+    let mut expected = vec![0; 8 << 20];
+    content::fill(14, 0, &mut expected);
+    assert!(fs::read(out.path).unwrap() == expected);
+    let log = server.log();
+    assert!(
+        !log.is_empty()
+            && log
+                .iter()
+                .all(|r| r.cookie.as_deref() == Some("sid=transfer")
+                    && r.authorization
+                        .as_deref()
+                        .is_some_and(|v| v.starts_with("Bearer good")))
+    );
 }

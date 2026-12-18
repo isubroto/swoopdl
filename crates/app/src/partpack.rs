@@ -1,7 +1,8 @@
 //! Portable unfinished downloads. Adapted 2026-12-18 from MDM f8f341e
 //! crates/app/src/partpack.rs (GPL-3.0-or-later). Swoopdl has its own wire format.
-//! Magic/version, little-endian JSON length, manifest, each [start, cursor),
-//! then SHA-256 over everything preceding it. No full-size intermediate archive.
+//! Plain direct transfers use magic/version, little-endian JSON length, manifest, each [start, cursor),
+//! then SHA-256 over everything preceding it. Protected and MDM files use archive.rs.
+//! Verified torrent pieces use torrent.rs. No full-size intermediate archive.
 use crate::{
     listbackup::{has_files, is_link, path_key},
     model::{Category, Item, Status},
@@ -24,6 +25,9 @@ use std::sync::{
 use tempfile::NamedTempFile;
 use url::Url;
 
+mod archive;
+mod torrent;
+
 const MAGIC: &[u8; 8] = b"SDLPART\x01";
 const MAX_MANIFEST: u64 = 1 << 20;
 const MAX_SIZE: u64 = 1 << 44;
@@ -38,23 +42,30 @@ fn address_ok(url: &Url) -> bool {
     url.has_host() && url.scheme() != "ed2k" && sdl_engine::supported(url)
 }
 
-pub fn exportable(i: &Item) -> bool {
+/// Whether the default, unencrypted export is allowed.
+fn exportable(i: &Item) -> bool {
+    eligible(i) && !i.context.private
+}
+
+pub fn eligible(i: &Item) -> bool {
     i.live.is_none()
         && !i.archive_busy
         && !i.archive_damaged
         && !i.backup_history_only
         && i.video.is_none()
         && i.gallery.is_none()
-        && i.torrent.is_none()
+        && i.torrent_check.is_none()
         && i.remote.is_none()
         && i.site.is_none()
         && i.huggingface.is_none()
-        && !i.context.private
         && i.context.post.is_none()
         && matches!(i.status, Status::Stopped | Status::Error | Status::Queued)
         && i.downloaded > 0
-        && i.resumable != Some(false)
-        && address_ok(&i.url)
+        && if i.torrent.is_some() {
+            !i.context.private && i.size.is_some_and(|size| i.downloaded < size)
+        } else {
+            i.resumable != Some(false) && address_ok(&i.url)
+        }
 }
 
 #[derive(Clone)]
@@ -63,17 +74,32 @@ pub struct Source {
     url: Url,
     referer: Option<String>,
     description: String,
+    session: Session,
+    torrent: Option<crate::torrents::TorrentSpec>,
 }
 
 impl Source {
     pub fn of(i: &Item) -> Self {
         Self {
             dest: i.dest.clone(),
+            torrent: i.torrent.clone(),
             url: i.url.clone(),
             referer: i.context.referer.clone(),
             description: i.description.clone(),
+            session: Session {
+                private: !exportable(i),
+                cookies: i.context.cookies.clone(),
+                headers: i.context.curl_headers.clone().unwrap_or_default(),
+            },
         }
     }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Session {
+    private: bool,
+    cookies: Option<String>,
+    headers: Vec<(String, String)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -81,6 +107,8 @@ struct Manifest {
     resume: ResumeState,
     referer: Option<Url>,
     description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session: Option<Session>,
 }
 
 fn plain_name(path: &Path) -> io::Result<&str> {
@@ -127,6 +155,23 @@ impl Manifest {
         {
             return Err(invalid("Invalid referrer or checksum"));
         }
+        if let Some(session) = &self.session {
+            if session.headers.len() > 128 {
+                return Err(invalid("Too many request headers"));
+            }
+            let mut checked = Vec::new();
+            for (name, value) in &session.headers {
+                crate::curl::add_header(&mut checked, name, value).map_err(invalid)?;
+            }
+            if checked != session.headers
+                || session
+                    .cookies
+                    .as_ref()
+                    .is_some_and(|v| reqwest::header::HeaderValue::from_str(v).is_err())
+            {
+                return Err(invalid("Invalid request data"));
+            }
+        }
         let planner =
             Planner::resume(s.size, 1, &s.segments).map_err(|_| invalid("Invalid segment map"))?;
         let held = planner.downloaded();
@@ -151,6 +196,13 @@ impl Manifest {
         i.direct = true;
         i.checksum.clone_from(&self.resume.checksum);
         i.description.clone_from(&self.description);
+        if let Some(session) = &self.session {
+            i.context.private = session.private;
+            i.context.cookies.clone_from(&session.cookies);
+            if !session.headers.is_empty() {
+                i.context.curl_headers = Some(session.headers.clone());
+            }
+        }
         i.context.referer = self.referer.as_ref().map(ToString::to_string);
         i
     }
@@ -178,9 +230,7 @@ impl Copying {
         &self,
         s: &ResumeState,
         part: &mut File,
-        package: &mut File,
-        hash: &mut Sha256,
-        export: bool,
+        mut transfer: impl FnMut(&mut File, &mut [u8]) -> io::Result<()>,
     ) -> io::Result<()> {
         self.total.store(s.downloaded(), Ordering::Relaxed);
         let mut buf = vec![0; CHUNK];
@@ -191,14 +241,7 @@ impl Copying {
                 self.check()?;
                 let n = left.min(CHUNK as u64) as usize;
                 let bytes = &mut buf[..n];
-                let (reader, writer) = if export {
-                    (&mut *part, &mut *package)
-                } else {
-                    (&mut *package, &mut *part)
-                };
-                reader.read_exact(bytes)?;
-                hash.update(&*bytes);
-                writer.write_all(bytes)?;
+                transfer(part, bytes)?;
                 left -= n as u64;
                 self.done.fetch_add(n as u64, Ordering::Relaxed);
             }
@@ -221,7 +264,89 @@ fn folder(path: &Path) -> io::Result<&Path> {
         .ok_or_else(|| invalid("Choose an existing folder"))
 }
 
+fn write_ranges(
+    copy: &Copying,
+    state: &ResumeState,
+    part: &mut File,
+    out: &mut impl Write,
+    mut hash: Option<Sha256>,
+) -> io::Result<()> {
+    copy.ranges(state, part, |input, bytes| {
+        input.read_exact(bytes)?;
+        if let Some(h) = &mut hash {
+            h.update(&*bytes);
+        }
+        out.write_all(bytes)
+    })?;
+    if let Some(h) = hash {
+        out.write_all(&h.finalize())?;
+    }
+    Ok(())
+}
+
+fn read_ranges(
+    copy: &Copying,
+    state: &ResumeState,
+    part: &mut File,
+    input: &mut impl Read,
+    mut hash: Option<Sha256>,
+) -> io::Result<()> {
+    copy.ranges(state, part, |output, bytes| {
+        input.read_exact(bytes)?;
+        if let Some(h) = &mut hash {
+            h.update(&*bytes);
+        }
+        output.write_all(bytes)
+    })?;
+    if let Some(h) = hash {
+        let mut digest = [0; 32];
+        input.read_exact(&mut digest)?;
+        if h.finalize()[..] != digest {
+            return Err(invalid("Damaged package (SHA-256 mismatch)"));
+        }
+    }
+    // The final read also checks ZIP CRC or AES authentication.
+    if input.read(&mut [0])? != 0 {
+        return Err(invalid("Unexpected data after package"));
+    }
+    Ok(())
+}
+
+#[derive(Default, Clone)]
+struct Settings {
+    include: bool,
+    mdm: bool,
+    credentials: bool,
+    password: String,
+}
+
+#[cfg(test)]
 fn export(src: &Source, include: bool, to: &Path, copy: &Copying) -> io::Result<()> {
+    save_package(
+        src,
+        &Settings {
+            include,
+            ..Default::default()
+        },
+        to,
+        copy,
+    )
+}
+fn save_package(src: &Source, settings: &Settings, to: &Path, copy: &Copying) -> io::Result<()> {
+    let include = settings.include;
+    let protected = !settings.password.is_empty();
+    if settings.mdm && (protected || settings.credentials || src.session.private) {
+        return Err(invalid(
+            "MDM packages cannot carry private sessions or passwords",
+        ));
+    }
+    if (settings.credentials || src.session.private || protected)
+        && settings.password.trim().chars().count() < 16
+    {
+        return Err(invalid(
+            "Use a unique package passphrase of at least 16 characters",
+        ));
+    }
     if path_key(to) == path_key(&src.dest) || has_files(to) {
         return Err(invalid("Choose an unused package name"));
     }
@@ -258,6 +383,16 @@ fn export(src: &Source, include: bool, to: &Path, copy: &Copying) -> io::Result<
         referer = Some(url);
     }
     let manifest = Manifest {
+        session: protected.then(|| {
+            if settings.credentials {
+                src.session.clone()
+            } else {
+                Session {
+                    private: src.session.private,
+                    ..Default::default()
+                }
+            }
+        }),
         resume,
         referer,
         description: if include {
@@ -276,19 +411,22 @@ fn export(src: &Source, include: bool, to: &Path, copy: &Copying) -> io::Result<
         return Err(invalid("Partial file size changed"));
     }
     let mut package = NamedTempFile::new_in(folder(to)?)?;
-    let mut hash = Sha256::new();
-    for field in [MAGIC.as_slice(), &(json.len() as u32).to_le_bytes(), &json] {
-        package.write_all(field)?;
-        hash.update(field);
+    if settings.mdm || protected {
+        archive::write(
+            package.as_file_mut(),
+            &manifest,
+            &mut part,
+            copy,
+            &settings.password,
+        )?;
+    } else {
+        let mut hash = Sha256::new();
+        for field in [MAGIC.as_slice(), &(json.len() as u32).to_le_bytes(), &json] {
+            package.write_all(field)?;
+            hash.update(field);
+        }
+        write_ranges(copy, &manifest.resume, &mut part, &mut package, Some(hash))?;
     }
-    copy.ranges(
-        &manifest.resume,
-        &mut part,
-        package.as_file_mut(),
-        &mut hash,
-        true,
-    )?;
-    package.write_all(&hash.finalize())?;
     package.as_file().sync_all()?;
     copy.check()?;
     package.persist_noclobber(to).map_err(|e| e.error)?;
@@ -296,15 +434,26 @@ fn export(src: &Source, include: bool, to: &Path, copy: &Copying) -> io::Result<
 }
 
 struct Incoming {
-    file: File,
+    payload: Payload,
     manifest: Manifest,
-    hash: Sha256,
 }
 
+enum Payload {
+    Raw(File, Sha256),
+    Archive(Box<archive::Package>),
+}
+#[cfg(test)]
 fn read(path: &Path) -> io::Result<Incoming> {
+    open_package(path, "", false)
+}
+
+fn open_package(path: &Path, password: &str, allow_session: bool) -> io::Result<Incoming> {
     let mut file = regular(path)?;
     let mut header = [0; 12];
     file.read_exact(&mut header)?;
+    if header.starts_with(b"PK\x03\x04") {
+        return archive::read(file, password, allow_session);
+    }
     if &header[..8] != MAGIC {
         return Err(invalid("Unsupported Swoopdl package or version"));
     }
@@ -315,6 +464,9 @@ fn read(path: &Path) -> io::Result<Incoming> {
     let mut json = vec![0; len as usize];
     file.read_exact(&mut json)?;
     let manifest: Manifest = serde_json::from_slice(&json)?;
+    if manifest.session.is_some() {
+        return Err(invalid("Unprotected session data"));
+    }
     if file.metadata()?.len() != 12 + len + manifest.validate()? + 32 {
         return Err(invalid("Package length mismatch"));
     }
@@ -322,13 +474,16 @@ fn read(path: &Path) -> io::Result<Incoming> {
     hash.update(header);
     hash.update(json);
     Ok(Incoming {
-        file,
+        payload: Payload::Raw(file, hash),
         manifest,
-        hash,
     })
 }
 
-pub struct Staged {
+pub enum Staged {
+    File(Box<StagedFile>),
+    Torrent(Box<torrent::Imported>),
+}
+pub struct StagedFile {
     part: NamedTempFile,
     state: NamedTempFile,
     manifest: Manifest,
@@ -350,11 +505,11 @@ fn stage(mut inc: Incoming, dest: PathBuf, copy: &Copying) -> io::Result<Staged>
     let mut state = NamedTempFile::new_in(dir)?;
     let s = &mut inc.manifest.resume;
     s.prepare_part(part.as_file())?;
-    copy.ranges(s, part.as_file_mut(), &mut inc.file, &mut inc.hash, false)?;
-    let mut digest = [0; 32];
-    inc.file.read_exact(&mut digest)?;
-    if inc.hash.finalize()[..] != digest || inc.file.read(&mut [0])? != 0 {
-        return Err(invalid("Damaged package (SHA-256 mismatch)"));
+    match inc.payload {
+        Payload::Raw(mut input, hash) => {
+            read_ranges(copy, s, part.as_file_mut(), &mut input, Some(hash))?
+        }
+        Payload::Archive(mut archive) => archive.unpack(copy, s, part.as_file_mut())?,
     }
     (crate::app::mark_hook(&s.url, inc.manifest.referer.as_ref().map(Url::as_str)).0)(part.path());
     part.as_file().sync_all()?;
@@ -362,17 +517,31 @@ fn stage(mut inc: Incoming, dest: PathBuf, copy: &Copying) -> io::Result<Staged>
     serde_json::to_writer(&mut state, s)?;
     state.as_file().sync_all()?;
     copy.check()?;
-    Ok(Staged {
+    Ok(Staged::File(Box::new(StagedFile {
         part,
         state,
         manifest: inc.manifest,
         _lock: lock,
-    })
+    })))
 }
 
 impl Staged {
     /// Publish only after verification. Roll back our own files if saving the list fails.
     pub fn commit(
+        self,
+        id: u64,
+        items: &mut Vec<Item>,
+        save: impl FnOnce(&[Item]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        match self {
+            Self::File(data) => data.commit(id, items, save),
+            Self::Torrent(data) => data.commit(id, items, save),
+        }
+    }
+}
+
+impl StagedFile {
+    fn commit(
         self,
         id: u64,
         items: &mut Vec<Item>,
@@ -407,49 +576,81 @@ pub enum Event {
     Cancelled,
 }
 
-fn run(source: Option<Source>, include: bool, copy: &Copying) -> io::Result<Event> {
+fn choose_export(dialog: rfd::FileDialog, src: &Source, mdm: bool) -> Option<PathBuf> {
     use crate::i18n::t;
-    let picker = rfd::FileDialog::new().add_filter(t("Unfinished download"), &["sdlpart"]);
+    let ext = if mdm { "mdmpart" } else { "sdlpart" };
+    let name = src.dest.file_name()?.to_string_lossy();
+    let mut path = dialog
+        .add_filter(t("Unfinished download"), &[ext])
+        .set_title(t("Export unfinished download"))
+        .set_file_name(format!("{name}.{ext}"))
+        .save_file()?;
+    if !path
+        .extension()
+        .is_some_and(|suffix| suffix.eq_ignore_ascii_case(ext))
+    {
+        path.as_mut_os_string().push(format!(".{ext}"));
+    }
+    Some(path)
+}
+
+fn choose_import(dialog: rfd::FileDialog) -> Option<PathBuf> {
+    use crate::i18n::t;
+    dialog
+        .add_filter(t("Unfinished download"), &["sdlpart", "mdmpart"])
+        .set_title(t("Import unfinished download"))
+        .pick_file()
+}
+
+fn choose_destination(dialog: rfd::FileDialog, inc: &Incoming) -> io::Result<Option<PathBuf>> {
+    let s = &inc.manifest.resume;
+    let title = format!(
+        "{} — {} / {} — {}",
+        crate::i18n::t("Choose an unused download name"),
+        sdl_engine::disk::human(s.downloaded()),
+        sdl_engine::disk::human(s.size),
+        s.url.host_str().unwrap_or_default()
+    );
+    Ok(dialog
+        .set_title(title)
+        .set_file_name(plain_name(&s.dest)?)
+        .save_file())
+}
+
+fn run(source: Option<Source>, settings: Settings, copy: &Copying) -> io::Result<Event> {
+    use crate::i18n::t;
     if let Some(src) = source {
-        let name = src.dest.file_name().unwrap_or_default().to_string_lossy();
-        let Some(mut path) = picker
-            .set_title(t("Export unfinished download"))
-            .set_file_name(format!("{name}.sdlpart"))
-            .save_file()
-        else {
+        let Some(path) = choose_export(rfd::FileDialog::new(), &src, settings.mdm) else {
             return Ok(Event::Cancelled);
         };
-        if !path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("sdlpart"))
-        {
-            path.as_mut_os_string().push(".sdlpart");
-        }
         copy.check()?;
-        export(&src, include, &path, copy)?;
+        if let Some(spec) = &src.torrent {
+            torrent::export(spec, &path, copy)?;
+        } else {
+            save_package(&src, &settings, &path, copy)?;
+        }
         Ok(Event::Saved(path))
     } else {
-        let Some(path) = picker
-            .set_title(t("Import unfinished download"))
-            .pick_file()
-        else {
+        let Some(path) = choose_import(rfd::FileDialog::new()) else {
             return Ok(Event::Cancelled);
         };
         copy.check()?;
-        let inc = read(&path)?;
-        let s = &inc.manifest.resume;
-        let title = format!(
-            "{} — {} / {} — {}",
-            t("Choose an unused download name"),
-            sdl_engine::disk::human(s.downloaded()),
-            sdl_engine::disk::human(s.size),
-            s.url.host_str().unwrap_or_default()
-        );
-        let Some(dest) = rfd::FileDialog::new()
-            .set_title(title)
-            .set_file_name(plain_name(&s.dest)?)
-            .save_file()
-        else {
+        let mut input = regular(&path)?;
+        let mut magic = [0; 8];
+        input.read_exact(&mut magic)?;
+        if &magic == torrent::MAGIC {
+            let Some(parent) = rfd::FileDialog::new()
+                .set_title(t("Choose where to create a new torrent folder"))
+                .pick_folder()
+            else {
+                return Ok(Event::Cancelled);
+            };
+            let restored = torrent::unpack(input, &parent, copy)?;
+            return Ok(Event::Ready(Box::new(Staged::Torrent(Box::new(restored)))));
+        }
+        drop(input);
+        let inc = open_package(&path, &settings.password, settings.credentials)?;
+        let Some(dest) = choose_destination(rfd::FileDialog::new(), &inc)? else {
             return Ok(Event::Cancelled);
         };
         Ok(Event::Ready(Box::new(stage(inc, dest, copy)?)))
@@ -458,7 +659,7 @@ fn run(source: Option<Source>, include: bool, copy: &Copying) -> io::Result<Even
 
 pub struct Dialog {
     source: Option<Source>,
-    include: bool,
+    settings: Settings,
     copy: Arc<Copying>,
     rx: Option<mpsc::Receiver<io::Result<Event>>>,
     error: Option<String>,
@@ -474,7 +675,7 @@ impl Dialog {
     pub fn new(source: Option<Source>) -> Self {
         Self {
             source,
-            include: false,
+            settings: Settings::default(),
             copy: Default::default(),
             rx: None,
             error: None,
@@ -487,12 +688,12 @@ impl Dialog {
         let (tx, rx) = mpsc::channel();
         let copy = self.copy.clone();
         let source = self.source.clone();
-        let include = self.include;
+        let settings = self.settings.clone();
         let wake = ctx.clone();
         std::thread::Builder::new()
             .name("unfinished-download".into())
             .spawn(move || {
-                let _ = tx.send(run(source, include, &copy));
+                let _ = tx.send(run(source, settings, &copy));
                 wake.request_repaint();
             })?;
         self.rx = Some(rx);
@@ -529,6 +730,7 @@ impl Dialog {
         }
         let running = self.rx.is_some();
         let exporting = self.source.is_some();
+        let is_torrent = self.source.as_ref().is_some_and(|s| s.torrent.is_some());
         let title = if exporting {
             "Export unfinished download"
         } else {
@@ -536,16 +738,18 @@ impl Dialog {
         };
         let text = if let Some(error) = &self.error {
             error.clone()
+        } else if is_torrent {
+            t("Only verified pieces and torrent metadata are exported. Tracker links can contain private tokens. Keep this unencrypted package private.").into()
         } else if let Some(src) = &self.source {
             format!(
                 "{}\n{}",
                 src.dest.file_name().unwrap_or_default().to_string_lossy(),
                 t(
-                    "Signed links can grant access. Keep the package private. Cookies, headers and logins stay here."
+                    "Signed links may grant access. Use a unique passphrase of 16+ characters for private downloads or sign-in data. Site passwords stay here."
                 )
             )
         } else {
-            t("Only open packages you trust. Choose a package, then a new file name. Review the stopped download before resuming. Existing files are never replaced.").into()
+            t("Choose a trusted .sdlpart or .mdmpart and an unused destination. Review the stopped download before resuming. MDM sign-in data is ignored.").into()
         };
         let key = "unfinished-transfer";
         let extra = dialogs::grow_extra(ctx, key);
@@ -553,7 +757,7 @@ impl Dialog {
             ctx,
             key,
             title,
-            [460., 154. + extra],
+            [460., if is_torrent { 154. } else { 250. } + extra],
             false,
             winui::BG(),
             |ui, o| {
@@ -569,15 +773,68 @@ impl Dialog {
                 );
                 dialogs::grow_to(ui.ctx(), key, lines, 4);
                 let o = o + egui::vec2(0., extra);
-                if exporting {
+                if !is_torrent {
+                    if exporting {
+                        winui::checkbox(
+                            ui,
+                            o + egui::vec2(12., 78.),
+                            &mut self.settings.include,
+                            "Include referrer and description (may contain private data)",
+                            !running,
+                        );
+                    }
+                    let private = self.source.as_ref().is_some_and(|s| s.session.private);
+                    if exporting && !private {
+                        winui::checkbox(
+                            ui,
+                            o + egui::vec2(12., 103.),
+                            &mut self.settings.mdm,
+                            "Export for MDM (.mdmpart, unencrypted)",
+                            !running
+                                && self.settings.password.is_empty()
+                                && !self.settings.credentials,
+                        );
+                    }
+                    if private {
+                        winui::text(
+                            &p,
+                            o.x + 12.,
+                            o.y + 116.,
+                            t("Private download — passphrase required"),
+                            winui::TEXT(),
+                        );
+                    }
+                    let mutable = !running && !self.settings.mdm;
+                    let has_auth = self.source.as_ref().is_none_or(|s| {
+                        s.session.cookies.is_some() || !s.session.headers.is_empty()
+                    });
                     winui::checkbox(
                         ui,
-                        o + egui::vec2(12., 78.),
-                        &mut self.include,
-                        "Include referrer and description (may contain private data)",
-                        !running,
+                        o + egui::vec2(12., 130.),
+                        &mut self.settings.credentials,
+                        if exporting {
+                            "Include cookies and request headers (requires encryption)"
+                        } else {
+                            "Use encrypted cookies and request headers for this session"
+                        },
+                        mutable && has_auth,
+                    );
+                    winui::text(
+                        &p,
+                        o.x + 12.,
+                        o.y + 167.,
+                        t("Package passphrase (leave blank for an unencrypted file)"),
+                        winui::TEXT(),
+                    );
+                    winui::edit(
+                        ui,
+                        r(o, 12., 176., 436., 23.),
+                        &mut self.settings.password,
+                        mutable,
+                        true,
                     );
                 }
+                let o = o + egui::vec2(0., if is_torrent { 0. } else { 96. });
                 if running {
                     let total = self.copy.total.load(Ordering::Relaxed);
                     let done = self.copy.done.load(Ordering::Relaxed);

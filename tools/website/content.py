@@ -44,6 +44,11 @@ UNFINISHED_DOWNLOAD_PREVIEW = (
     'In the development build, stop a resumable HTTP or FTP download and choose Tasks → Export → Unfinished download. Copy the .sdlpart file to the other computer. Choose Tasks → Import → Unfinished download, pick an unused destination, and select Resume. Keep the original until you verify the completed file. Only import packages you trust. Signed links in the package may grant access.',
 )
 
+TRANSFER_OPTIONS = (
+    'Transfer saved pieces and sign-in data',
+    'In the development build, the compatibility export writes unencrypted packages. Imported logins from these packages are ignored. For private downloads or cookies, use .sdlpart with a unique passphrase of at least 16 characters. Select the sign-in option on both computers to transfer cookies and request headers. Stopped BitTorrent downloads use a separate unencrypted .sdlpart format. Only verified pieces transfer. Keep tracker links private.',
+)
+
 HELP = {
     'getting-started': ('A good place to start.', 'Get ready for your first download.', [
         ('Get the application', '[[PACKAGE_HELP]] If you already have a source checkout, follow its README to build Swoopdl on your operating system.'),
@@ -60,6 +65,7 @@ HELP = {
         ('Parallel connections', 'The engine can split a supported file into parts. A server that ignores range requests uses a single connection instead. More connections do not guarantee more speed.'),
         ('Share your bandwidth', 'Set a speed limit when you need room for calls or other applications. A remote server can also limit your transfer rate.'),
         UNFINISHED_DOWNLOAD_PREVIEW,
+        TRANSFER_OPTIONS,
         ('Resume with care', 'Keep the partial file and its saved state together. Resuming depends on server support and the original file remaining available and unchanged.')]),
     'queues-and-scheduler': ('Downloads that fit your day.', 'Group files and choose a convenient time to download.', [
         ('Create a queue', 'Put related downloads in a queue and choose how many should run at once.'),

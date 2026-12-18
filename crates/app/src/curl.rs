@@ -97,7 +97,7 @@ fn set_url(url: &mut Option<Url>, value: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn add_header(
+pub(crate) fn add_header(
     headers: &mut Vec<(String, String)>,
     name: &str,
     value: &str,

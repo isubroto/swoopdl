@@ -9068,7 +9068,7 @@ impl App {
 
     fn can_export_part(&self, item: &Item) -> bool {
         self.part_dialog.is_none()
-            && crate::partpack::exportable(item)
+            && crate::partpack::eligible(item)
             && !self.moving.iter().any(|(id, _, _)| *id == item.id)
     }
 

@@ -275,7 +275,7 @@ fn name_key(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
-fn path_key(path: &Path) -> String {
+pub(crate) fn path_key(path: &Path) -> String {
     let path = path.to_string_lossy();
     if cfg!(windows) {
         path.replace('\\', "/").to_lowercase()
@@ -673,7 +673,7 @@ fn legacy_sidecars(path: &Path) -> [PathBuf; 2] {
     })
 }
 
-fn has_files(path: &Path) -> bool {
+pub(crate) fn has_files(path: &Path) -> bool {
     [
         path.to_owned(),
         sdl_engine::state::state_path(path),
@@ -699,7 +699,7 @@ fn numbered(base: &Path, n: u64, directory: &Path) -> PathBuf {
     directory.join(format!("{}{tail}", &stem[..end]))
 }
 
-fn is_link(metadata: &std::fs::Metadata) -> bool {
+pub(crate) fn is_link(metadata: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt as _;

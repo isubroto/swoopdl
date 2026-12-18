@@ -1,4 +1,4 @@
-TOPIC: Export and restore the complete download list.
+TOPIC: Export an unfinished download and resume it on another machine.
 Implement TOPIC in this project, fully and end to end, with no stubs or TODOs.
 
 Reference: https://github.com/anefzaoui/misterdownloadmanager

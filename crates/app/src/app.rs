@@ -87,6 +87,8 @@ enum Cmd {
         ef2: bool,
     },
     ImportMetalink,
+    ExportPart,
+    ImportPart,
     BackUpList,
     RestoreList,
     CancelListBackup,
@@ -662,6 +664,7 @@ pub struct App {
     /// Redownload, asking first: the download and the question.
     confirm_redownload: Option<(u64, dialogs::Confirm)>,
     confirm_restore: Option<(crate::backup::Backup, dialogs::Confirm)>,
+    part_dialog: Option<crate::partpack::Dialog>,
     list_backup_work: Option<crate::listbackup::Work>,
     confirm_list_restore: Option<(crate::listbackup::Backup, dialogs::Confirm)>,
     /// A duplicate address asking what to do: the download already there, what was being added.
@@ -1273,6 +1276,7 @@ impl App {
             confirm_queue_delete: None,
             confirm_redownload: None,
             confirm_restore: None,
+            part_dialog: None,
             list_backup_work: None,
             confirm_list_restore: None,
             duplicate: None,
@@ -6408,6 +6412,21 @@ impl App {
             Cmd::Export { ef2 } => self.export(ef2),
             Cmd::Import { ef2 } => self.import(Some(ef2)),
             Cmd::ImportMetalink => self.import(None),
+            Cmd::ExportPart => {
+                let selected = target
+                    .and_then(|id| self.items.iter().find(|i| i.id == id))
+                    .or_else(|| self.selected_item());
+                if let Some(item) = selected.filter(|i| self.can_export_part(i)) {
+                    self.part_dialog = Some(crate::partpack::Dialog::new(Some(
+                        crate::partpack::Source::of(item),
+                    )));
+                }
+            }
+            Cmd::ImportPart => {
+                if self.part_dialog.is_none() {
+                    self.part_dialog = Some(crate::partpack::Dialog::new(None));
+                }
+            }
             Cmd::BackUpList => self.pick_list_backup(true),
             Cmd::RestoreList => self.pick_list_backup(false),
             Cmd::CancelListBackup => {
@@ -6945,6 +6964,12 @@ impl App {
                             false,
                         ),
                         I(
+                            "Unfinished download...",
+                            Cmd::ExportPart,
+                            sel.is_some_and(|i| self.can_export_part(i)),
+                            false,
+                        ),
+                        I(
                             "Download list backup...",
                             Cmd::BackUpList,
                             self.list_backup_work.is_none() && self.confirm_list_restore.is_none(),
@@ -6970,6 +6995,12 @@ impl App {
                             false,
                         ),
                         I("From &Metalink file...", Cmd::ImportMetalink, true, false),
+                        I(
+                            "Unfinished download...",
+                            Cmd::ImportPart,
+                            self.part_dialog.is_none(),
+                            false,
+                        ),
                         I(
                             "Download list backup...",
                             Cmd::RestoreList,
@@ -7524,6 +7555,12 @@ impl App {
                 ],
             ),
             Sep,
+            I(
+                "Export unfinished download...",
+                Cmd::ExportPart,
+                it.is_some_and(|i| self.can_export_part(i)),
+                false,
+            ),
             // i18n: noun: opens the download's Properties window
             I("Properties", Cmd::Properties, sel, false),
         ];
@@ -9029,6 +9066,61 @@ impl App {
         });
     }
 
+    fn can_export_part(&self, item: &Item) -> bool {
+        self.part_dialog.is_none()
+            && crate::partpack::exportable(item)
+            && !self.moving.iter().any(|(id, _, _)| *id == item.id)
+    }
+
+    fn import_part(&mut self, staged: crate::partpack::Staged) -> std::io::Result<()> {
+        let path = store::path()
+            .ok_or_else(|| std::io::Error::other("Application data folder unavailable"))?;
+        let id = self.next_id;
+        let next = id
+            .checked_add(1)
+            .ok_or_else(|| std::io::Error::other("No download IDs available"))?;
+        self.saver.flush();
+        staged.commit(id, &mut self.items, |items| {
+            store::save_to(
+                &path,
+                next,
+                items,
+                &self.list.layout(),
+                &self.settings,
+                &self.queues,
+                &self.statistics,
+            )
+        })?;
+        self.next_id = next;
+        self.view = View::All;
+        self.selection.set(id);
+        self.dirty = true;
+        Ok(())
+    }
+
+    fn poll_part(&mut self, ctx: &egui::Context) {
+        use crate::partpack::Event;
+        let Some(result) = self
+            .part_dialog
+            .as_mut()
+            .and_then(|dialog| dialog.show(ctx))
+        else {
+            return;
+        };
+        self.part_dialog = None;
+        let message = match result {
+            Event::Cancelled => return,
+            Event::Saved(path) => format!("{}\n{}", crate::i18n::t("Package saved"), path.display()),
+            Event::Ready(staged) => match self.import_part(*staged) {
+                Ok(()) => crate::i18n::t(
+                    "Imported and stopped. Choose Resume to continue. If the source changed, you may need to start again.",
+                ).into(),
+                Err(e) => e.to_string(),
+            },
+        };
+        self.notice = Some((crate::i18n::mark("Unfinished download"), message));
+    }
+
     fn pick_list_backup(&self, save: bool) {
         if self.list_backup_work.is_some() || self.confirm_list_restore.is_some() {
             return;
@@ -10107,6 +10199,7 @@ impl App {
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
+        self.poll_part(ctx);
         self.help_dialogs(ctx);
         if let Some(group) = &mut self.statistics_window
             && matches!(group.show(ctx, &self.statistics), Outcome::Closed)

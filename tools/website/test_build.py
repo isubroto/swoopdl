@@ -34,6 +34,20 @@ class WebsiteBuildTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.output = Path(self.temp.name) / 'site'
 
+    def test_unfinished_download_instructions_are_published_and_translated(self):
+        self.builder.build(self.output)
+        from content import UNFINISHED_DOWNLOAD_PREVIEW
+        title, steps = UNFINISHED_DOWNLOAD_PREVIEW
+        for page in ('news.html', 'help/connections-and-speed.html'):
+            html = (self.output / page).read_text('utf-8')
+            self.assertIn(title, html)
+            self.assertIn('.sdlpart', html)
+            self.assertIn('Tasks → Import → Unfinished download', html)
+        for code in ('bn', 'ar', 'fr'):
+            catalog = json.loads((self.output / 'locales' / f'{code}.json').read_text('utf-8'))
+            self.assertIn(title, catalog['translations'])
+            self.assertIn('.sdlpart', catalog['translations'][steps])
+
     def test_offline_build_links_to_latest_release(self):
         self.builder.build(self.output)
         download = (self.output / 'download.html').read_text('utf-8')

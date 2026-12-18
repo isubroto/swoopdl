@@ -1,5 +1,5 @@
 """Additional first-class website pages and practical help guides."""
-from content import FEATURES, HELP
+from content import FEATURES, HELP, UNFINISHED_DOWNLOAD_PREVIEW
 from localization import languages
 
 LIVE_RECORDING_PREVIEW = (
@@ -134,6 +134,7 @@ def extra_pages(write, article, icon, esc):
         'Development status', 'Swoopdl releases and platform availability.', [
             ('Published packages', '[[PACKAGE_HELP]]'),
             ('Current source version', 'The source checkout is at version [[VERSION]].'),
+            UNFINISHED_DOWNLOAD_PREVIEW,
             DOWNLOAD_LIST_BACKUP_PREVIEW,
             ARCHIVE_PREVIEW,
             ARXIV_PREVIEW,

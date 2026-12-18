@@ -79,21 +79,34 @@ impl ResumeState {
         self.shared_ed2k
     }
 
+    /// Portable packages only support regular segmented downloads.
+    pub fn portable(&self) -> bool {
+        self.version == VERSION && self.ed2k_hash.is_none() && !self.shared_ed2k && !self.final_get
+    }
+
+    /// Prepare a newly created staging file for non-contiguous ranges.
+    pub fn prepare_part(&self, file: &File) -> io::Result<()> {
+        if self.size >= crate::sparse::MIN_SIZE {
+            crate::sparse::set(file, true);
+        }
+        file.set_len(self.size)
+    }
+
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut s: ResumeState =
-            serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::decode(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Decode a bounded snapshot with the same migration and version checks as a disk resume.
+    pub fn decode(text: &[u8]) -> Result<Self, String> {
+        let mut s: ResumeState = serde_json::from_slice(text).map_err(|e| e.to_string())?;
         if let Some(v) = s.legacy_validator.take()
             && s.validators == Validators::default()
         {
             s.validators = Validators::migrate(&v, s.final_url.host_str());
         }
         if s.version != VERSION {
-            return Err(format!(
-                "{}: unsupported version {}",
-                path.display(),
-                s.version
-            ));
+            return Err(format!("unsupported version {}", s.version));
         }
         Ok(s)
     }

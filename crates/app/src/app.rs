@@ -3102,6 +3102,7 @@ impl App {
                 .is_some_and(sdl_engine::download::is_mirror_checksum)
         {
             opts.mirrors = item.mirrors.clone();
+            opts.parallel_mirrors = !item.mirrors_fallback_only;
             opts.github_mirror_bases = sdl_engine::download::github_mirror_bases_from_env();
         }
         // Resume whenever there is something to resume. If that fails, say why and keep the
@@ -3786,6 +3787,7 @@ impl App {
         item.context.referer = c.referer;
         if let Some(mirrors) = c.mirrors {
             item.mirrors = mirrors;
+            item.mirrors_fallback_only = !c.parallel_mirrors;
         }
         // "Through …" changed (#44): the next start goes the new way. The service's link is
         // dropped from the resume state: directly, it continues from the host's own address;

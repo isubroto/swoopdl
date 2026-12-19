@@ -137,6 +137,7 @@ async fn first_ready_mirror(urls: &[Url], options: Options) -> Option<(Url, Kept
 }
 
 pub(super) struct MirrorFallback {
+    primary: (Url, HeaderMap),
     dest: Destination,
     options: Options,
     github_mirrors: Vec<Url>,
@@ -181,6 +182,7 @@ impl MirrorFallback {
             let mut options = options.clone();
             options.mirrors = mirrors;
             Self {
+                primary: (primary.clone(), headers.clone()),
                 dest: dest.clone(),
                 options,
                 github_mirrors,
@@ -214,7 +216,7 @@ impl MirrorFallback {
         shared.limiter.set(self.options.speed_limit);
         shared.event("Starting with a GitHub mirror");
         match self
-            .try_mirror(&dest, url, Some(kept), shared, cancel)
+            .try_mirror(&dest, url, HeaderMap::new(), Some(kept), shared, cancel)
             .await
         {
             Ok(outcome) => Ok(Some(outcome)),
@@ -263,9 +265,28 @@ impl MirrorFallback {
         }
         let (dest, had_primary_dest) = self.destination(&shared.view.lock().unwrap())?;
         let _reservation = naming::reserve(&dest).ok_or_else(|| Error::InUse(dest.clone()))?;
-        for (index, url) in self.options.mirrors.iter().cloned().enumerate() {
-            shared.event(format!("Trying mirror {} after source failure", index + 1));
-            match self.try_mirror(&dest, url, None, &shared, &cancel).await {
+        let retry_primary = matches!(failure, Error::ChecksumMismatch(_))
+            && shared.used_mirror.load(Ordering::Relaxed);
+        let attempts = retry_primary
+            .then(|| self.primary.clone())
+            .into_iter()
+            .chain(
+                self.options
+                    .mirrors
+                    .iter()
+                    .cloned()
+                    .map(|url| (url, HeaderMap::new())),
+            );
+        for (index, (url, headers)) in attempts.enumerate() {
+            if retry_primary && index == 0 {
+                shared.event("Mixed checksum failed. Retrying the original source alone");
+            } else {
+                shared.event(format!("Trying mirror {} after source failure", index + 1));
+            }
+            match self
+                .try_mirror(&dest, url, headers, None, &shared, &cancel)
+                .await
+            {
                 Ok(outcome) => {
                     if had_primary_dest {
                         let _ = std::fs::remove_file(naming::part_path(&dest));
@@ -284,6 +305,7 @@ impl MirrorFallback {
         &self,
         dest: &Path,
         url: Url,
+        headers: HeaderMap,
         kept: Option<KeptAnswer>,
         shared: &Arc<Shared>,
         cancel: &CancellationToken,
@@ -313,11 +335,12 @@ impl MirrorFallback {
         }
         let mut options = self.mirror_options();
         options.speed_limit = shared.limiter.get();
+        options.mirrors.clear();
         let result = async {
             let outcome = run_fresh(
                 Request {
                     url,
-                    headers: HeaderMap::new(),
+                    headers,
                     dest: Destination::File(stage.path().join(name)),
                 },
                 options,

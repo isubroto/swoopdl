@@ -2201,3 +2201,172 @@ async fn a_refused_browser_agent_is_asked_again_as_sdl() {
         "{log:?}"
     );
 }
+
+fn mirror_job(
+    s: &LabServer,
+    dest: &std::path::Path,
+    mirrors: &[String],
+) -> (Request, Options, Vec<u8>) {
+    use sha2::{Digest, Sha256};
+    let mut data = vec![0; 2 << 20];
+    content::fill(17, 0, &mut data);
+    let mut opts = fast_opts();
+    opts.max_connections = 3;
+    opts.checksum = Some(sdl_engine::verify::Hash {
+        algo: sdl_engine::verify::Algo::Sha256,
+        value: Sha256::digest(&data).to_vec(),
+    });
+    opts.mirrors = mirrors.iter().map(|m| m.parse().unwrap()).collect();
+    let req = Request {
+        url: s.url("/gen/2M/main.bin?seed=17").parse().unwrap(),
+        dest: Destination::File(dest.to_owned()),
+        headers: [
+            (reqwest::header::COOKIE, "session=private".parse().unwrap()),
+            (
+                reqwest::header::AUTHORIZATION,
+                "Bearer private".parse().unwrap(),
+            ),
+            (
+                reqwest::header::REFERER,
+                "https://private.test/".parse().unwrap(),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    (req, opts, data)
+}
+
+#[tokio::test]
+async fn parallel_mirrors_transfer_overlapping_in_time_without_credentials() {
+    let primary = server("rate=2M").await;
+    let a = server("rate=1M").await;
+    let b = server("rate=1M").await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("out.bin");
+    let (req, opts, expected) = mirror_job(
+        &primary,
+        &dest,
+        &[a.url("/gen/2M/a?seed=17"), b.url("/gen/2M/b?seed=17")],
+    );
+    Download::start(req, opts).wait().await.unwrap();
+    assert_eq!(std::fs::read(dest).unwrap(), expected);
+    let mut periods = vec![];
+    for server in [&a, &b] {
+        tokio::time::timeout(SETTLE, server.settled())
+            .await
+            .unwrap();
+        let log = server.log();
+        assert!(log.iter().all(|e| e.cookie.is_none()
+            && e.authorization.is_none()
+            && e.referer.is_none()
+            && e.if_range.is_none()));
+        let part = log
+            .iter()
+            .find(|e| e.status == 206 && e.bytes_sent > 16384)
+            .unwrap();
+        periods.push((part.t_start_ms, part.t_end_ms));
+    }
+    assert!(periods[0].0 < periods[1].1 && periods[1].0 < periods[0].1);
+}
+
+#[tokio::test]
+async fn parallel_mirrors_reject_bad_samples_and_reassign_dropped_ranges() {
+    let primary = server("rate=2M").await;
+    let bad = server("").await;
+    let flaky = server("drop_after=64K").await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("out.bin");
+    let (req, opts, expected) = mirror_job(
+        &primary,
+        &dest,
+        &[
+            bad.url("/gen/2M/wrong?seed=19"),
+            bad.url("/gen/2M/whole?seed=17&no_range=1"),
+            bad.url("/gen/3M/wrong-size?seed=17"),
+            flaky.url("/gen/2M/flaky?seed=17"),
+        ],
+    );
+    Download::start(req, opts).wait().await.unwrap();
+    assert_eq!(std::fs::read(dest).unwrap(), expected);
+    bad.settled().await;
+    assert_eq!(bad.log().len(), 5);
+    assert!(flaky.log().iter().any(|e| e.outcome == "dropped"));
+}
+
+#[tokio::test]
+async fn parallel_mirrors_recheck_after_cancellation_and_respect_opt_out() {
+    let primary = server("rate=2M").await;
+    let mirror = server("rate=1M").await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("out.bin");
+    let (req, mut opts, expected) = mirror_job(&primary, &dest, &[mirror.url("/gen/2M/m?seed=17")]);
+    let dl = Download::start(req.clone(), opts.clone());
+    tokio::time::timeout(SETTLE, async {
+        while dl.snapshot().downloaded < 256 * 1024 || mirror.log().len() < 3 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    dl.cancel();
+    assert!(matches!(dl.wait().await, Err(sdl_engine::Error::Cancelled)));
+    assert!(!dest.exists());
+    mirror.settled().await;
+    let before = mirror.log().len();
+    Download::resume(
+        sdl_engine::state::state_path(&dest),
+        req.headers.clone(),
+        opts.clone(),
+    )
+    .unwrap()
+    .wait()
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), expected);
+    mirror.settled().await;
+    let after = mirror.log().len();
+    assert!(after >= before + 3);
+    opts.parallel_mirrors = false;
+    let out = Download::start(
+        Request {
+            dest: Destination::File(dir.path().join("second.bin")),
+            ..req
+        },
+        opts,
+    )
+    .wait()
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(out.path).unwrap(), expected);
+    assert_eq!(mirror.log().len(), after);
+}
+
+#[tokio::test]
+async fn parallel_mirror_corruption_outside_samples_retries_primary_alone() {
+    let primary = server("rate=2M").await;
+    let dir = tempfile::tempdir().unwrap();
+    let mirror = LabServer::start(Config {
+        files: Some(dir.path().to_owned()),
+        ..Config::default()
+    })
+    .await
+    .unwrap();
+    let dest = dir.path().join("out.bin");
+    let (req, mut opts, expected) = mirror_job(&primary, &dest, &[mirror.url("/files/copy.bin")]);
+    opts.max_connections = 2;
+    let mut corrupt = expected.clone();
+    corrupt[(1 << 20) + 16384..(2 << 20) - 16384].fill(0);
+    std::fs::write(dir.path().join("copy.bin"), corrupt).unwrap();
+    Download::start(req, opts).wait().await.unwrap();
+    assert_eq!(std::fs::read(dest).unwrap(), expected);
+    assert!(mirror.log().len() >= 4);
+    assert_eq!(
+        primary
+            .log()
+            .iter()
+            .filter(|e| e.range.is_none() && e.cookie.is_some())
+            .count(),
+        2
+    );
+}

@@ -130,6 +130,8 @@ pub struct Options {
     pub checksum: Option<crate::verify::Hash>,
     /// Ordered fallback URLs for an HTTP(S) GET with an explicit destination and checksum.
     pub mirrors: Vec<Url>,
+    /// Share range workers with verified explicit mirrors. Disable for failover only.
+    pub parallel_mirrors: bool,
     /// HTTPS proxy bases for public GitHub files with an explicit SHA-256 or SHA-512.
     pub github_mirror_bases: Vec<Url>,
     /// Reconnect a connection far slower than the others (see `SHED_*`). Beyond IDM's rule.
@@ -282,6 +284,7 @@ impl Default for Options {
             queue_limit: None,
             checksum: None,
             mirrors: Vec::new(),
+            parallel_mirrors: true,
             github_mirror_bases: Vec::new(),
             shed_slow: true,
             host_limits: None,
@@ -1147,6 +1150,7 @@ impl Download {
     {
         let cancel = CancellationToken::new();
         let shared = Arc::new(Shared {
+            used_mirror: Default::default(),
             capture: Default::default(),
             view: Mutex::new(Snapshot {
                 state: State::Probing,
@@ -1263,6 +1267,7 @@ pub async fn fetch(
 }
 
 struct Shared {
+    used_mirror: std::sync::atomic::AtomicBool,
     capture: std::sync::atomic::AtomicBool,
     view: Mutex<Snapshot>,
     repair_source: Mutex<Option<crate::repair::Source>>,
@@ -1390,6 +1395,7 @@ const REFRESH_EVERY: Duration = Duration::from_secs(120);
 
 /// What every connection needs to fetch a segment.
 struct Ctx {
+    sources: Vec<parallel::Source>,
     /// The download's client: every connection's requests go through its pool.
     client: Client,
     /// The file's version; each range request's `If-Range` is chosen from them.
@@ -1782,6 +1788,7 @@ async fn run(
 pub(crate) mod ed2k;
 pub use ed2k::{Ed2kNetwork, Ed2kOptions, Ed2kSession, Ed2kStatus};
 mod mirrors;
+mod parallel;
 mod wrapped_link;
 use mirrors::MirrorFallback;
 pub use mirrors::{github_mirror_bases_from_env, is_mirror_checksum, is_mirror_url};
@@ -1958,6 +1965,7 @@ async fn run_fresh(
         saved.final_get = opts.post.is_some() && post.is_none();
         saved.asked_as_sdl = asked_as_sdl;
         let ctx = Arc::new(Ctx {
+            sources: Vec::new(),
             client: client0.clone(),
             validators: Mutex::new(validators),
             target: Mutex::new(Target {
@@ -2164,6 +2172,7 @@ async fn run_fresh_ftp(
         );
         saved.checksum = opts.checksum.clone();
         let ctx = Arc::new(Ctx {
+            sources: Vec::new(),
             // FTP's connections are its own (`ftp`): this client's are none of the server's.
             client: client(&opts, &req.url, &AsGet::default(), &Default::default())?,
             validators: Mutex::new(validators),
@@ -2332,6 +2341,7 @@ async fn run_resume(
     let checksum = opts.checksum.clone().or_else(|| saved.checksum.clone());
     let web_page_ok = expects_web_page(&dest, saved.content_type.as_deref());
     let ctx = Arc::new(Ctx {
+        sources: Vec::new(),
         client,
         validators: Mutex::new({
             let mut v = saved.validators.clone();
@@ -2507,7 +2517,7 @@ fn finish(
 /// Run the connections with the resume state saved every `save_interval`, and once more when
 /// they stop. The state file is removed when the download completes.
 async fn segmented(
-    ctx: Arc<Ctx>,
+    mut ctx: Arc<Ctx>,
     mut saved: ResumeState,
     first: Option<Body>,
 ) -> Result<(), Error> {
@@ -2518,6 +2528,9 @@ async fn segmented(
         took: Duration::ZERO,
     };
     save_state(&ctx, &mut saved, &path, &mut synced, true).await?;
+    if let Some(unique) = Arc::get_mut(&mut ctx) {
+        unique.sources = parallel::verify(unique, &saved).await?;
+    }
     let interval = ctx.opts.save_interval;
     let result = {
         // Saves until told to stop or a save fails (resolving to that error). It stops only
@@ -3180,17 +3193,33 @@ async fn worker(ctx: Arc<Ctx>, id: WorkerId, mut first: Option<Body>) -> Result<
         } else {
             a.written.min(ctx.opts.verify_overlap)
         };
-        let result = match first.take() {
-            Some(body) if a.from == 0 => Ok(body),
-            Some(_) => Err(Error::BadRange(
+        let source = if whole {
+            None
+        } else {
+            parallel::source_for(id, &ctx.sources)
+        };
+        let result = match (first.take(), source) {
+            (None, Some(source)) => {
+                ctx.shared.used_mirror.store(true, Ordering::Relaxed);
+                source.range(&ctx, a.from - overlap, a.to).await
+            }
+            (Some(body), _) if a.from == 0 => Ok(body),
+            (Some(_), _) => Err(Error::BadRange(
                 "probe segment no longer starts at 0".into(),
             )),
-            None => request(&ctx, &target, a.from - overlap, a.to).await,
+            (None, None) => request(&ctx, &target, a.from - overlap, a.to).await,
         };
         let result = match result {
             Ok(body) => receive(&ctx, id, body, a.from, a.to, overlap, whole).await,
             Err(e) => Err(e),
         };
+        if let (Some(source), Err(error)) = (source, &result)
+            && parallel::mirror_fault(error)
+        {
+            ctx.shared.with_planner(|p| p.release(id));
+            source.drop_from(&ctx);
+            continue;
+        }
         match result {
             Ok(Some(end)) => {
                 failures = 0;

@@ -19,6 +19,7 @@ pub struct Changes {
     /// A new address for a download that isn't finished (Refresh download address).
     pub address: Option<url::Url>,
     pub mirrors: Option<Vec<url::Url>>,
+    pub parallel_mirrors: bool,
     /// Move the file (finished) or its destination (not started) into this folder.
     pub move_to: Option<PathBuf>,
     /// "Through …" changed (#44): downloaded directly (true) or through the account again.
@@ -29,6 +30,7 @@ pub struct Properties {
     pub id: u64,
     address: String,
     mirror_urls: String,
+    parallel_mirrors: bool,
     mirrors: Option<Vec<url::Url>>,
     description: String,
     referer: String,
@@ -55,6 +57,7 @@ impl Properties {
                 .collect::<Vec<_>>()
                 .join("\n"),
             mirrors: None,
+            parallel_mirrors: !item.mirrors_fallback_only,
             description: item.description.clone(),
             referer: item.context.referer.clone().unwrap_or_default(),
             login,
@@ -82,7 +85,7 @@ impl Properties {
             ctx,
             &format!("properties-{}", self.id),
             "File Properties",
-            [477.0, if mirror_editor(item) { 531.0 } else { 420.0 }],
+            [477.0, if mirror_editor(item) { 559.0 } else { 420.0 }],
             false,
             LIGHT_BG(),
             |ui, o| self.body(ui, o, icons, item),
@@ -101,6 +104,7 @@ impl Properties {
                         .then(|| (self.login.clone(), self.password.clone())),
                     address,
                     mirrors: self.mirrors.take(),
+                    parallel_mirrors: self.parallel_mirrors,
                     move_to: self.move_to.take(),
                     direct: (self.direct != item.direct).then_some(self.direct),
                 })
@@ -492,10 +496,18 @@ impl Properties {
                 editable,
             )
             .has_focus();
+            winui::checkbox_light_until(
+                ui,
+                o + vec2(11.0, 510.0),
+                &mut self.parallel_mirrors,
+                crate::i18n::t("Download parts from verified mirrors in parallel"),
+                editable,
+                Some(o.x + 467.0),
+            );
             fit(
                 ui,
                 11.0,
-                520.0,
+                548.0,
                 crate::i18n::t("Set a trusted SHA-256 or SHA-512 hash in Verify checksum."),
             );
         }

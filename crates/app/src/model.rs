@@ -381,6 +381,8 @@ pub struct Item {
     pub scan_pending: Option<crate::scanner::Pending>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirrors: Vec<Url>,
+    #[serde(default)]
+    pub mirrors_fallback_only: bool,
     /// When the download was added ("Added" column), as `Last Try Date` is written. Downloads
     /// added before the column existed have none.
     #[serde(default)]
@@ -773,6 +775,7 @@ impl Item {
             scan_result: None,
             scan_pending: None,
             mirrors: Vec::new(),
+            mirrors_fallback_only: false,
             added: Some(now_stamp()),
             own_limit: None,
             video: None,

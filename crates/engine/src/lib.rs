@@ -4,6 +4,7 @@ pub mod crawl_fetch;
 pub mod disk;
 pub mod dns;
 pub mod download;
+pub mod siterules;
 pub mod folder;
 pub mod ftp;
 pub mod hosts;

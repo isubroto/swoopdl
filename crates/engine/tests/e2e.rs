@@ -2528,3 +2528,109 @@ async fn page_renewal_mid_transfer_after_dropped_connection() {
     assert!(log.iter().any(|e| e.outcome == "expired"));
     page.await.unwrap();
 }
+
+fn site_request() -> (reqwest::header::HeaderMap, Options) {
+    let mut headers = Default::default();
+    let mut opts = fast_opts();
+    let rule = sdl_engine::siterules::SiteRule {
+        headers: vec![("Referer".into(), "https://rules.test/".into())],
+        user_agent: "RuleAgent/1".into(),
+        connections: Some(2),
+        proxy: Some(String::new()),
+        ..Default::default()
+    };
+    rule.apply(&mut headers, &mut opts, 32);
+    assert_eq!(opts.max_connections, 2);
+    assert!(matches!(opts.proxy, sdl_engine::Proxy::None));
+    (headers, opts)
+}
+
+#[tokio::test]
+async fn site_rule_requests_and_redirects() {
+    let s = server("").await;
+    let dir = tempfile::tempdir().unwrap();
+    let (headers, opts) = site_request();
+    let url = s.url("/gen/4M/rules.bin?seed=7").parse().unwrap();
+    let out = Download::start(
+        Request {
+            url,
+            headers,
+            dest: Destination::Dir(dir.path().into()),
+        },
+        opts,
+    )
+    .wait()
+    .await
+    .unwrap();
+    let mut want = vec![0; 4 << 20];
+    content::fill(7, 0, &mut want);
+    assert!(std::fs::read(out.path).unwrap() == want);
+    tokio::time::timeout(SETTLE, s.settled()).await.unwrap();
+    assert!(!s.log().is_empty());
+    assert!(
+        s.log()
+            .iter()
+            .all(|e| e.user_agent.as_deref() == Some("RuleAgent/1")
+                && e.referer.as_deref() == Some("https://rules.test/"))
+    );
+    s.clear_log();
+    let target = format!("http://localhost:{}/gen/2M/cdn.bin?seed=3", s.addr().port());
+    let (headers, opts) = site_request();
+    let url = s.url(&redirect_path(&target)).parse().unwrap();
+    Download::start(
+        Request {
+            url,
+            headers,
+            dest: Destination::Dir(dir.path().into()),
+        },
+        opts,
+    )
+    .wait()
+    .await
+    .unwrap();
+    tokio::time::timeout(SETTLE, s.settled()).await.unwrap();
+    assert!(!s.log().is_empty());
+    assert!(
+        s.log()
+            .iter()
+            .all(|e| e.user_agent.as_deref() != Some("RuleAgent/1")
+                && e.referer.as_deref() != Some("https://rules.test/"))
+    );
+}
+
+#[tokio::test]
+async fn site_rule_stopped_edit_preserves_partial() {
+    let s = server("rate=1M").await;
+    let (_dir, state) = paused(&s, "/gen/8M/edit.bin?seed=7").await;
+    let mut saved = sdl_engine::state::ResumeState::load(&state).unwrap();
+    let original = saved.validators.clone();
+    saved.validators = Default::default();
+    saved.write(&state).unwrap();
+    let before = std::fs::read(&state).unwrap();
+    let (headers, opts) = site_request();
+    assert!(matches!(
+        Download::resume(state.clone(), headers, opts)
+            .unwrap()
+            .wait()
+            .await,
+        Err(sdl_engine::Error::BadState(_))
+    ));
+    assert_eq!(std::fs::read(&state).unwrap(), before);
+    saved.validators = original;
+    saved.write(&state).unwrap();
+    s.clear_log();
+    let (headers, opts) = site_request();
+    let out = Download::resume(state, headers, opts)
+        .unwrap()
+        .wait()
+        .await
+        .unwrap();
+    let mut want = vec![0; 8 << 20];
+    content::fill(7, 0, &mut want);
+    assert!(std::fs::read(out.path).unwrap() == want);
+    assert!(
+        s.log()
+            .iter()
+            .all(|e| e.user_agent.as_deref() == Some("RuleAgent/1"))
+    );
+}

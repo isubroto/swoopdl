@@ -7423,6 +7423,7 @@ dependencies = [
  "sdl-ipc",
  "sdl-tools",
  "sdl-torrent",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

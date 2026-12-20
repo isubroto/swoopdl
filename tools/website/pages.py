@@ -77,6 +77,7 @@ GUIDES = {
     'guide-resume-broken-download': ('Pick up where you left off.', 'Give an interrupted file another chance.', [
         ('Keep the partial file', 'Do not delete or move the partial download and its saved state. Swoopdl uses that information to continue a supported transfer.'),
         ('Check the original source', 'Confirm that the original link still works and the file has not changed. Refresh an expired link using the original source.'),
+        ('Edit connection settings', 'In the development build, open Options > Connection > Site rules to set request headers and User-Agent by site. For one stopped HTTP or HTTPS download, open File Properties > Connection. Keep secrets out of these plain-text fields.'),
         ('Choose resume', 'Select the download and resume it. If the server cannot resume or the source changed, you may need a new transfer.')]),
     'guide-find-in-long-list': ('Find that one file.', 'Keep a long download list useful.', [
         ('Use the list search', 'Search for a recognizable part of the file name. Check categories and completion state if the file is not immediately visible.'),

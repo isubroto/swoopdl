@@ -12,6 +12,7 @@ use crate::winui::{self, ButtonKind, LIGHT_BG, LIGHT_TEXT, r, text};
 
 /// What OK changes.
 pub struct Changes {
+    pub connection: Option<sdl_engine::siterules::SiteRule>,
     pub id: u64,
     pub description: String,
     pub referer: Option<String>,
@@ -28,6 +29,8 @@ pub struct Changes {
 }
 
 pub struct Properties {
+    connection: Option<sdl_engine::siterules::SiteRule>,
+    editor: Option<crate::options::requests::Edit>,
     pub id: u64,
     address: String,
     renew_from_page: bool,
@@ -51,6 +54,15 @@ impl Properties {
         let (login, password) = item.login.clone().unwrap_or_default();
         Properties {
             id: item.id,
+            connection: item
+                .connection
+                .clone()
+                .filter(|rule| rule.site == item.url.origin().ascii_serialization())
+                .map(|mut rule| {
+                    rule.site.clear();
+                    rule
+                }),
+            editor: None,
             address: item.url.to_string(),
             mirror_urls: item
                 .mirrors
@@ -83,7 +95,23 @@ impl Properties {
         ctx: &egui::Context,
         icons: &mut ShellIcons,
         item: &Item,
+        limit: u32,
     ) -> Outcome<Changes> {
+        if let Some(edit) = &mut self.editor {
+            if item.live.is_some() || item.status == Status::Complete {
+                self.editor = None;
+            } else {
+                match edit.show(ctx, limit) {
+                    Outcome::Open => return Outcome::Open,
+                    Outcome::Done(mut rules) => {
+                        self.connection = rules.pop().filter(|r| *r != Default::default())
+                    }
+                    Outcome::Closed => {}
+                }
+                self.editor = None;
+                return Outcome::Open;
+            }
+        }
         let outcome = window(
             ctx,
             &format!("properties-{}", self.id),
@@ -100,6 +128,7 @@ impl Properties {
                     .filter(|u| *u != item.url);
                 let referer = self.referer.trim();
                 Outcome::Done(Changes {
+                    connection: self.connection.clone(),
                     id: self.id,
                     description: self.description.clone(),
                     referer: (!referer.is_empty()).then(|| referer.to_owned()),
@@ -473,6 +502,23 @@ impl Properties {
         if open && complete {
             crate::dialogs::open_file(&item.dest);
         }
+        if editable
+            && connection_editor(item)
+            && winui::button_light(
+                ui,
+                r(o, 11.0, 390.0, 139.0, 21.0),
+                "Connection...",
+                ButtonKind::Normal,
+                false,
+            )
+            .clicked()
+        {
+            self.editor = Some(crate::options::requests::Edit::download(
+                self.id,
+                self.connection.as_ref(),
+            ));
+            return Outcome::Open;
+        }
         if item.torrent.is_some()
             && winui::button_light(
                 ui,
@@ -574,8 +620,11 @@ impl Properties {
 }
 
 fn mirror_editor(item: &Item) -> bool {
+    connection_editor(item) && item.context.post.is_none()
+}
+
+pub(crate) fn connection_editor(item: &Item) -> bool {
     matches!(item.url.scheme(), "http" | "https")
-        && item.context.post.is_none()
         && item.video.is_none()
         && item.gallery.is_none()
         && item.zip_pick.is_none()

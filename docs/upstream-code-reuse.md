@@ -63,13 +63,15 @@ SwoopDL adapted the [same-file matcher and tests](https://github.com/anefzaoui/m
 
 [Page recovery](../crates/engine/src/download/renewal.rs) uses the saved Referer when enabled in Properties. After direct recovery fails, one worker reads up to 256 KiB of HTML without forwarding download headers. It looks for the same path with a fresh query or a matching filename on the same origin. A one-byte range probe must match the total size and strong ETag. Without a strong ETag, recovery requires a trusted SHA-256 or SHA-512 checksum. Existing range, overlap and final checksum checks still apply. POST, guarded captures and debrid transfers are excluded. A refused replacement can be retried manually via Refresh download address.
 
+### Site rules and stopped-download connection settings
+
+Swoopdl adapted [site matching, first-match selection, proxy parsing and header validation](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656/crates/ipc/src/siterules.rs) and [request overrides](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656/crates/app/src/requestedit.rs) under GPL-3.0-or-later. The CLI uses the existing workspace Serde dependency (MIT or Apache-2.0) to read settings without loading download history.
+
+In Options > Connection > Site rules, put narrow patterns before broad ones. Each field and header takes its first match. Use `*.example.org` for subdomains or `https://example.org:8443` for one endpoint. File Properties > Connection overrides the matching rules for that HTTP(S) download. Blank fields inherit defaults. CLI `--connections` and explicit headers take precedence.
+
+Header values are stored in plain text. Use Sites Logins for credentials. Transport headers, cookies and authentication headers are reserved. The engine strips rule headers on cross-origin redirects. Changed request fields require a strong ETag or checksum to resume partial data. Restore the previous settings if validation fails.
+
 ## Pending ports
-
-### Download engine and recovery
-
-| MDM capability | Upstream source and tests | Reuse scope |
-| --- | --- | --- |
-| Set request headers and User-Agent by site. Edit connection settings for a stopped download. | [`crates/ipc/src/siterules.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/ipc/src/siterules.rs) · [`crates/app/src/requestedit.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/requestedit.rs) · [site-rule patch](https://github.com/anefzaoui/misterdownloadmanager/commit/df75212) · [proxy follow-up](https://github.com/anefzaoui/misterdownloadmanager/commit/54c6c00) | Reuse matching and override logic. Wire the rules into SDL downloads, CLI, and resume validation. |
 
 ### Torrents and integrations
 

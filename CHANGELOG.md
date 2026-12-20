@@ -8,6 +8,9 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Added
 
+- HTTP and HTTPS downloads now support ordered site rules for request headers, User-Agent, connections and proxy selection. Open Options > Connection > Site rules. The CLI reads saved rules on start and resume. Explicit CLI arguments take precedence.
+- Open File Properties > Connection on a stopped download to override those fields. Changing headers on a partial download requires a strong ETag or checksum. Keep secrets out of these plain-text fields.
+
 - Select several files in **Download File Info → Preview** for a remote ZIP. Download now or queue them as one job. Resume verifies saved files and restarts the interrupted entry. Existing files with conflicting contents stay untouched.
 
 - Stopped HTTP downloads now have a **Renew expired links from the Referer page** option in Properties. Enter the original page in Referer and resume. If a range request fails because the link expired, SwoopDL checks that page for a replacement on the file's original origin. Renewal requires a matching size and a strong ETag or a trusted SHA-256 or SHA-512 checksum.

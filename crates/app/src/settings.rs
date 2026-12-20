@@ -127,6 +127,7 @@ pub struct Settings {
     pub ed2k: sdl_engine::Ed2kOptions,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub host_profiles: Vec<HostProfile>,
+    pub site_rules: Vec<sdl_engine::siterules::SiteRule>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub creators: Vec<crate::creators::Profile>,
     /// Hub browser preferences; never includes a token.
@@ -524,6 +525,7 @@ impl Default for Settings {
             scanner_program: String::new(),
             conn_exceptions: Vec::new(),
             host_profiles: Vec::new(),
+            site_rules: Vec::new(),
             proxy_from_browser: true,
             proxy_mode: 0,
             proxy_script: String::new(),

@@ -1,4 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Import FTP folders and HTTP directory indexes into Link Grabber.
+TOPIC:read upstream-code-reuse.md and work on Set request headers and User-Agent by site. Edit connection settings for a stopped download.
 Implement TOPIC end to end. No stubs, no TODOs.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 

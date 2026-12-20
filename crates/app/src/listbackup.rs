@@ -43,6 +43,10 @@ impl Serialize for Rows<'_> {
             if item.status == Status::Downloading {
                 row["status"] = "Stopped".into();
             }
+            // Request overrides can contain private header values and proxy addresses.
+            if let Some(fields) = row.as_object_mut() {
+                fields.remove("connection");
+            }
             scrub_logins(&mut row);
             seq.serialize_element(&row)?;
         }

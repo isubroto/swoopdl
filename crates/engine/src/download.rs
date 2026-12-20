@@ -93,6 +93,8 @@ pub struct Options {
     /// The first retry is immediate (as IDM, lab S5); then this delay, doubling, capped at 30 s.
     pub retry_delay: Duration,
     pub user_agent: String,
+    /// Custom request fields must stay on their original origin.
+    pub scoped_request: bool,
     /// Asked with instead of `user_agent` when the server refuses the first request with 403
     /// (#372): a browser's User-Agent on a connection that isn't a browser's trips some sites'
     /// bot checks (Cloudflare, seen on a public PDF), while SDL's own passes. Set when
@@ -272,6 +274,7 @@ impl Default for Options {
             max_retries: 5,
             retry_delay: Duration::from_secs(1),
             user_agent: DEFAULT_USER_AGENT.to_owned(),
+            scoped_request: false,
             agent_fallback: None,
             decode_raw_deflate: false,
             save_interval: Duration::from_secs(2),
@@ -600,6 +603,13 @@ impl From<disk::Refusal> for Error {
 /// hosts (`sites::same_party`: a Drive link's cookies go to Drive's file host).
 pub(crate) fn scoped_headers(headers: &HeaderMap, from: &Url, to: &Url) -> HeaderMap {
     let mut h = headers.clone();
+    if from.origin() != to.origin() {
+        for (name, value) in headers {
+            if value.is_sensitive() {
+                h.remove(name);
+            }
+        }
+    }
     let same_host = (from.host_str() == to.host_str()
         && from.port_or_known_default() == to.port_or_known_default())
         || sites::same_party(from, to);
@@ -1734,12 +1744,21 @@ fn client_builder(
         Some(_) => as_get.policy(),
         None => get_policy(),
     };
-    let builder = if route.is_any() {
+    let scoped = opts.scoped_request;
+    let builder = if route.is_any() && !scoped {
         builder.redirect(inner)
     } else {
         let route = route.clone();
         let stay_here = to_this_computer && !through_local_proxy;
         builder.redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if scoped
+                && attempt
+                    .previous()
+                    .last()
+                    .is_some_and(|u| u.origin() != attempt.url().origin())
+            {
+                return attempt.stop();
+            }
             let refused = net::check_url(&route, attempt.url()).err().or_else(|| {
                 (stay_here && !net::is_this_computer(attempt.url().host_str().unwrap_or(""))).then(
                     || net::NetError::Unbound {
@@ -1816,6 +1835,23 @@ mod wrapped_link;
 use mirrors::MirrorFallback;
 pub use mirrors::{github_mirror_bases_from_env, is_mirror_checksum, is_mirror_url};
 
+fn request_digest(headers: &HeaderMap) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut fields: Vec<_> = headers.iter().filter(|(_, v)| v.is_sensitive()).collect();
+    if fields.is_empty() {
+        return None;
+    }
+    fields.sort_by_key(|(k, _)| k.as_str());
+    let mut hash = Sha256::new();
+    for (name, value) in fields {
+        hash.update(name.as_str());
+        hash.update([0]);
+        hash.update(value.as_bytes());
+        hash.update([0]);
+    }
+    Some(hex::encode(hash.finalize()))
+}
+
 async fn run_fresh(
     req: Request,
     opts: Options,
@@ -1829,6 +1865,7 @@ async fn run_fresh(
         opts.parallel_mirrors = false;
     }
     // The first request had to give up the browser's User-Agent (#372).
+    let digest = request_digest(&req.headers);
     let mut asked_as_sdl = false;
     shared.limiter.set(opts.speed_limit);
     let (shared, cancel) = (&shared, &cancel);
@@ -1990,6 +2027,7 @@ async fn run_fresh(
         saved.checksum = checksum.clone();
         saved.final_get = opts.post.is_some() && post.is_none();
         saved.asked_as_sdl = asked_as_sdl;
+        saved.request_digest = digest;
         let ctx = Arc::new(Ctx {
             sources: Vec::new(),
             client: client0.clone(),
@@ -2260,6 +2298,14 @@ async fn run_resume(
             .check_url(&saved.final_url)
             .map_err(Error::BadState)?;
     }
+    let changed_request =
+        saved.downloaded() > 0 && saved.request_digest != request_digest(&headers);
+    if changed_request {
+        if saved.validators.etag.is_none() && saved.checksum.is_none() && opts.checksum.is_none() {
+            return Err(Error::BadState("Request headers changed without a strong ETag or checksum. Restore the previous settings to resume.".into()));
+        }
+        opts.scoped_request = true;
+    }
     if saved.asked_as_sdl
         && let Some(agent) = opts.agent_fallback.take()
     {
@@ -2312,6 +2358,14 @@ async fn run_resume(
         Some((url, h)) => (url.clone(), as_get.contains(&url), Some(h)),
         None => (saved.final_url.clone(), saved.final_get, None),
     };
+    if changed_request
+        && saved.checksum.is_none()
+        && opts.checksum.is_none()
+        && (saved.validators.etag_host.as_deref() != url.host_str()
+            || saved.final_url.origin() != url.origin())
+    {
+        return Err(Error::FileChanged);
+    }
     let origin = (saved.url != url).then(|| (saved.url.clone(), headers.clone()));
     // Credentials stay with the host they were given for (the refresh's own way there scoped
     // them as it went).
@@ -2787,10 +2841,16 @@ async fn get(
             && party_hops < MAX_REDIRECTS
             && let Some(next) = header_str(resp.headers(), header::LOCATION)
                 .and_then(|l| from.join(l).ok())
-                .filter(|next| sites::same_party(&from, next))
+                .filter(|next| {
+                    sites::same_party(&from, next)
+                        || (headers.values().any(HeaderValue::is_sensitive)
+                            && matches!(next.scheme(), "http" | "https"))
+                })
         {
             headers = scoped_headers(&scoped_headers(&headers, &url, &from), &from, &next);
-            if !(from.scheme() == "https" && next.scheme() != "https") {
+            if sites::same_party(&from, &next)
+                && !(from.scheme() == "https" && next.scheme() != "https")
+            {
                 add_cookies(&mut headers, &set_cookies(resp.headers()));
             }
             url = next;
@@ -3481,7 +3541,7 @@ async fn request(ctx: &Ctx, target: &Target, from: u64, to: u64) -> Result<Body,
     match resp.status() {
         StatusCode::PARTIAL_CONTENT => {
             // Some servers ignore If-Range. Check the renewed source on every range.
-            if target.from_page
+            if (target.from_page || ctx.opts.scoped_request)
                 && (resp.url().origin() != target.url.origin()
                     || if_range.as_ref().is_some_and(|sent| {
                         sent.as_bytes().starts_with(b"\"")

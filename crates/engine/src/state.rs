@@ -46,6 +46,9 @@ pub struct ResumeState {
     /// browser's User-Agent (#372): a resume asks the same way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asked_as_sdl: bool,
+    /// Representation-selecting site or download overrides, without their values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_digest: Option<String>,
     /// A POST download (`Options::post`, its body not stored) whose redirects turned it into
     /// a GET (301, 302, 303): `final_url` is asked with GET.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -81,6 +84,7 @@ impl ResumeState {
             checksum: None,
             used_mirror: false,
             asked_as_sdl: false,
+            request_digest: None,
             final_get: false,
             ed2k_hash: None,
             shared_ed2k: false,

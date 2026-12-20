@@ -18,6 +18,7 @@ use crate::winui::{
 
 mod ed2k;
 mod host_profiles;
+pub(crate) mod requests;
 
 pub const DUPLICATE: [&str; 4] = [
     crate::i18n::mark("Show a dialog and ask what to do."),
@@ -41,6 +42,7 @@ enum Sub {
     /// Connection → New / Edit exception: (row, server, number).
     Exception(Option<usize>, String, String),
     HostProfiles(host_profiles::Edit),
+    SiteRules(requests::Edit),
     Ed2k(ed2k::Edit),
     Scanner(String),
     /// General → Download panels → Edit...: (the button over videos on, the sites it stays off).
@@ -2128,10 +2130,14 @@ impl OptionsDialog {
 
     /// Opens the profile editor on either Connection layout.
     fn profile_button(&mut self, ui: &mut Ui, rect: Rect) {
+        let rules = Rect::from_min_max(rect.min + vec2(rect.width() - 90.0, 0.0), rect.max);
+        if winui::button_light(ui, rules, "Site rules", ButtonKind::Normal, false).clicked() {
+            self.sub = Some(Sub::SiteRules(requests::Edit::sites(&self.s.site_rules)));
+        }
         if winui::button_light(
             ui,
-            rect,
-            "Per-host download profiles",
+            Rect::from_min_max(rect.min, rect.max - vec2(95.0, 0.0)),
+            "Host profiles",
             ButtonKind::Normal,
             false,
         )
@@ -5603,6 +5609,11 @@ impl OptionsDialog {
                     Outcome::Closed => {}
                 }
             }
+            Sub::SiteRules(mut edit) => match edit.show(ctx, self.s.connection_limit()) {
+                Outcome::Open => self.sub = Some(Sub::SiteRules(edit)),
+                Outcome::Done(rules) => self.s.site_rules = rules,
+                Outcome::Closed => {}
+            },
             Sub::HostProfiles(mut edit) => {
                 match edit.show(ctx, &self.queue_names, self.s.connection_limit()) {
                     Outcome::Open => self.sub = Some(Sub::HostProfiles(edit)),

@@ -2880,10 +2880,26 @@ impl App {
             ..Options::default()
         };
         self.settings.apply_host_transfer(url, context, &mut opts);
+        if matches!(url.scheme(), "http" | "https") {
+            sdl_engine::siterules::for_url(&self.settings.site_rules, url).apply(
+                &mut headers,
+                &mut opts,
+                self.settings.connection_limit(),
+            );
+        }
         if let Some(priority) = &mut opts.priority {
             priority.aggregate_rate = Some(self.download_rate.clone());
         }
         RequestParts { headers, opts }
+    }
+
+    fn apply_connection(&self, item: &Item, headers: &mut HeaderMap, opts: &mut Options) {
+        if crate::properties::connection_editor(item)
+            && let Some(rule) = &item.connection
+            && rule.site == item.url.origin().ascii_serialization()
+        {
+            rule.apply(headers, opts, self.settings.connection_limit());
+        }
     }
 
     /// Before a download starts: into a free place of its own if its own is another row's
@@ -3010,6 +3026,9 @@ impl App {
             mut headers,
             mut opts,
         } = self.request_parts(&url, login.as_ref(), &context, direct);
+        if let Some(item) = self.items.iter().find(|i| i.id == id) {
+            self.apply_connection(item, &mut headers, &mut opts);
+        }
         let site = self
             .items
             .iter()
@@ -3823,6 +3842,15 @@ impl App {
     /// File Properties → OK.
     fn apply_properties(&mut self, c: crate::properties::Changes) {
         let Some(item) = self.item(c.id) else { return };
+        if item.live.is_none()
+            && item.status != Status::Complete
+            && crate::properties::connection_editor(item)
+        {
+            item.connection = c.connection.map(|mut rule| {
+                rule.site = item.url.origin().ascii_serialization();
+                rule
+            });
+        }
         item.description = c.description;
         item.login = c.login;
         item.context.referer = c.referer;
@@ -3852,6 +3880,9 @@ impl App {
             });
         }
         if let Some(url) = c.address {
+            if url.origin() != item.url.origin() {
+                item.connection = None;
+            }
             // Refresh download address: the resume state follows, so the download continues
             // from the new address (its size and validators still have to match).
             let state = sdl_engine::state::state_path(&item.dest);
@@ -6616,8 +6647,9 @@ impl App {
         }) else {
             return;
         };
-        let request =
+        let mut request =
             self.request_parts(&item.url, item.login.as_ref(), &item.context, item.direct);
+        self.apply_connection(item, &mut request.headers, &mut request.opts);
         self.start_archive_job(crate::archive_check::Job {
             id: item.id,
             ids: vec![item.id],
@@ -9972,8 +10004,9 @@ impl App {
                 && !self.moving.iter().any(|(id, _, _)| *id == item.id)
         });
         if let Some(item) = next {
-            let parts =
+            let mut parts =
                 self.request_parts(&item.url, item.login.as_ref(), &item.context, item.direct);
+            self.apply_connection(item, &mut parts.headers, &mut parts.opts);
             self.file_refresh = Some(crate::file_refresh::Active::start(
                 item, parts, scanner, &self.rt, ctx,
             ));
@@ -10574,7 +10607,7 @@ impl App {
             let Some(item) = items.iter().find(|i| i.id == pr.id) else {
                 return false;
             };
-            match pr.show(ctx, icons, item) {
+            match pr.show(ctx, icons, item, self.settings.connection_limit()) {
                 Outcome::Open => {
                     if pr.take_files_requested() {
                         files_requested.push(pr.id);

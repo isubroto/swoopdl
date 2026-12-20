@@ -385,6 +385,8 @@ pub struct Item {
     pub mirrors_fallback_only: bool,
     #[serde(default)]
     pub renew_from_page: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<sdl_engine::siterules::SiteRule>,
     /// When the download was added ("Added" column), as `Last Try Date` is written. Downloads
     /// added before the column existed have none.
     #[serde(default)]
@@ -786,6 +788,7 @@ impl Item {
             mirrors: Vec::new(),
             mirrors_fallback_only: false,
             renew_from_page: false,
+            connection: None,
             added: Some(now_stamp()),
             own_limit: None,
             video: None,

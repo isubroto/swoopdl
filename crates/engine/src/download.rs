@@ -1124,6 +1124,10 @@ impl Download {
                         )
                         .await;
                     }
+                    sh.used_mirror.store(saved.used_mirror, Ordering::Relaxed);
+                    if opts.checksum.is_none() && saved.used_mirror {
+                        opts.checksum.clone_from(&saved.checksum);
+                    }
                     let fallback = MirrorFallback::new(
                         &saved.url,
                         &Destination::File(saved.dest.clone()),
@@ -1802,6 +1806,9 @@ async fn run_fresh(
     display_dest: Option<&Path>,
 ) -> Result<Outcome, Error> {
     let mut opts = opts;
+    if !matches!(req.dest, Destination::File(_)) {
+        opts.parallel_mirrors = false;
+    }
     // The first request had to give up the browser's User-Agent (#372).
     let mut asked_as_sdl = false;
     shared.limiter.set(opts.speed_limit);
@@ -2522,6 +2529,12 @@ async fn segmented(
     first: Option<Body>,
 ) -> Result<(), Error> {
     let path = state_path(&saved.dest);
+    if ctx.opts.parallel_mirrors
+        && !ctx.opts.mirrors.is_empty()
+        && ctx.opts.checksum.as_ref().is_some_and(is_mirror_checksum)
+    {
+        saved.checksum.clone_from(&ctx.opts.checksum);
+    }
     let mut synced = Synced {
         at: std::time::Instant::now(),
         bytes: 0,
@@ -2626,6 +2639,7 @@ async fn save_state(
     force: bool,
 ) -> Result<(), Error> {
     let segments = ctx.shared.with_planner(|p| p.save());
+    saved.used_mirror |= ctx.shared.used_mirror.load(Ordering::Relaxed);
     let validators = ctx.validators.lock().unwrap().clone();
     let target = ctx.target();
     let (final_url, final_get) = (target.url, ctx.opts.post.is_some() && target.post.is_none());

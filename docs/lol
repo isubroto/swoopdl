@@ -1,34 +1,38 @@
-TOPIC: Fetch parts of one file from multiple verified mirrors at once.
-Implement TOPIC in this project, fully and end to end, with no stubs or TODOs.
+TOPIC:read upstream-code-reuse.md and work on Renew expired links from their original page.
+Implement TOPIC end to end. No stubs, no TODOs.
+Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 
-Reference: https://github.com/anefzaoui/misterdownloadmanager
+TOKEN RULES (follow strictly)
+- Don't read whole files or dirs. Use `rg`/`grep -n` to locate, then read only the needed line ranges.
+- Fetch mdm once: `git clone --depth 1` to .tmp/mdm-ref (skip if it exists). Read only mirror/segment/download-related files. If you can't get it, stop and list the mdm files you need.
+- Don't re-read files you already read or just edited.
+- Batch edits. No explanatory prose between tool calls.
+- Run quiet and trim output:
+  `cargo test -q 2>&1 | tail -40`
+  `cargo clippy -q -- -D warnings 2>&1 | tail -40`
+  frontend build: `... 2>&1 | tail -30`
+- Run only the affected tests while iterating (`cargo test -q <name>`). Run the full suite once at the end.
+- Max 3 fix attempts per failure, then stop and report it.
+- Final report ≤ 30 lines.
 
-1. Study first
-   - Read our related code and mdm's implementation.
-   - If you can't find or open mdm's code, stop and tell me needed files of mdm.
-   - Show a short plan with scope and edge cases, then continue without waiting.
+1. PLAN (≤15 lines, then continue without waiting)
+   Scope, edge cases, files to touch.
 
-2. Copy and implement
-   - Copy if needed the code directly from mdm.
-   - Adapt it to our architecture and fill any gaps against TOPIC.
-   - Handle errors, cancellation, retries and large inputs.
-   - Never corrupt or lose user data.
+2. IMPLEMENT
+   - Copy from mdm, adapt to our architecture. Keep license headers. Check licenses of new deps.
+   - Rename mdm → sdl and misterdownloadmanager → swoopdl in copied code. Never depend on mdm.
+   - Handle errors, cancellation, retries, large files. Never corrupt or lose user data.
    - Add the needed UI and settings.
-   - Check licenses of new dependencies.
-   - don't use mdm or misterdownloadmanager as a dependency and name mdm is sdl and misterdownloadmanager is swoopdl, copy the code and adapt it to our project. 
 
-3. Test and fix
-   - Test with real files and real scenarios, not only mocks. Copied code is untested until it passes here.
-   - Cover success, failure, interruption and edge cases.
-   - Fix every failure, add a regression test and rerun until all pass.
-   - Never weaken or skip a test to make it pass.
-   - Run cargo test, cargo clippy -D warnings and the frontend build.
+3. TEST
+   - Real files and scenarios, not only mocks: success, failure, interruption, edge cases.
+   - Regression test per fix. Never weaken or skip a test.
+   - Final: cargo test, cargo clippy -D warnings, frontend build.
 
-4. Docs
-   - Update CHANGELOG.md under Unreleased.
-   - Update the website (sdl.isubroto.com.bd), listing only what passed testing.
+4. DOCS
+   - CHANGELOG.md → Unreleased.
+   - Website (sdl.isubroto.com.bd): list only what passed testing.
+   - upstream-code-reuse.md: if fully implemented, remove the gap.
 
-5. Final report
-   - Files changed, what was copied from mdm, test commands with actual results, known limitations.
-   - State clearly anything not tested or not working. Never claim an unrun test passed.
-   - update upstream-code-reuse.md also if completely implemented then remove that as gap.
+5. REPORT
+   Files changed, what was copied from mdm, test commands with actual results, known limitations. State anything untested or not working. Never claim an unrun test passed.

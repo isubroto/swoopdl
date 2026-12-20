@@ -500,7 +500,7 @@ impl Properties {
                 ui,
                 o + vec2(11.0, 510.0),
                 &mut self.parallel_mirrors,
-                crate::i18n::t("Download parts from verified mirrors in parallel"),
+                "Download parts from verified mirrors in parallel",
                 editable,
                 Some(o.x + 467.0),
             );

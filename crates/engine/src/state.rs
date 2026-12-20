@@ -39,6 +39,9 @@ pub struct ResumeState {
     /// The hash the finished file must have (the user's or the server's), if known.
     #[serde(default)]
     pub checksum: Option<crate::verify::Hash>,
+    /// A failed checksum may require rebuilding from the primary alone after resume.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) used_mirror: bool,
     /// The first run got past a refusal by asking with `Options::agent_fallback` instead of the
     /// browser's User-Agent (#372): a resume asks the same way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -76,6 +79,7 @@ impl ResumeState {
             segments: Vec::new(),
             content_type: None,
             checksum: None,
+            used_mirror: false,
             asked_as_sdl: false,
             final_get: false,
             ed2k_hash: None,

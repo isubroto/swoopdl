@@ -470,6 +470,7 @@ mod tests {
         sdl_labserver::content::fill(7, 0, &mut expected);
         // Exercise publication independently from HTTPS proxy URL selection.
         let fallback = MirrorFallback {
+            primary: (lab.url("/primary").parse().unwrap(), HeaderMap::new()),
             dest: Destination::Dir(dir.path().to_owned()),
             github_mirrors: Vec::new(),
             options: Options {
@@ -509,6 +510,7 @@ mod tests {
         let mut expected = vec![0; 1024];
         sdl_labserver::content::fill(7, 0, &mut expected);
         let mut fallback = MirrorFallback {
+            primary: (lab.url("/primary").parse().unwrap(), HeaderMap::new()),
             dest: Destination::Dir(dir.path().to_owned()),
             github_mirrors: vec![missing, ready],
             options: Options {
@@ -556,6 +558,7 @@ mod tests {
         let mut expected = vec![0; 1024];
         sdl_labserver::content::fill(7, 0, &mut expected);
         let mut fallback = MirrorFallback {
+            primary: (lab.url("/primary").parse().unwrap(), HeaderMap::new()),
             dest: Destination::File(dest.clone()),
             github_mirrors: vec![wrong.clone()],
             options: Options {

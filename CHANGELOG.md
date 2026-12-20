@@ -5,6 +5,7 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 ## [Unreleased]
 
 ### Added
+- Download parts of one HTTP(S) file from several verified mirrors at once. Add mirrors in Properties or import a Metalink with a trusted SHA-256 or SHA-512 checksum. Turn off parallel downloads in Properties to use mirrors only for failover.
 - Export and import MDM v1 `.mdmpart` files for supported direct downloads. MDM packages are unencrypted. Swoopdl discards embedded MDM sign-ins.
 - Protect direct `.sdlpart` packages with a passphrase. Private downloads require encryption. Cookies and supported request headers require opt-in on both computers and stay out of saved history.
 - Move stopped BitTorrent v1 downloads with their file selection and verified pieces. Import creates a new folder. Torrent packages are unencrypted and may contain private tracker links.

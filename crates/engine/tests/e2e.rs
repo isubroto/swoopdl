@@ -2314,10 +2314,12 @@ async fn parallel_mirrors_recheck_after_cancellation_and_respect_opt_out() {
     assert!(!dest.exists());
     mirror.settled().await;
     let before = mirror.log().len();
+    let mut resume = opts.clone();
+    resume.checksum = None;
     Download::resume(
         sdl_engine::state::state_path(&dest),
         req.headers.clone(),
-        opts.clone(),
+        resume,
     )
     .unwrap()
     .wait()
@@ -2369,4 +2371,32 @@ async fn parallel_mirror_corruption_outside_samples_retries_primary_alone() {
             .count(),
         2
     );
+}
+
+#[tokio::test]
+async fn parallel_mirror_cancel_during_checks_preserves_state_and_existing_file() {
+    let primary = server("rate=2M").await;
+    let slow = server("range_latency_ms=10000").await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("out.bin");
+    let existing = dir.path().join("other.bin");
+    std::fs::write(&existing, b"existing user data").unwrap();
+    let (req, opts, _) = mirror_job(&primary, &dest, &[slow.url("/gen/2M/slow?seed=17")]);
+    let dl = Download::start(req, opts);
+    tokio::time::timeout(SETTLE, async {
+        while primary.log().iter().filter(|e| e.status == 206).count() < 3 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    dl.cancel();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(2), dl.wait())
+        .await
+        .unwrap();
+    assert!(matches!(result, Err(sdl_engine::Error::Cancelled)));
+    assert!(!dest.exists());
+    assert!(sdl_engine::state::state_path(&dest).exists());
+    assert!(sdl_engine::naming::part_path(&dest).exists());
+    assert_eq!(std::fs::read(existing).unwrap(), b"existing user data");
 }

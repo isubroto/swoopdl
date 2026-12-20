@@ -2425,6 +2425,7 @@
 #. text in huggingface/mod.rs
 	Mirror	Mirror
 #. text in a download's Properties window
+	Download parts from verified mirrors in parallel	Download parts from verified mirrors in parallel
 	Mirror URLs (one per line, in fallback order)	Mirror URLs (one per line, in fallback order)
 #. text in a download's progress window
 #. legend: pieces not downloaded yet

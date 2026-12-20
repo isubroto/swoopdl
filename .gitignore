@@ -25,4 +25,4 @@ node_modules/
 /.claude/worktrees/
 # Keys (API keys, signing keys): never committed.
 /k/
-.tmp/mdm-ref
+.tmp

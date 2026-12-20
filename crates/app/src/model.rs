@@ -383,6 +383,8 @@ pub struct Item {
     pub mirrors: Vec<Url>,
     #[serde(default)]
     pub mirrors_fallback_only: bool,
+    #[serde(default)]
+    pub renew_from_page: bool,
     /// When the download was added ("Added" column), as `Last Try Date` is written. Downloads
     /// added before the column existed have none.
     #[serde(default)]
@@ -776,6 +778,7 @@ impl Item {
             scan_pending: None,
             mirrors: Vec::new(),
             mirrors_fallback_only: false,
+            renew_from_page: false,
             added: Some(now_stamp()),
             own_limit: None,
             video: None,

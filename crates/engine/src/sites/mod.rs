@@ -5,6 +5,7 @@
 
 pub mod gdrive;
 mod gofile;
+pub(crate) mod samefile;
 
 use url::Url;
 

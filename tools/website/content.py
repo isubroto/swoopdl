@@ -35,7 +35,7 @@ FAQ = [
     ('Where can I download it?', '[[DOWNLOAD_ANSWER]]'),
     ('Which operating systems does it support?', 'The application is developed for Windows and Linux. macOS support is experimental. Availability and testing can differ between builds.'),
     ('Does browser integration work automatically?', 'No. Run the local browser setup, approve the extension, and then enable advanced browser integration in Swoopdl. Capture is off by default.'),
-    ('Can I resume an interrupted download?', 'For servers that support resuming, Swoopdl saves download state so work can continue after an interruption. The source file must still be available and unchanged.'),
+    ('Can I resume an interrupted download?', 'For servers that support resuming, Swoopdl saves download state so work can continue after an interruption. The source file must still be available and unchanged. In the development build, an interrupted HTTP download can recover an expired link from its original page. In Properties, enter the page in Referer and enable renewal. The replacement must come from the same origin. Swoopdl checks the size and rejects a changed strong ETag.'),
     ('Does this website track me?', 'No analytics or third-party tracking scripts are included. Your theme preference is stored locally in your browser. GitHub Pages hosts this site and may keep ordinary server logs.'),
 ]
 

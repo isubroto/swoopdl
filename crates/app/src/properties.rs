@@ -20,6 +20,7 @@ pub struct Changes {
     pub address: Option<url::Url>,
     pub mirrors: Option<Vec<url::Url>>,
     pub parallel_mirrors: bool,
+    pub renew_from_page: bool,
     /// Move the file (finished) or its destination (not started) into this folder.
     pub move_to: Option<PathBuf>,
     /// "Through …" changed (#44): downloaded directly (true) or through the account again.
@@ -29,6 +30,7 @@ pub struct Changes {
 pub struct Properties {
     pub id: u64,
     address: String,
+    renew_from_page: bool,
     mirror_urls: String,
     parallel_mirrors: bool,
     mirrors: Option<Vec<url::Url>>,
@@ -58,6 +60,7 @@ impl Properties {
                 .join("\n"),
             mirrors: None,
             parallel_mirrors: !item.mirrors_fallback_only,
+            renew_from_page: item.renew_from_page,
             description: item.description.clone(),
             referer: item.context.referer.clone().unwrap_or_default(),
             login,
@@ -105,6 +108,7 @@ impl Properties {
                     address,
                     mirrors: self.mirrors.take(),
                     parallel_mirrors: self.parallel_mirrors,
+                    renew_from_page: self.renew_from_page,
                     move_to: self.move_to.take(),
                     direct: (self.direct != item.direct).then_some(self.direct),
                 })
@@ -322,8 +326,16 @@ impl Properties {
             .referer
             .as_deref()
             .unwrap_or(crate::i18n::t("Unknown"));
-        fit(ui, 11.0, 272.0, page);
-        winui::etched_h(&p, o.x + 11.0, o.y + 282.0, 456.0);
+        fit(ui, 11.0, 266.0, page);
+        winui::checkbox_light_until(
+            ui,
+            o + vec2(11.0, 269.0),
+            &mut self.renew_from_page,
+            "Renew expired links from the Referer page",
+            editable,
+            Some(o.x + 467.0),
+        );
+        winui::etched_h(&p, o.x + 11.0, o.y + 289.0, 456.0);
         // i18n: HTTP term (sic): the page the download was started from
         text(
             &p,

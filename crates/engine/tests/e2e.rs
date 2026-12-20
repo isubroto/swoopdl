@@ -2400,3 +2400,131 @@ async fn parallel_mirror_cancel_during_checks_preserves_state_and_existing_file(
     assert!(sdl_engine::naming::part_path(&dest).exists());
     assert_eq!(std::fs::read(existing).unwrap(), b"existing user data");
 }
+
+async fn renewal_fixture(
+    seed: u64,
+    stall: bool,
+) -> (
+    LabServer,
+    tempfile::TempDir,
+    std::path::PathBuf,
+    Options,
+    tokio::task::JoinHandle<tokio::net::TcpStream>,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = server("rate=4M").await;
+    let path = "/gen/8M/renew.bin?seed=14";
+    let (dir, state) = paused(&s, path).await;
+    let mut saved = sdl_engine::state::ResumeState::load(&state).unwrap();
+    saved.url = format!("{}&expires=1", s.url(path)).parse().unwrap();
+    saved.final_url = saved.url.clone();
+    saved.write(&state).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut opts = fast_opts();
+    opts.renewal_page = Some(
+        format!("http://{}/original", listener.local_addr().unwrap())
+            .parse()
+            .unwrap(),
+    );
+    let body = format!(
+        "<a href=\"{}\">file</a>",
+        s.url(&format!("/gen/8M/renew.bin?seed={seed}"))
+    );
+    let task = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0; 8192];
+        let n = socket.read(&mut buf).await.unwrap();
+        let request = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+        assert!(request.starts_with("get /original "));
+        assert!(!request.contains("authorization:") && !request.contains("cookie:"));
+        let len = if stall { body.len() + 100 } else { body.len() };
+        socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n{body}").as_bytes()).await.unwrap();
+        socket
+    });
+    (s, dir, state, opts, task)
+}
+
+#[tokio::test]
+async fn page_renewal_resumes_exact_file() {
+    let (_s, _dir, state, opts, page) = renewal_fixture(14, false).await;
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(reqwest::header::COOKIE, "secret=value".parse().unwrap());
+    let result = Download::resume(state.clone(), headers, opts)
+        .unwrap()
+        .wait()
+        .await
+        .unwrap();
+    page.await.unwrap();
+    let mut expected = vec![0; 8 << 20];
+    content::fill(14, 0, &mut expected);
+    assert!(std::fs::read(result.path).unwrap() == expected);
+    assert!(!state.exists());
+}
+
+#[tokio::test]
+async fn page_renewal_rejects_same_length_different_etag() {
+    let (_s, _dir, state, opts, page) = renewal_fixture(15, false).await;
+    let original = sdl_engine::state::ResumeState::load(&state).unwrap();
+    let part = sdl_engine::naming::part_path(&original.dest);
+    let before = std::fs::read(&part).unwrap();
+    let result = Download::resume(state.clone(), Default::default(), opts)
+        .unwrap()
+        .wait()
+        .await;
+    assert!(matches!(result, Err(sdl_engine::Error::LinkExpired)));
+    page.await.unwrap();
+    assert!(std::fs::read(part).unwrap() == before);
+    assert_eq!(
+        sdl_engine::state::ResumeState::load(&state)
+            .unwrap()
+            .final_url,
+        original.final_url
+    );
+}
+
+#[tokio::test]
+async fn page_renewal_cancel_during_page_read() {
+    let (_s, _dir, state, opts, page) = renewal_fixture(14, true).await;
+    let dl = Download::resume(state.clone(), Default::default(), opts).unwrap();
+    let _socket = tokio::time::timeout(std::time::Duration::from_secs(6), page)
+        .await
+        .unwrap()
+        .unwrap();
+    dl.cancel();
+    let result = dl.wait().await;
+    assert!(matches!(result, Err(sdl_engine::Error::Cancelled)));
+    assert!(state.exists());
+}
+
+#[tokio::test]
+async fn page_renewal_mid_transfer_after_dropped_connection() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = server("rate=1M&drop_after=256K").await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut opts = fast_opts();
+    opts.renewal_page = Some(
+        format!("http://{}/original", listener.local_addr().unwrap())
+            .parse()
+            .unwrap(),
+    );
+    let body = format!(
+        "<a href=\"{}\">file</a>",
+        s.url("/gen/4M/active.bin?seed=23")
+    );
+    let page = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0; 8192];
+        let mut n = 0;
+        while !buf[..n].ends_with(b"\r\n\r\n") {
+            let read = socket.read(&mut buf[n..]).await.unwrap();
+            assert_ne!(read, 0);
+            n += read;
+        }
+        assert!(buf.starts_with(b"GET /original "));
+        socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+    });
+    let (log, size) = fetch(&s, "/gen/4M/active.bin?seed=23&uses=4", 23, opts).await;
+    assert_eq!(size, 4 << 20);
+    assert!(log.iter().any(|e| e.outcome == "expired"));
+    page.await.unwrap();
+}

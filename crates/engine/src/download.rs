@@ -132,6 +132,8 @@ pub struct Options {
     pub mirrors: Vec<Url>,
     /// Share range workers with verified explicit mirrors. Disable for failover only.
     pub parallel_mirrors: bool,
+    /// Original browser page to consult when a range URL expires. Opt-in.
+    pub renewal_page: Option<Url>,
     /// HTTPS proxy bases for public GitHub files with an explicit SHA-256 or SHA-512.
     pub github_mirror_bases: Vec<Url>,
     /// Reconnect a connection far slower than the others (see `SHED_*`). Beyond IDM's rule.
@@ -285,6 +287,7 @@ impl Default for Options {
             checksum: None,
             mirrors: Vec::new(),
             parallel_mirrors: true,
+            renewal_page: None,
             github_mirror_bases: Vec::new(),
             shed_slow: true,
             host_limits: None,
@@ -1392,6 +1395,7 @@ struct Target {
     /// A POST download's body for this address (None: GET; see `post_for`).
     post: Option<Bytes>,
     generation: u64,
+    from_page: bool,
 }
 
 /// After asking the original address didn't help, how long until it may be asked again.
@@ -1492,7 +1496,7 @@ impl Ctx {
     /// today's target (once for all connections, at most every `REFRESH_EVERY`) and switch to
     /// it if it is the same file. True when there is a newer target to retry with.
     async fn refresh_target(&self, generation: u64) -> bool {
-        let Some((origin, headers)) = &self.origin else {
+        if self.origin.is_none() && self.opts.renewal_page.is_none() {
             return false;
         };
         let mut failed_at = self.refreshed.lock().await;
@@ -1504,25 +1508,36 @@ impl Ctx {
         if failed_at.is_some_and(|t| t.elapsed() < REFRESH_EVERY) {
             return false;
         }
-        let Some((url, mut headers)) = refresh_final_url(
-            &self.client,
-            origin,
-            headers,
-            self.opts.post.as_ref(),
-            &self.opts.user_agent,
-            self.size,
-            &self.cancel,
-            self.opts.unlocker.as_ref(),
-            &self.opts,
-        )
-        .await
-        .filter(|(u, _)| *u != self.target.lock().unwrap().url) else {
+        let old = self.target();
+        let mut found = if let Some((origin, headers)) = &self.origin {
+            refresh_final_url(
+                &self.client,
+                origin,
+                headers,
+                self.opts.post.as_ref(),
+                &self.opts.user_agent,
+                self.size,
+                &self.cancel,
+                self.opts.unlocker.as_ref(),
+                &self.opts,
+            )
+            .await
+            .filter(|(u, _)| *u != old.url)
+        } else {
+            None
+        };
+        let from_page = found.is_none();
+        if from_page {
+            found = self.fresh_from_page(&old).await;
+        }
+        let Some((url, mut headers)) = found else {
             *failed_at = Some(std::time::Instant::now());
             return false;
         };
-        *failed_at = None;
+        // A page may rotate through URLs that answer probes but refuse real ranges.
+        *failed_at = from_page.then(std::time::Instant::now);
         self.shared.event(format!(
-            "The address stopped working; the original address now leads to {}",
+            "The address stopped working; renewed the link at {}",
             url.host_str().unwrap_or("?")
         ));
         let post = post_for(&self.opts, self.as_get.contains(&url), &mut headers);
@@ -1530,6 +1545,7 @@ impl Ctx {
         t.headers = headers;
         t.post = post;
         t.url = url;
+        t.from_page = from_page;
         t.generation += 1;
         true
     }
@@ -1793,6 +1809,7 @@ pub(crate) mod ed2k;
 pub use ed2k::{Ed2kNetwork, Ed2kOptions, Ed2kSession, Ed2kStatus};
 mod mirrors;
 mod parallel;
+mod renewal;
 mod wrapped_link;
 use mirrors::MirrorFallback;
 pub use mirrors::{github_mirror_bases_from_env, is_mirror_checksum, is_mirror_url};
@@ -1980,6 +1997,7 @@ async fn run_fresh(
                 headers: headers.clone(),
                 post: post.clone(),
                 generation: 0,
+                from_page: false,
             }),
             origin: (req.url != final_url).then(|| (req.url.clone(), req.headers.clone())),
             refreshed: Default::default(),
@@ -2188,6 +2206,7 @@ async fn run_fresh_ftp(
                 headers: HeaderMap::new(),
                 post: None,
                 generation: 0,
+                from_page: false,
             }),
             origin: None,
             refreshed: Default::default(),
@@ -2365,6 +2384,7 @@ async fn run_resume(
             headers,
             post,
             generation: 0,
+            from_page: false,
         }),
         origin,
         refreshed: Default::default(),
@@ -3276,15 +3296,22 @@ async fn worker(ctx: Arc<Ctx>, id: WorkerId, mut first: Option<Body>) -> Result<
                 if e.link_dead() {
                     // A redirected address that expired (signed CDN links): go where the
                     // original address leads now, if that is still this file.
-                    if !matches!(e, Error::LinkExpired)
+                    if (!matches!(e, Error::LinkExpired) || ctx.opts.renewal_page.is_some())
                         && ctx.refresh_target(target.generation).await
                     {
                         refusals = 0;
                         ctx.shared.conn(id, |c| c.status = ConnStatus::Connecting);
                         continue;
                     }
+                    if ctx.cancel.is_cancelled() {
+                        return Err(Error::Cancelled);
+                    }
                     let e = match e {
-                        Error::Status(_) if ctx.origin.is_some() => Error::LinkExpired,
+                        Error::Status(_)
+                            if ctx.origin.is_some() || ctx.opts.renewal_page.is_some() =>
+                        {
+                            Error::LinkExpired
+                        }
                         e => e,
                     };
                     ctx.shared
@@ -3405,6 +3432,16 @@ async fn request(ctx: &Ctx, target: &Target, from: u64, to: u64) -> Result<Body,
     }
     match resp.status() {
         StatusCode::PARTIAL_CONTENT => {
+            // Some servers ignore If-Range. Check the renewed source on every range.
+            if target.from_page
+                && (resp.url().origin() != target.url.origin()
+                    || if_range.as_ref().is_some_and(|sent| {
+                        sent.as_bytes().starts_with(b"\"")
+                            && resp.headers().get(header::ETAG) != Some(sent)
+                    }))
+            {
+                return Err(Error::FileChanged);
+            }
             ctx.learn_ranges(true);
             ctx.range_answered.notify_one();
         }

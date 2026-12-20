@@ -3105,6 +3105,9 @@ impl App {
             opts.parallel_mirrors = !item.mirrors_fallback_only;
             opts.github_mirror_bases = sdl_engine::download::github_mirror_bases_from_env();
         }
+        if item.renew_from_page && site.is_none() && hub_job.is_none() {
+            opts.renewal_page = item.context.referer.as_deref().and_then(|r| r.parse().ok());
+        }
         // Resume whenever there is something to resume. If that fails, say why and keep the
         // data: starting over would overwrite it, and that is only ever the user's choice.
         let state = state_path(&item.dest);
@@ -3785,6 +3788,7 @@ impl App {
         item.description = c.description;
         item.login = c.login;
         item.context.referer = c.referer;
+        item.renew_from_page = c.renew_from_page;
         if let Some(mirrors) = c.mirrors {
             item.mirrors = mirrors;
             item.mirrors_fallback_only = !c.parallel_mirrors;

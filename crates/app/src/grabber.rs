@@ -58,6 +58,7 @@ pub enum Origin {
     },
     /// The page the links were on (its host and path).
     Page(String),
+    Folder(PathBuf),
     Various,
     /// In the download list already.
     Known,
@@ -93,6 +94,7 @@ impl Origin {
         match self {
             Origin::Volumes { base, .. } => base.clone(),
             Origin::Page(p) => p.clone(),
+            Origin::Folder(path) => path.display().to_string(),
             // i18n: Link grabber: the package of links that belong to no other
             Origin::Various => crate::i18n::t("Various files").to_owned(),
             // i18n: Link grabber: the package of links the download list has already
@@ -173,9 +175,189 @@ pub struct Grabber {
     current: usize,
     /// One of that box's text boxes had the keys (last frame).
     editing: bool,
+    folder_url: String,
+    depth: u8,
+    pending: Option<Url>,
+    scan: Option<Scan>,
+    scan_status: String,
+}
+
+type ScanResult = Result<sdl_engine::folder::Read, sdl_engine::Error>;
+
+struct Scan {
+    task: tokio::task::JoinHandle<()>,
+    result: tokio::sync::oneshot::Receiver<ScanResult>,
+}
+
+impl Drop for Scan {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 impl Grabber {
+    pub fn pending_folder(&mut self) -> Option<(Url, u8)> {
+        self.pending.take().map(|url| (url, self.depth))
+    }
+
+    pub fn scan_folder(
+        &mut self,
+        rt: &tokio::runtime::Handle,
+        ctx: egui::Context,
+        url: Url,
+        depth: u8,
+        parts: crate::app::RequestParts,
+    ) {
+        let (send, result) = tokio::sync::oneshot::channel();
+        let task = rt.spawn(async move {
+            let answer =
+                sdl_engine::folder::read(url, parts.headers, &parts.opts, depth, |_| true).await;
+            let _ = send.send(answer);
+            ctx.request_repaint();
+        });
+        self.scan = Some(Scan { task, result });
+    }
+
+    pub fn finish_scan(&mut self, items: &[crate::model::Item]) {
+        use tokio::sync::oneshot::error::TryRecvError;
+        let Some(scan) = &mut self.scan else { return };
+        let result = scan.result.try_recv();
+        if matches!(result, Err(TryRecvError::Empty)) {
+            return;
+        }
+        self.scan = None;
+        self.scan_status = match result {
+            Ok(Ok(sdl_engine::folder::Read::Folder(folder))) => {
+                let known: std::collections::HashSet<_> =
+                    items.iter().map(|i| i.url.as_str()).collect();
+                self.import_folder(folder, |url| known.contains(url.as_str()))
+            }
+            Ok(Ok(_)) => "No directory index found".into(),
+            Ok(Err(e)) => crate::errors::describe(&e),
+            Err(_) => "Folder scan stopped".into(),
+        };
+    }
+
+    fn import_folder(
+        &mut self,
+        folder: sdl_engine::folder::Folder,
+        known: impl Fn(&Url) -> bool,
+    ) -> String {
+        use sdl_engine::naming::{file_name, sanitize};
+        let mut seen: std::collections::HashSet<_> = self
+            .links
+            .iter()
+            .map(|l| {
+                let mut url = l.url.clone();
+                url.set_fragment(None);
+                url
+            })
+            .collect();
+        let mut packages = std::collections::HashMap::new();
+        let before = self.links.len();
+        let mut skipped = folder.skipped;
+        for file in folder.files {
+            if !seen.insert(file.url.clone()) {
+                continue;
+            }
+            let mut relative = PathBuf::from(sanitize(&folder.name));
+            relative.extend(file.folders.iter().map(|part| sanitize(part)));
+            let pkg = if let Some(&pkg) = packages.get(&relative) {
+                pkg
+            } else {
+                if sdl_grabber::paths::checked_path(&self.downloads, &relative).is_err() {
+                    skipped += 1;
+                    continue;
+                }
+                let pkg = self.package_for(Origin::Folder(relative.clone()));
+                let package = &mut self.packages[pkg];
+                if !package.folder_set {
+                    package.folder = self.downloads.join(&relative).display().to_string();
+                    package.folder_set = true;
+                }
+                packages.insert(relative, pkg);
+                pkg
+            };
+            let url = file.url;
+            let known = known(&url);
+            let name = sanitize(&file_name(None, &url));
+            self.links.push(Link {
+                found: Imported {
+                    url: url.to_string(),
+                    referer: matches!(url.scheme(), "http" | "https")
+                        .then(|| file.listing.to_string()),
+                    ..Default::default()
+                },
+                url,
+                pkg,
+                name,
+                size: file.size,
+                state: LinkState::Unchecked,
+                on: !known,
+                known,
+                check: None,
+            });
+        }
+        let count = self.links.len() - before;
+        let mut status = format!("{count} new files");
+        if folder.capped {
+            status.push_str(" (listing limit reached)");
+        }
+        if skipped > 0 {
+            status.push_str(&format!(" · {skipped} inaccessible folders or files"));
+        }
+        status
+    }
+
+    fn request_folder(&mut self) {
+        self.scan_status.clear();
+        match sdl_engine::parse_url(self.folder_url.trim()) {
+            Ok(mut url)
+                if matches!(url.scheme(), "http" | "https")
+                    || sdl_engine::folder::is_ftp_folder(&url) =>
+            {
+                url.set_fragment(None);
+                self.pending = Some(url);
+            }
+            _ => self.scan_status = "Enter an HTTP(S) index or FTP folder ending in /".into(),
+        }
+    }
+
+    fn folder_bar(&mut self, ui: &mut Ui, o: Pos2) -> bool {
+        let scanning = self.scan.is_some() || self.pending.is_some();
+        let field = ui.put(
+            Rect::from_min_size(o + vec2(11., 5.), vec2(340., 24.)),
+            egui::TextEdit::singleline(&mut self.folder_url)
+                .hint_text("FTP folder or HTTP directory URL"),
+        );
+        ui.put(
+            Rect::from_min_size(o + vec2(359., 5.), vec2(110., 24.)),
+            egui::DragValue::new(&mut self.depth)
+                .range(0..=sdl_engine::folder::MAX_DEPTH)
+                .prefix("Depth "),
+        )
+        .on_hover_text("Subfolder levels to include. 0 lists only this folder.");
+        let click = ui
+            .put(
+                Rect::from_min_size(o + vec2(477., 5.), vec2(152., 24.)),
+                egui::Button::new(if scanning {
+                    "Stop scan"
+                } else {
+                    "Import folder"
+                }),
+            )
+            .clicked();
+        let enter = field.lost_focus() && winui::enter_pressed(ui);
+        if scanning && click {
+            self.pending = None;
+            self.scan = None;
+            self.scan_status = "Scan cancelled".into();
+        } else if !scanning && (enter || click) {
+            self.request_folder();
+        }
+        field.has_focus() || enter
+    }
+
     pub fn new(
         downloads: PathBuf,
         dirs: Vec<(String, String)>,
@@ -195,6 +377,11 @@ impl Grabber {
             delete_default,
             current: 0,
             editing: false,
+            folder_url: String::new(),
+            depth: 3,
+            pending: None,
+            scan: None,
+            scan_status: String::new(),
         }
     }
 
@@ -412,7 +599,7 @@ impl Grabber {
             match answer {
                 Ok(info) => {
                     l.state = LinkState::Online;
-                    l.size = info.size;
+                    l.size = info.size.or(l.size);
                     let named = sdl_engine::naming::sanitize(&info.file_name);
                     if !named.is_empty() && named != l.name {
                         l.name = named;
@@ -484,14 +671,14 @@ impl Grabber {
             ctx,
             "grabber",
             "Link grabber",
-            crate::dialogs::fluent_shell_size([640.0, BUTTONS_Y + 30.0]),
+            crate::dialogs::fluent_shell_size([640.0, BUTTONS_Y + 64.0]),
             true,
             LIGHT_BG(),
             |ui, o| {
                 let o = crate::dialogs::fluent_shell_origin(
                     ui,
                     o,
-                    [640.0, BUTTONS_Y + 30.0],
+                    [640.0, BUTTONS_Y + 64.0],
                     "Link grabber",
                     "Review discovered links and choose a package",
                 );
@@ -507,6 +694,8 @@ impl Grabber {
 
     fn body(&mut self, ui: &mut Ui, o: Pos2) -> Outcome<bool> {
         let p = ui.painter().clone();
+        let folder_focus = self.folder_bar(ui, o);
+        let o = o + vec2(0., 34.);
         // Ctrl+V: the addresses in the pasted text, as Import finds them in a file.
         let pasted: Option<String> = ui.input(|i| {
             i.events.iter().find_map(|e| match e {
@@ -515,23 +704,40 @@ impl Grabber {
             })
         });
         // Not while a box of the package has the keys: the text goes there.
-        if let Some(t) = pasted.filter(|_| !self.editing) {
+        if let Some(t) = pasted.filter(|_| !self.editing && !folder_focus) {
             let found = crate::transfer::import(&t);
             // i18n: Link grabber: where links came from: the clipboard (pasted with Ctrl+V)
             let from = crate::i18n::t("Pasted").to_owned();
-            self.add(found, from, |_| false);
+            if let [single] = found.as_slice()
+                && let Ok(url) = sdl_engine::parse_url(&single.url)
+                && url.path().ends_with('/')
+                && (sdl_engine::ftp::is_ftp(&url) || matches!(url.scheme(), "http" | "https"))
+                && self.scan.is_none()
+            {
+                self.folder_url = single.url.clone();
+                self.request_folder();
+            } else {
+                self.add(found, from, |_| false);
+            }
         }
         let line = crate::i18n::fmt(
             // i18n: Link grabber: {source} is where the links came from ("Links from the browser", a file's name, "Pasted")
             crate::i18n::t("Source: {source}"),
             &[("source", &self.source)],
         );
+        let line = if self.scan.is_some() || self.pending.is_some() {
+            "Reading folder…"
+        } else if !self.scan_status.is_empty() {
+            &self.scan_status
+        } else {
+            &line
+        };
         winui::fit(
             ui,
             &p,
             o.x + 11.0,
             o.y + 20.0,
-            &line,
+            line,
             LIGHT_TEXT(),
             o.x + 629.0,
             "grabber-source",
@@ -582,7 +788,7 @@ impl Grabber {
 
         self.package_box(ui, o);
 
-        let any = ticked > 0;
+        let any = ticked > 0 && self.scan.is_none() && self.pending.is_none();
         let kind = |default: bool| match (any, default) {
             (false, _) => ButtonKind::Disabled,
             (true, true) => ButtonKind::Default,
@@ -604,7 +810,7 @@ impl Grabber {
         let (later, start, cancel) = (row[0].clicked(), row[1].clicked(), row[2].clicked());
         if cancel || winui::escape_pressed(ui) {
             Outcome::Closed
-        } else if any && (start || winui::enter_pressed(ui)) {
+        } else if any && (start || (!folder_focus && winui::enter_pressed(ui))) {
             Outcome::Done(true)
         } else if any && later {
             Outcome::Done(false)
@@ -1101,6 +1307,81 @@ mod tests {
 
     fn grabber() -> Grabber {
         Grabber::new(PathBuf::from("D:\\dl"), Vec::new(), Vec::new(), true, false)
+    }
+
+    #[test]
+    fn folder_preview_keeps_tree_sizes_and_known_links() {
+        use sdl_engine::folder::{Folder, FolderFile};
+        let root = tempfile::tempdir().unwrap();
+        let mut g = grabber();
+        g.downloads = root.path().to_owned();
+        let folder = Folder {
+            name: "books".into(),
+            files: ["book.zip", "old.pdf"]
+                .map(|name| FolderFile {
+                    url: format!("ftp://example.org/books/sub/{name}")
+                        .parse()
+                        .unwrap(),
+                    listing: "ftp://example.org/books/sub/".parse().unwrap(),
+                    folders: vec!["sub".into()],
+                    size: Some(5_000_000_000),
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        g.import_folder(folder.clone(), |url| url.path().ends_with(".pdf"));
+        g.import_folder(folder, |_| false);
+        assert_eq!(g.links.len(), 2);
+        assert!(!g.links[1].on);
+        let picked = g.picked();
+        assert_eq!(picked.len(), 1);
+        assert_eq!(picked[0].folder, root.path().join("books").join("sub"));
+        assert_eq!(picked[0].links.len(), 1);
+        assert_eq!(picked[0].links[0].2, Some(5_000_000_000));
+        assert!(!picked[0].extract);
+    }
+
+    #[tokio::test]
+    async fn folder_cancel_aborts_request_and_keeps_preview() {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut g = grabber();
+        g.add(
+            vec![Imported {
+                url: "https://example.org/keep.zip".into(),
+                ..Default::default()
+            }],
+            String::new(),
+            |_| false,
+        );
+        g.scan_folder(
+            &tokio::runtime::Handle::current(),
+            Default::default(),
+            format!("http://{}/", listener.local_addr().unwrap())
+                .parse()
+                .unwrap(),
+            2,
+            crate::app::RequestParts {
+                headers: Default::default(),
+                opts: Default::default(),
+            },
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let (mut conn, _) = listener.accept().await.unwrap();
+            let mut buf = [0; 4096];
+            assert!(conn.read(&mut buf).await.unwrap() > 0);
+            g.scan = None;
+            loop {
+                match conn.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => continue,
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(g.links.len(), 1);
+        assert_eq!(g.links[0].name, "keep.zip");
     }
 
     #[test]

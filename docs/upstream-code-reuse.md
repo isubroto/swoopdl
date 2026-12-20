@@ -4,6 +4,10 @@ This inventory records completed ports and MDM features worth reusing. File link
 
 ## Completed ports
 
+### FTP folders and HTTP directory indexes
+
+Link Grabber imports folder trees into editable packages. The port uses [upstream commit 1783656](https://github.com/anefzaoui/misterdownloadmanager/tree/1783656c2da093d0f402bed3969c61a1152c1b0f/crates) under GPL-3.0-or-later. It adapts `engine/src/folder.rs`, listing routines from `engine/src/ftp.rs` and `engine/src/html.rs`, `engine/tests/folder.rs`, and the lab server's `tree.rs`, `ftp.rs` and `server.rs` fixtures. SDL uses its own metadata client, retry policy, Link Grabber dialog and queue. No new dependencies.
+
 ### Download several remote ZIP entries as one resumable job
 
 On 2026-12-20 Swoopdl adapted the selection, path validation, aggregate progress and per-entry resume loop from [MDM remotezip.rs](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656/crates/engine/src/remotezip.rs) and the [multi-entry resume test](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656/crates/engine/tests/remotezip.rs) under GPL-3.0-or-later.
@@ -65,7 +69,6 @@ SwoopDL adapted the [same-file matcher and tests](https://github.com/anefzaoui/m
 
 | MDM capability | Upstream source and tests | Reuse scope |
 | --- | --- | --- |
-| Import FTP folders and HTTP directory indexes into Link Grabber. | [`crates/engine/src/folder.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/src/folder.rs) · [`crates/app/src/grabber.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/grabber.rs) · [`crates/engine/tests/folder.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/tests/folder.rs) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/1b1f7f4) | Start with the folder parser and fixtures. Adapt FTP listing, recursion, and queue handoff. |
 | Set request headers and User-Agent by site. Edit connection settings for a stopped download. | [`crates/ipc/src/siterules.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/ipc/src/siterules.rs) · [`crates/app/src/requestedit.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/requestedit.rs) · [site-rule patch](https://github.com/anefzaoui/misterdownloadmanager/commit/df75212) · [proxy follow-up](https://github.com/anefzaoui/misterdownloadmanager/commit/54c6c00) | Reuse matching and override logic. Wire the rules into SDL downloads, CLI, and resume validation. |
 
 ### Torrents and integrations

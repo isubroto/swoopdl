@@ -4,6 +4,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+- Link Grabber now imports FTP folders and HTTP directory indexes. Choose the subfolder depth, review files by folder, then queue or start the selection.
+
 ### Added
 
 - Select several files in **Download File Info → Preview** for a remote ZIP. Download now or queue them as one job. Resume verifies saved files and restarts the interrupted entry. Existing files with conflicting contents stay untouched.

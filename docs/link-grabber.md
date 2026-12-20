@@ -6,6 +6,14 @@
 
 ![Link grabber](images/grabber.webp)
 
+## Import a directory
+
+Open **Tasks > Link Grabber**. Enter an FTP folder address ending in `/` or an HTTP(S) directory index in the folder field. Choose **Depth** and click **Import folder**. Depth 0 lists the current folder. The default is 3 levels below it, with a maximum of 10. Pasting one folder URL ending in `/` into the list starts a scan directly.
+
+Each folder with files becomes a package under the downloads folder. Review the checked files and save paths before choosing **Add to queue** or **Start**. **Stop scan** discards the unfinished scan and keeps earlier results.
+
+FTP uses MLSD with LIST fallback. HTTP requires a recognizable directory listing, such as an Apache or nginx “Index of” page. The scan follows direct children on the same server and skips links with query strings. A scan can list 500 folders and 10,000 files. A single listing over 8 MiB fails. Check the status line for limits or inaccessible subfolders.
+
 ## Where links come from
 
 - **The browser.** Right-click a page for **Download all links with Swoopdl**, or select part of it for **Download selected links with Swoopdl**. The page's referrer and cookies go with each link.

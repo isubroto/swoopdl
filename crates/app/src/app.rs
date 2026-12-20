@@ -10284,6 +10284,15 @@ impl App {
                 }
             }
         }
+        if let Some(g) = &mut self.grabber {
+            g.finish_scan(&self.items);
+        }
+        if let Some((url, depth)) = self.grabber.as_mut().and_then(|g| g.pending_folder()) {
+            let parts = self.request_parts(&url, None, &ipc::Command::default(), false);
+            if let Some(g) = &mut self.grabber {
+                g.scan_folder(&self.rt, ctx.clone(), url, depth, parts);
+            }
+        }
         self.grabber_checks(ctx);
         if let Outcome::Done(action) = self.site_grabber.show(ctx) {
             self.site_grabber_action(action, ctx);

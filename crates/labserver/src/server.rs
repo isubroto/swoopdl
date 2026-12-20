@@ -334,6 +334,7 @@ impl LabServer {
         let simple = Router::new()
             .route("/robots.txt", get(crate::crawl::robots))
             .route("/capture/{*name}", get(crate::crawl::page))
+            .route("/idx/{style}/{*rest}", get(index))
             .route("/page", get(pages::page))
             .route("/leadon", get(pages::leadon))
             .route("/formpage", get(pages::formpage))
@@ -816,6 +817,72 @@ fn file_path(route: &str, params: &HashMap<String, String>) -> (String, Option<S
         name.as_ref().map(|x| format!("/{x}")).unwrap_or_default()
     );
     (size, name, path)
+}
+
+/// `GET /idx/{style}/{tree}/{path}` (#1774, `tree`): a folder of a made-up tree as the web server
+/// `style` lists it (`apache`, `nginx`, `iis`), a folder without its `/` redirected to it, a file
+/// the generator's bytes (ranges and the file params as `/gen`'s).
+async fn index(
+    State(shared): State<Arc<Shared>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    method: Method,
+    Path((style, rest)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let logged = format!("/idx/{style}/{rest}");
+    let entry = shared.begin(peer, &method, logged.clone(), query.clone(), &headers, &[]);
+    let (tree, path) = rest.split_once('/').unwrap_or((rest.as_str(), ""));
+    let known_style = matches!(style.as_str(), "apache" | "nginx" | "iis");
+    let is_root = !rest.contains('/');
+    if known_style
+        && (is_root || crate::tree::is_dir_without_slash(tree, path))
+        && crate::tree::node(tree, "").is_some()
+    {
+        shared.record(entry, 301, "complete");
+        let to = format!("/idx/{style}/{}/", url_path(&rest));
+        return (StatusCode::MOVED_PERMANENTLY, [(header::LOCATION, to)]).into_response();
+    }
+    match crate::tree::node(tree, path).filter(|_| known_style) {
+        Some(crate::tree::Node::Dir(items)) => {
+            let base = format!("/idx/{style}/{tree}/{path}");
+            let page = crate::tree::page(&style, tree, &base, &items);
+            let mut entry = entry;
+            entry.body_len = page.len() as u64;
+            entry.bytes_sent = page.len() as u64;
+            shared.record(entry, 200, "complete");
+            ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response()
+        }
+        Some(crate::tree::Node::File { seed, size }) => {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let query = match query.as_deref().filter(|q| !q.is_empty()) {
+                Some(q) => format!("seed={seed}&{q}"),
+                None => format!("seed={seed}"),
+            };
+            serve(
+                shared,
+                entry,
+                &method,
+                &size.to_string(),
+                Some(name),
+                &query,
+            )
+            .await
+        }
+        None => {
+            shared.record(entry, 404, "error");
+            (StatusCode::NOT_FOUND, "no such folder or file\n").into_response()
+        }
+    }
+}
+/// `path` (decoded, `/`-separated) as an address's path, each segment encoded.
+fn url_path(path: &str) -> String {
+    path.split('/')
+        .map(|s| {
+            percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 async fn generated(

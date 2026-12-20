@@ -331,6 +331,8 @@ pub struct Request {
 /// failure itself for an interface to word in its own language (`Snapshot::failure`).
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum Error {
+    #[error("directory listing exceeds 8 MiB")]
+    ListingTooLarge,
     #[error("{}", describe_http(.0))]
     Http(Arc<reqwest::Error>),
     #[error("server answered {0}")]
@@ -2902,6 +2904,52 @@ const MAX_PAGE_REDIRECTS: usize = 5;
 const PAGE_PEEK: usize = 256 << 10;
 /// The longest wait a page asks for before it leads on that is kept.
 const PAGE_WAIT: Duration = Duration::from_secs(10);
+
+pub(crate) const PAGE_LINKS_MAX: usize = 8 << 20;
+
+pub(crate) async fn web_page(
+    url: Url,
+    headers: HeaderMap,
+    opts: &Options,
+    max: usize,
+) -> Result<(Url, Option<String>), Error> {
+    let client = metadata_client(opts, &url)?;
+    let mut at = url;
+    loop {
+        let resp = client
+            .get(at.clone())
+            .headers(headers.clone())
+            .send()
+            .await?;
+        let status = resp.status();
+        if status.is_redirection()
+            && !at.path().ends_with('/')
+            && let Some(next) =
+                header_str(resp.headers(), header::LOCATION).and_then(|s| at.join(s).ok())
+            && next.origin() == at.origin()
+            && next.path() == format!("{}/", at.path())
+            && next.username() == at.username()
+            && next.password() == at.password()
+        {
+            at = next;
+            continue;
+        }
+        if matches!(status.as_u16(), 429 | 503) {
+            return Err(Error::Throttled(status, retry_after(resp.headers())));
+        }
+        if !status.is_success() {
+            return Err(Error::Status(status));
+        }
+        if !is_web_page(resp.headers()) {
+            return Ok((at, None));
+        }
+        let bytes = read_up_to(resp, max + 1, &CancellationToken::new()).await?;
+        if bytes.len() > max {
+            return Err(Error::ListingTooLarge);
+        }
+        return Ok((at, Some(String::from_utf8_lossy(&bytes).into_owned())));
+    }
+}
 
 /// The first `max` bytes of `resp`'s body (all of it when shorter).
 async fn read_up_to(

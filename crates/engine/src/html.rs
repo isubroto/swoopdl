@@ -155,6 +155,111 @@ pub(crate) fn text_of_class(page: &str, class: &str) -> Option<String> {
     None
 }
 
+use std::collections::HashSet;
+use url::Url;
+
+pub fn links(page: &str, at: &Url) -> Vec<Url> {
+    let page = markup(page);
+    let base = tags(&page, "base")
+        .find_map(|(_, t)| attribute(t, "href"))
+        .and_then(|h| at.join(decode(&h).trim()).ok())
+        .unwrap_or_else(|| at.clone());
+    let mut found: Vec<(usize, String)> = Vec::new();
+    for (name, attr) in [
+        ("a", "href"),
+        ("area", "href"),
+        ("video", "src"),
+        ("audio", "src"),
+        ("source", "src"),
+    ] {
+        found.extend(tags(&page, name).filter_map(|(i, t)| attribute(t, attr).map(|v| (i, v))));
+    }
+    found.sort_by_key(|(i, _)| *i);
+    let mut seen = HashSet::new();
+    found
+        .into_iter()
+        .filter_map(|(_, value)| {
+            let mut url = base.join(decode(&value).trim()).ok()?;
+            // A download names its server: `ftps:x`, a scheme browsers don't know, names none.
+            let served = crate::supported(&url) && url.host_str().is_some_and(|h| !h.is_empty());
+            if !(served || url.scheme() == "magnet") {
+                return None;
+            }
+            url.set_fragment(None);
+            seen.insert(url.clone()).then_some(url)
+        })
+        .collect()
+}
+/// `page` without what isn't markup: its comments, and the insides of its `<script>` and
+/// `<style>` elements (their tags too: a script's `src` isn't a link).
+fn markup(page: &str) -> String {
+    const SKIPPED: [(&str, &str); 3] = [
+        ("<!--", "-->"),
+        ("<script", "</script"),
+        ("<style", "</style"),
+    ];
+    // ASCII lowercasing keeps every byte offset.
+    let lower = page.to_ascii_lowercase();
+    let mut out = String::with_capacity(page.len());
+    let mut at = 0;
+    loop {
+        let next = SKIPPED
+            .iter()
+            .filter_map(|&(open, close)| opening(&lower, at, open).map(|i| (i, open, close)))
+            .min_by_key(|&(i, ..)| i);
+        let Some((start, open, close)) = next else {
+            break;
+        };
+        out.push_str(&page[at..start]);
+        let inside = start + open.len();
+        at = match lower[inside..].find(close) {
+            // A comment ends at its `-->`; an element past its closing tag's `>`.
+            Some(e) if close == "-->" => inside + e + close.len(),
+            Some(e) => {
+                let end = inside + e + close.len();
+                lower[end..].find('>').map_or(lower.len(), |g| end + g + 1)
+            }
+            None => lower.len(),
+        };
+    }
+    out.push_str(&page[at..]);
+    out
+}
+
+/// Where `open` (`<!--`, or a tag's `<name` as a whole name) is next in `lower` from `at`.
+fn opening(lower: &str, at: usize, open: &str) -> Option<usize> {
+    let mut from = at;
+    while let Some(i) = lower[from..].find(open) {
+        let start = from + i;
+        let after = start + open.len();
+        let whole = open == "<!--"
+            || lower[after..]
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_ascii_whitespace() || c == '>' || c == '/');
+        if whole {
+            return Some(start);
+        }
+        from = after;
+    }
+    None
+}
+
+/// The text of the first `<name>` element of `page` (`title`, `h1`): tags stripped, references
+/// decoded, white space collapsed, up to its closing tag. None when there is none.
+pub(crate) fn element_text(page: &str, name: &str) -> Option<String> {
+    let page = markup(page);
+    let (start, tag) = tags(&page, name).next()?;
+    let inner = start + tag.len();
+    let close = format!("</{}", name.to_ascii_lowercase());
+    let end = page[inner..]
+        .to_ascii_lowercase()
+        .find(&close)
+        .map_or(page.len(), |e| inner + e);
+    let text = decode(&strip_tags(&page[inner..end]));
+    Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 /// `html` without its tags (`<a href=…>name</a>` → `name`).
 fn strip_tags(html: &str) -> String {
     let mut out = String::with_capacity(html.len());

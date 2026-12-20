@@ -196,7 +196,11 @@ impl Properties {
             .and_then(|s| s.server.as_ref())
             .map(crate::whereis::Seen::from)
             .or_else(|| item.server.clone());
-        if item.torrent.is_some() || item.video.is_some() || item.gallery.is_some() {
+        if item.torrent.is_some()
+            || item.video.is_some()
+            || item.gallery.is_some()
+            || item.zip_pick.is_some()
+        {
             // i18n: Properties, where a download's server is: a torrent, a video or a gallery has no single server of SDL's own
             fit(
                 ui,
@@ -574,6 +578,7 @@ fn mirror_editor(item: &Item) -> bool {
         && item.context.post.is_none()
         && item.video.is_none()
         && item.gallery.is_none()
+        && item.zip_pick.is_none()
         && item.torrent.is_none()
         && item.remote.is_none()
         && item.site.is_none()

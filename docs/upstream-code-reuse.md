@@ -4,6 +4,12 @@ This inventory records completed ports and MDM features worth reusing. File link
 
 ## Completed ports
 
+### Download several remote ZIP entries as one resumable job
+
+On 2026-12-20 Swoopdl adapted the selection, path validation, aggregate progress and per-entry resume loop from [MDM remotezip.rs](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656/crates/engine/src/remotezip.rs) and the [multi-entry resume test](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656/crates/engine/tests/remotezip.rs) under GPL-3.0-or-later.
+
+[ZIP preview](../crates/app/src/remote_zip.rs) offers immediate or queued downloads. One history row stores the selected paths, sizes and CRCs. [The worker](../crates/app/src/remote_zip/batch.rs) checks the new directory by name and verifies local files before skipping them. It restarts an interrupted entry from its beginning. Conflicting files stop the job. [The range reader](../crates/extract/src/remote_zip.rs) streams entries into temporary files and publishes verified outputs without replacing existing paths. The app reuses the workspace dependency crc32fast (MIT or Apache-2.0).
+
 ### Verify completed ZIP, 7z, and RAR archives. Refetch damaged ZIP ranges.
 
 Implemented and tested on Windows. Desktop tests covered completed ZIP, 7z, and RAR downloads, ZIP repair, and cancellation. Real HTTP tests covered retry and preservation of the original on failure.
@@ -59,7 +65,6 @@ SwoopDL adapted the [same-file matcher and tests](https://github.com/anefzaoui/m
 
 | MDM capability | Upstream source and tests | Reuse scope |
 | --- | --- | --- |
-| Download several remote ZIP entries as one resumable job. | [`crates/engine/src/remotezip.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/src/remotezip.rs) · [`crates/app/src/zippreview.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/zippreview.rs) · [`crates/engine/tests/remotezip.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/tests/remotezip.rs) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/9d77c5c) | Reuse selection, path validation, and per-entry resume logic. Adapt the dialog and transfer hooks. |
 | Import FTP folders and HTTP directory indexes into Link Grabber. | [`crates/engine/src/folder.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/src/folder.rs) · [`crates/app/src/grabber.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/grabber.rs) · [`crates/engine/tests/folder.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/engine/tests/folder.rs) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/1b1f7f4) | Start with the folder parser and fixtures. Adapt FTP listing, recursion, and queue handoff. |
 | Set request headers and User-Agent by site. Edit connection settings for a stopped download. | [`crates/ipc/src/siterules.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/ipc/src/siterules.rs) · [`crates/app/src/requestedit.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/requestedit.rs) · [site-rule patch](https://github.com/anefzaoui/misterdownloadmanager/commit/df75212) · [proxy follow-up](https://github.com/anefzaoui/misterdownloadmanager/commit/54c6c00) | Reuse matching and override logic. Wire the rules into SDL downloads, CLI, and resume validation. |
 

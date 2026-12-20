@@ -623,6 +623,7 @@ fn occupied_by_other_file(item: &Item) -> bool {
                 } else {
                     !meta.is_dir()
                         || (item.gallery.is_none()
+                            && item.zip_pick.is_none()
                             && item.torrent.is_none()
                             && item.remote.is_none())
                 };
@@ -650,6 +651,7 @@ fn occupied_by_other_file(item: &Item) -> bool {
     // The transfer engine still validates their segments and remote representation on resume.
     item.video.is_some()
         || item.gallery.is_some()
+        || item.zip_pick.is_some()
         || item.torrent.is_some()
         || item.remote.is_some()
         || item.backup_history_only

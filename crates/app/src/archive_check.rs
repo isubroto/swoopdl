@@ -24,6 +24,7 @@ pub fn eligible(item: &Item) -> bool {
         && item.torrent.is_none()
         && item.video.is_none()
         && item.gallery.is_none()
+        && item.zip_pick.is_none()
         && item.site.is_none()
         && (set_key(&name).is_some() || name.ends_with(".7z"))
 }

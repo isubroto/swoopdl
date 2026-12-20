@@ -6,6 +6,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Added
 
+- Select several files in **Download File Info → Preview** for a remote ZIP. Download now or queue them as one job. Resume verifies saved files and restarts the interrupted entry. Existing files with conflicting contents stay untouched.
+
 - Stopped HTTP downloads now have a **Renew expired links from the Referer page** option in Properties. Enter the original page in Referer and resume. If a range request fails because the link expired, SwoopDL checks that page for a replacement on the file's original origin. Renewal requires a matching size and a strong ETag or a trusted SHA-256 or SHA-512 checksum.
 - Download parts of one HTTP(S) file from several verified mirrors at once. Add mirrors in Properties or import a Metalink with a trusted SHA-256 or SHA-512 checksum. Turn off parallel downloads in Properties to use mirrors only for failover.
 - Export and import MDM v1 `.mdmpart` files for supported direct downloads. MDM packages are unencrypted. Swoopdl discards embedded MDM sign-ins.

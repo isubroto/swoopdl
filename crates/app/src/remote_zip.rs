@@ -1,5 +1,8 @@
 //! Remote ZIP preview window and background jobs.
 
+mod batch;
+pub use batch::{Pick, Run};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use sdl_extract::remote_zip::{self, Archive, Entry};
@@ -15,6 +18,7 @@ use crate::i18n::t;
 enum Finished {
     Listed(Result<(Archive, Vec<Entry>), String>),
     Saved(Archive, Result<bool, String>),
+    Folder(Option<PathBuf>, bool),
 }
 
 pub struct Preview {
@@ -23,7 +27,7 @@ pub struct Preview {
     job: Option<oneshot::Receiver<Finished>>,
     archive: Option<Archive>,
     entries: Vec<Entry>,
-    selected: Option<usize>,
+    selected: BTreeSet<usize>,
     error: Option<String>,
     saved: bool,
 }
@@ -44,14 +48,16 @@ impl Preview {
             job: Some(rx),
             archive: None,
             entries: Vec::new(),
-            selected: None,
+            selected: BTreeSet::new(),
             error: None,
             saved: false,
         }
     }
 
     fn start_save(&mut self, ctx: &egui::Context, folder: PathBuf) {
-        let (Some(selected), Some(mut archive)) = (self.selected, self.archive.take()) else {
+        let (Some(selected), Some(mut archive)) =
+            (self.selected.first().copied(), self.archive.take())
+        else {
             return;
         };
         let entry = &self.entries[selected];
@@ -81,12 +87,19 @@ impl Preview {
         });
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, folder: PathBuf) -> Outcome<()> {
+    pub fn show(&mut self, ctx: &egui::Context, folder: PathBuf) -> Outcome<(PathBuf, Pick, bool)> {
         if let Some(job) = &mut self.job {
             match job.try_recv() {
                 Ok(finished) => {
                     self.job = None;
                     match finished {
+                        Finished::Folder(Some(folder), later) => {
+                            match Pick::new(self.selected.iter().map(|&row| &self.entries[row])) {
+                                Ok(pick) => return Outcome::Done((folder, pick, later)),
+                                Err(error) => self.error = Some(error),
+                            }
+                        }
+                        Finished::Folder(None, _) => {}
                         Finished::Listed(Ok((archive, entries))) => {
                             self.archive = Some(archive);
                             self.entries = entries;
@@ -110,6 +123,7 @@ impl Preview {
         }
         let busy = self.job.is_some();
         let mut save_clicked = false;
+        let mut later = false;
         let outcome = crate::dialogs::question(
             ctx,
             "remote-zip",
@@ -127,14 +141,31 @@ impl Preview {
                         ui.horizontal(|ui| {
                             save_clicked = ui
                                 .add_enabled(
-                                    !busy
-                                        && self.archive.is_some()
-                                        && self
-                                            .selected
-                                            .is_some_and(|row| self.entries[row].downloadable),
-                                    egui::Button::new(t("Save selected file...")),
+                                    !busy && self.archive.is_some() && !self.selected.is_empty(),
+                                    egui::Button::new(t(if self.selected.len() > 1 {
+                                        "Download to folder..."
+                                    } else {
+                                        "Save selected file..."
+                                    })),
                                 )
                                 .clicked();
+                            if !busy && !self.entries.is_empty() {
+                                if self.selected.len() > 1 {
+                                    later = ui.button(t("Download Later")).clicked();
+                                }
+                                if ui.button(t("Select all")).clicked() {
+                                    self.selected = self
+                                        .entries
+                                        .iter()
+                                        .enumerate()
+                                        .filter_map(|(i, e)| e.downloadable.then_some(i))
+                                        .collect();
+                                }
+                                if ui.button(t("Clear")).clicked() {
+                                    self.selected.clear();
+                                }
+                                ui.label(self.selected.len().to_string());
+                            }
                             if busy {
                                 ui.spinner();
                                 ui.label(t(if self.entries.is_empty() {
@@ -160,7 +191,7 @@ impl Preview {
                                     let entry = &self.entries[row];
                                     ui.horizontal(|ui| {
                                         let label = egui::Button::selectable(
-                                            self.selected == Some(row),
+                                            self.selected.contains(&row),
                                             &entry.name,
                                         )
                                         .truncate();
@@ -170,7 +201,11 @@ impl Preview {
                                             })
                                             .inner;
                                         if response.clicked() {
-                                            self.selected = Some(row);
+                                            if !self.selected.insert(row) {
+                                                self.selected.remove(&row);
+                                            }
+                                            self.saved = false;
+                                            self.error = None;
                                         }
                                         if entry.downloadable {
                                             response.on_hover_text(&entry.name);
@@ -197,7 +232,16 @@ impl Preview {
                 .inner
             },
         );
-        if save_clicked && matches!(outcome, Outcome::Open) {
+        if (save_clicked || later) && self.selected.len() > 1 && matches!(outcome, Outcome::Open) {
+            let (tx, rx) = oneshot::channel();
+            let repaint = ctx.clone();
+            self.job = Some(rx);
+            self.rt.spawn_blocking(move || {
+                let folder = rfd::FileDialog::new().set_directory(folder).pick_folder();
+                let _ = tx.send(Finished::Folder(folder, later));
+                repaint.request_repaint();
+            });
+        } else if save_clicked && matches!(outcome, Outcome::Open) {
             self.start_save(ctx, folder);
         }
         outcome

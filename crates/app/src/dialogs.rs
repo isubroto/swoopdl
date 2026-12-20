@@ -1167,6 +1167,7 @@ pub struct FileInfo {
     rt: tokio::runtime::Handle,
     request: crate::app::RequestParts,
     zip_preview: Option<crate::remote_zip::Preview>,
+    pub zip_pick: Option<(PathBuf, crate::remote_zip::Pick)>,
     probe: Arc<Mutex<Option<Probed>>>,
     info: Option<Result<ProbeInfo, String>>,
     /// The look's open answer, for the download to read instead of asking again (#28).
@@ -1262,6 +1263,7 @@ impl FileInfo {
             rt: rt.clone(),
             request,
             zip_preview: None,
+            zip_pick: None,
             url: new.url,
             login: new.login,
             save_as,
@@ -1464,9 +1466,16 @@ impl FileInfo {
             if matches!(out, Outcome::Closed) {
                 return out;
             }
-            if !matches!(preview.show(ctx, folder), Outcome::Open) {
-                self.zip_preview = None;
-                ctx.request_repaint();
+            match preview.show(ctx, folder) {
+                Outcome::Done((folder, pick, later)) => {
+                    self.zip_pick = Some((folder, pick));
+                    return Outcome::Done(if later { Start::Later } else { Start::Now });
+                }
+                Outcome::Open => {}
+                Outcome::Closed => {
+                    self.zip_preview = None;
+                    ctx.request_repaint();
+                }
             }
             return Outcome::Open;
         }

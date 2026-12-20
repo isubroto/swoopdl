@@ -223,6 +223,7 @@
     "Unpack the next step. — Swoopdl": "فك الضغط للخطوة التالية. — Swoopdl",
     "Unpack the next step.": "فك الضغط للخطوة التالية.",
     "Work with supported archive downloads and extraction.": "نزّل الأرشيفات المدعومة واستخرج محتوياتها.",
+    "In the development build, download selected files from a remote ZIP as one job on servers that support byte ranges. Resume checks saved files and starts the interrupted file again. Conflicting files stay untouched. Check the extraction destination and available disk space. Password-protected or unsupported archives may need additional input or another tool.": "في النسخة التطويرية، يمكنك تنزيل ملفات محددة من أرشيف ZIP بعيد في مهمة واحدة إذا كان الخادم يدعم نطاقات البايت. عند الاستئناف، يتحقق البرنامج من الملفات المحفوظة ويعيد تنزيل الملف غير المكتمل من البداية. تبقى الملفات المتعارضة دون تغيير. تحقق من وجهة الاستخراج والمساحة المتاحة على القرص. قد تتطلب الأرشيفات المحمية بكلمة مرور أو غير المدعومة معلومات إضافية أو أداة أخرى.",
     "Check the extraction destination and available disk space. Password-protected or unsupported archives may need additional input or another tool.": "تحقق من وجهة الاستخراج والمساحة المتاحة على القرص. قد تتطلب الأرشيفات المحمية بكلمة مرور أو غير المدعومة معلومات إضافية أو أداة أخرى.",
     "Add a whole batch. — Swoopdl": "أضف مجموعة كاملة. — Swoopdl",
     "Add a whole batch.": "أضف مجموعة كاملة.",

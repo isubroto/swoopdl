@@ -7355,6 +7355,7 @@ dependencies = [
  "chrono",
  "craft-atomic",
  "craft-i18n",
+ "crc32fast",
  "dirs 7.0.0",
  "drag",
  "eframe",

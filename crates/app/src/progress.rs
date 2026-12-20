@@ -1614,7 +1614,11 @@ fn status_page(
     }
     // Where its server is (#140): a file download's (a torrent, a video or a gallery has no
     // single server of SDL's own). As the running download sees it, else as its last run did.
-    if item.torrent.is_none() && item.video.is_none() && item.gallery.is_none() {
+    if item.torrent.is_none()
+        && item.video.is_none()
+        && item.gallery.is_none()
+        && item.zip_pick.is_none()
+    {
         // i18n: label before where a download's server is (its country and round trip)
         let label = crate::i18n::t("Server");
         let base = o.y + if show_telemetry { 155.0 } else { 161.0 };
@@ -2299,7 +2303,7 @@ fn connection_details(
         egui::Stroke::new(1.0, c.component_color("connections.border", c.list_frame)),
         egui::StrokeKind::Inside,
     );
-    let aggregate = item.video.is_some() || item.gallery.is_some();
+    let aggregate = item.video.is_some() || item.gallery.is_some() || item.zip_pick.is_some();
     let label = if aggregate {
         crate::i18n::t("Download telemetry")
     } else {

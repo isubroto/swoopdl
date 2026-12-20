@@ -1749,12 +1749,21 @@ impl App {
                 crate::i18n::mark("with Add URL")
             },
         );
-        self.name_guessed(id, fi.name_guessed());
+        let batch = fi.zip_pick.is_some();
+        if let Some((folder, pick)) = fi.zip_pick.take() {
+            let item = self.item(id).unwrap();
+            item.file_name = format!("{} ({} files)", item.file_name, pick.files.len());
+            item.dest = folder;
+            item.size = pick.total().ok();
+            item.resumable = Some(true);
+            item.zip_pick = Some(pick);
+        }
+        self.name_guessed(id, !batch && fi.name_guessed());
         self.set_direct(id, fi.direct);
         self.selection.set(id);
         if matches!(start, Start::Now) {
             // Later: the answer is closed (its download starts some other time).
-            if let Some(k) = fi.take_kept() {
+            if !batch && let Some(k) = fi.take_kept() {
                 self.kept_answers.insert(id, k);
             }
             self.start(id, true);
@@ -1950,6 +1959,7 @@ impl App {
             .map_or(0, |item| {
                 if item.video.is_some()
                     || item.gallery.is_some()
+                    || item.zip_pick.is_some()
                     || item.torrent.is_some()
                     || item.remote.is_some()
                 {
@@ -2941,6 +2951,34 @@ impl App {
             self.start_torrent(id, show);
             return;
         }
+        if let Some(item) = self
+            .items
+            .iter()
+            .find(|i| i.id == id && i.zip_pick.is_some())
+        {
+            let mut parts =
+                self.request_parts(&item.url, item.login.as_ref(), &item.context, item.direct);
+            parts.opts.speed_limit = self.settings.file_speed_limit(&item.url, item.own_limit);
+            parts.opts.queue_limit = self.queue_limiters.for_download(&self.queues, id);
+            let item = self.item(id).unwrap();
+            let run = crate::remote_zip::Run::start(
+                &rt,
+                item.url.clone(),
+                parts,
+                item.dest.clone(),
+                item.zip_pick.clone().unwrap(),
+            );
+            item.live = Some(Live::new(model::Job::Zip(run), item.downloaded));
+            item.status = Status::Downloading;
+            item.error = None;
+            item.last_try = Some(model::now_stamp());
+            self.dirty = true;
+            if show && !self.progress.iter().any(|p| p.id == id) {
+                self.progress
+                    .push(Progress::new(id, self.settings.show_complete));
+            }
+            return;
+        }
         // A torrent through a debrid account (#44).
         if self.item(id).is_some_and(|i| i.remote.is_some()) {
             self.start_remote(id, show);
@@ -3275,7 +3313,7 @@ impl App {
             } else if files
                 && let Some(i) = self.items.iter().find(|i| i.id == id)
                 // A gallery's folder stays (it may hold other files; #58).
-                && i.gallery.is_none()
+                && i.gallery.is_none() && i.zip_pick.is_none()
             {
                 // The file itself: one that can't go (open in a player) is said, not skipped
                 // silently; the row still leaves the list.
@@ -10896,9 +10934,9 @@ impl App {
             // that download is the old one's. It goes; the new one starts early in its turn
             // (start_early).
             if let Some(id) = fi.early
-                && self
-                    .item(id)
-                    .is_some_and(|i| i.url != fi.url || i.direct != fi.direct)
+                && self.item(id).is_some_and(|i| {
+                    fi.zip_pick.is_some() || i.url != fi.url || i.direct != fi.direct
+                })
             {
                 self.stop(id);
                 self.after_stop.push((id, None));

@@ -403,6 +403,8 @@ pub struct Item {
     /// the folder its files go into.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gallery: Option<GallerySpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zip_pick: Option<crate::remote_zip::Pick>,
     /// The event log: (unix seconds, what happened), oldest first, the last `LOG` entries.
     #[serde(default)]
     pub log: Vec<(i64, String)>,
@@ -466,6 +468,7 @@ pub struct PackageTag {
 /// image gallery, #58), or librqbit (a torrent).
 pub enum Job {
     File(Download),
+    Zip(crate::remote_zip::Run),
     Video {
         job: sdl_tools::video::VideoJob,
         url: Url,
@@ -556,6 +559,7 @@ impl Job {
     ) -> sdl_engine::Snapshot {
         match self {
             Job::File(d) => d.snapshot(),
+            Job::Zip(run) => tool_snapshot(run.progress(), &run.url),
             Job::Torrent(t) => t.snapshot(scan_files, fetched),
             Job::Remote(r) => r.snapshot(),
             Job::Video { job, url } => tool_snapshot(job.progress(), url),
@@ -566,6 +570,7 @@ impl Job {
     pub fn cancel(&self) {
         match self {
             Job::File(d) => d.cancel(),
+            Job::Zip(run) => run.cancel.cancel(),
             Job::Video { job, .. } => job.stop(),
             Job::Gallery { job, .. } => job.stop(),
             Job::Torrent(t) => t.cancel(),
@@ -580,6 +585,7 @@ impl Job {
             Job::File(d) => d.set_speed_limit(rate),
             Job::Torrent(t) => t.set_speed_limit(rate),
             Job::Remote(r) => r.set_speed_limit(rate),
+            Job::Zip(run) => run.limit.set(rate),
             Job::Video { .. } | Job::Gallery { .. } => {}
         }
     }
@@ -588,6 +594,7 @@ impl Job {
         match self {
             Job::File(d) => d.speed_limit(),
             Job::Torrent(t) => t.speed_limit(),
+            Job::Zip(run) => run.limit.get(),
             Job::Remote(_) | Job::Video { .. } | Job::Gallery { .. } => None,
         }
     }
@@ -784,6 +791,7 @@ impl Item {
             video: None,
             torrent: None,
             gallery: None,
+            zip_pick: None,
             log: Vec::new(),
             name_from_url: false,
             package: None,
@@ -909,6 +917,13 @@ impl Item {
                         if let Some(files) = scan_files {
                             match &live.dl {
                                 Job::File(_) => files.push(self.dest.clone()),
+                                Job::Zip(_) => {
+                                    if let Some(pick) = &self.zip_pick {
+                                        files.extend(
+                                            pick.files.iter().map(|f| self.dest.join(&f.name)),
+                                        );
+                                    }
+                                }
                                 Job::Video { job, .. } => {
                                     files.push(self.dest.clone());
                                     files.extend(job.progress().side_files);

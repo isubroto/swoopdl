@@ -47,6 +47,7 @@ pub fn eligible(item: &Item) -> bool {
         && item.huggingface.is_none()
         && item.video.is_none()
         && item.gallery.is_none()
+        && item.zip_pick.is_none()
         && item.torrent.is_none()
         && item.remote.is_none()
         && item.login.is_none()

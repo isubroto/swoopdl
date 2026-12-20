@@ -54,6 +54,7 @@ pub fn eligible(i: &Item) -> bool {
         && !i.backup_history_only
         && i.video.is_none()
         && i.gallery.is_none()
+        && i.zip_pick.is_none()
         && i.torrent_check.is_none()
         && i.remote.is_none()
         && i.site.is_none()

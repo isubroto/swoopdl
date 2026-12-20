@@ -324,6 +324,7 @@
     "Unpack the next step. — Swoopdl": "পরের ধাপে ফাইল খুলে নিন। — Swoopdl",
     "Unpack the next step.": "পরের ধাপে ফাইল খুলে নিন।",
     "Work with supported archive downloads and extraction.": "সমর্থিত আর্কাইভ ডাউনলোড ও এক্সট্র্যাক্ট করুন।",
+    "In the development build, download selected files from a remote ZIP as one job on servers that support byte ranges. Resume checks saved files and starts the interrupted file again. Conflicting files stay untouched. Check the extraction destination and available disk space. Password-protected or unsupported archives may need additional input or another tool.": "ডেভেলপমেন্ট সংস্করণে সার্ভার বাইট রেঞ্জ সমর্থন করলে দূরবর্তী ZIP থেকে একাধিক ফাইল বেছে একসঙ্গে একটি কাজ হিসেবে ডাউনলোড করতে পারেন। আবার শুরু করলে সংরক্ষিত ফাইলগুলো যাচাই করা হয় এবং অসম্পূর্ণ ফাইলটি শুরু থেকে ডাউনলোড হয়। একই নামের ভিন্ন ফাইল অপরিবর্তিত থাকে। এক্সট্র্যাক্ট করার গন্তব্য ও ডিস্কের খালি জায়গা দেখুন। পাসওয়ার্ডযুক্ত বা অসমর্থিত আর্কাইভের জন্য অতিরিক্ত তথ্য বা অন্য টুল লাগতে পারে।",
     "Check the extraction destination and available disk space. Password-protected or unsupported archives may need additional input or another tool.": "এক্সট্র্যাক্ট করার গন্তব্য ও ডিস্কের খালি জায়গা দেখুন। পাসওয়ার্ডযুক্ত বা অসমর্থিত আর্কাইভের জন্য অতিরিক্ত তথ্য বা অন্য টুল লাগতে পারে।",
     "Add a whole batch. — Swoopdl": "একসঙ্গে পুরো ব্যাচ যোগ করুন। — Swoopdl",
     "Add a whole batch.": "একসঙ্গে পুরো ব্যাচ যোগ করুন।",

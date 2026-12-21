@@ -84,6 +84,8 @@ portable_fields!(Preferences, Settings {
     torrent_keep_sharing: bool,
     torrent_dht: bool,
     torrent_lsd: bool,
+    torrent_encryption: sdl_torrent::Encryption,
+    torrent_web_seeds: bool,
     torrent_stop_idle: bool,
     torrent_upload_on: bool,
     torrent_upload_kb: u64,

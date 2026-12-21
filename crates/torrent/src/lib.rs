@@ -9,6 +9,36 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
+
+// Adapted from MDM 1783656, GPL-3.0-or-later. Modified for SDL 2026-12-21.
+pub use librqbit::EncryptionPolicy as Encryption;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebSeed {
+    pub origin: String,
+    pub fetched: u64,
+    pub busy: bool,
+    pub failed: bool,
+}
+
+fn web_seed_allowed(url: &url::Url, proxied: bool, offline: bool) -> bool {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return false;
+    }
+    if offline {
+        return !proxied
+            && match url.host() {
+                Some(url::Host::Ipv4(a)) => a.is_loopback(),
+                Some(url::Host::Ipv6(a)) => a.is_loopback(),
+                _ => false,
+            };
+    }
+    trackers::allowed(url.as_str(), proxied)
+}
+
 use std::time::Duration;
 
 /// The library itself, for what this wrapper doesn't cover (making torrents, tests).
@@ -374,6 +404,7 @@ pub struct Peer {
     pub uploaded: u64,
     /// "tcp" or "utp".
     pub kind: Option<String>,
+    pub encrypted: bool,
 }
 
 /// How the session runs (#40: each of these is the person's to choose, Torrent settings).
@@ -395,6 +426,8 @@ pub struct Config {
     pub dht: bool,
     /// Local peer discovery (LSD): it tells the local network which torrents this computer has.
     pub lsd: bool,
+    pub encryption: Encryption,
+    pub web_seeds: bool,
     /// A `socks5://` (or `socks5h://`) proxy for peers and HTTP trackers. librqbit sends DHT,
     /// LSD, UDP trackers, UPnP and incoming connections around it, so with a proxy those are off
     /// and UDP trackers dropped (`trackers`).
@@ -446,6 +479,8 @@ impl Config {
             listen_ip: None,
             dht: true,
             lsd: true,
+            encryption: Encryption::Prefer,
+            web_seeds: true,
             proxy: None,
             blocklist: None,
             offline: false,
@@ -604,6 +639,10 @@ impl Torrents {
             }),
             blocklist_url,
             disable_trackers: cfg.offline,
+            encryption: cfg.encryption,
+            web_seed_filter: Some(Arc::new(move |url| {
+                cfg.web_seeds && web_seed_allowed(url, proxied, cfg.offline)
+            })),
             // Behind a proxy, UDP trackers are dropped (they would go around it): their client
             // sends from loopback, so no UDP can leave. A set listen address: that one (tests,
             // on loopback). Else librqbit's choice (every address, or loopback offline).
@@ -840,6 +879,7 @@ impl Torrents {
             .map(|(addr, p)| Peer {
                 addr,
                 client: p.client_name,
+                encrypted: p.encrypted,
                 fetched: p.counters.fetched_bytes,
                 uploaded: p.counters.uploaded_bytes,
                 kind: p.conn_kind.map(|k| format!("{k:?}").to_lowercase()),
@@ -847,6 +887,33 @@ impl Torrents {
             .collect();
         out.sort_by(|a, b| b.fetched.cmp(&a.fetched).then(a.addr.cmp(&b.addr)));
         out
+    }
+
+    pub fn set_encryption(&self, policy: Encryption) {
+        if self.session.encryption() != policy {
+            self.session.set_encryption(policy);
+        }
+    }
+
+    pub fn web_seeds(&self, hash: &str) -> Vec<WebSeed> {
+        let Some(live) = id(hash)
+            .ok()
+            .and_then(|i| self.session.get(i))
+            .and_then(|h| h.live())
+        else {
+            return Vec::new();
+        };
+        live.web_seed_stats()
+            .into_iter()
+            .filter_map(|w| {
+                Some(WebSeed {
+                    origin: url::Url::parse(&w.url).ok()?.origin().ascii_serialization(),
+                    fetched: w.fetched_bytes,
+                    busy: w.busy,
+                    failed: w.error.is_some(),
+                })
+            })
+            .collect()
     }
 
     /// Its files (as in `Meta::files`), which are chosen (None: all), and the piece size.
@@ -1166,6 +1233,8 @@ impl Torrents {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod protocol;
 
     /// Where packets and connections to it came from: a UDP socket (`udp`) or a TCP listener
     /// that answers each connection with `reply`, on 127.0.0.1.
@@ -2552,7 +2621,9 @@ mod tests {
         let t = std::time::Instant::now();
         let meta = leecher
             .metadata(
-                &Source::Magnet(format!("magnet:?xt=urn:btih:{hash}")),
+                &Source::Magnet(format!(
+                    "magnet:?xt=urn:btih:{hash}&ws=https%3A%2F%2Fexample.org%2Fseed"
+                )),
                 Duration::from_secs(20),
                 Some(&lookup),
             )
@@ -2561,6 +2632,8 @@ mod tests {
         let took = t.elapsed();
         assert_eq!(meta.info_hash, hash);
         assert_eq!(meta.total(), 150_000);
+        let resolved = librqbit::torrent_from_bytes(&meta.torrent).unwrap();
+        assert_eq!(resolved.url_list, ["https://example.org/seed"]);
         let s = lookup.status();
         assert!(s.dht && s.trackers == 0, "{s:?}");
         assert!(s.from_dht >= 1 && s.peers >= 1 && s.connected >= 1, "{s:?}");

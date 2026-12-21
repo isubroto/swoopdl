@@ -341,6 +341,8 @@ pub struct Settings {
     pub torrent_port: u16,
     pub torrent_dht: bool,
     pub torrent_lsd: bool,
+    pub torrent_encryption: sdl_torrent::Encryption,
+    pub torrent_web_seeds: bool,
     /// Torrents go through Proxy / Socks' SOCKS5 proxy (a manual `socks5://` one only).
     pub torrent_proxy: bool,
     /// A blocklist's address (empty: none), fetched again every `BLOCKLIST_DAYS`.
@@ -566,6 +568,8 @@ impl Default for Settings {
             torrent_port: 0,
             torrent_dht: true,
             torrent_lsd: true,
+            torrent_encryption: sdl_torrent::Encryption::Prefer,
+            torrent_web_seeds: true,
             torrent_proxy: false,
             torrent_blocklist: String::new(),
             torrent_stop_idle: true,
@@ -832,6 +836,8 @@ impl Settings {
             port: (self.torrent_port != 0).then_some(self.torrent_port),
             dht: self.torrent_dht,
             lsd: self.torrent_lsd,
+            encryption: self.torrent_encryption,
+            web_seeds: self.torrent_web_seeds,
             proxy,
             blocklist,
             // The chosen network adapter (#35, #143); the session takes it again when it starts.

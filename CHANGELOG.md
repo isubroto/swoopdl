@@ -10,6 +10,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Added
 
+- Torrent settings can prefer, require or disable MSE/PE peer encryption. HTTP and HTTPS web seeds can supply verified pieces from torrent files and magnet links. The Peers tab shows encrypted connections and web seed activity.
+
 - In **Torrent settings**, choose a folder to watch for `.torrent` files. Review each torrent before adding it or enable automatic starts for a trusted folder. Clear the path to stop watching. SwoopDL leaves the original files in place.
 
 - Set Normal, High, or Maximum priority for individual torrent files or entire folders. Change priorities during a download from **Torrent files**. Uncheck files to skip them.

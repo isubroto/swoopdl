@@ -661,6 +661,12 @@ impl Host {
 
     /// The settings for the next session (Torrent settings changed, or at start).
     pub fn set_config(&self, cfg: Option<Config>) {
+        if let (Some(t), Some(next)) = (self.get(), cfg.as_ref()) {
+            t.set_encryption(next.encryption);
+            if let Some(running) = self.running.lock().unwrap().as_mut() {
+                running.encryption = next.encryption;
+            }
+        }
         *self.wanted.lock().unwrap() = cfg;
     }
 
@@ -857,6 +863,7 @@ pub struct Details {
     pub files: Vec<(usize, sdl_torrent::FileEntry, bool, u64)>,
     pub piece_length: u32,
     pub peers: Vec<sdl_torrent::Peer>,
+    pub web_seeds: Vec<sdl_torrent::WebSeed>,
     pub trackers: Vec<String>,
     pub pieces: Vec<bool>,
     pub stats: Option<sdl_torrent::Stats>,
@@ -1202,6 +1209,7 @@ impl Run {
                 files: Vec::new(),
                 piece_length: 0,
                 peers: Vec::new(),
+                web_seeds: Vec::new(),
                 trackers: Vec::new(),
                 pieces: Vec::new(),
                 stats: None,
@@ -1227,6 +1235,7 @@ pub fn details_of(t: &Torrents, hash: &str) -> Option<Details> {
             .collect(),
         piece_length,
         peers: t.peers(hash),
+        web_seeds: t.web_seeds(hash),
         trackers: t.trackers(hash),
         pieces: t.pieces(hash),
         stats: Some(stats),

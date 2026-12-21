@@ -416,7 +416,7 @@
     "Make yourself at home. — Swoopdl": "নিজের মতো সাজিয়ে নিন। — Swoopdl",
     "The desktop application includes theme and interface-size controls. The website has its own light and dark setting, remembered only in your browser.": "ডেস্কটপ অ্যাপ্লিকেশনে থিম ও ইন্টারফেসের আকারের নিয়ন্ত্রণ আছে। ওয়েবসাইটের নিজস্ব লাইট ও ডার্ক সেটিং আছে, যা শুধু আপনার ব্রাউজারে মনে রাখা হয়।",
     "Torrents, right alongside files. — Swoopdl": "ফাইলের পাশেই টরেন্ট। — Swoopdl",
-    "Choose the files you want, follow the peers and pieces, and control seeding from the same download manager. Only download and share material you have permission to use.": "পছন্দের ফাইল বেছে নিন, পিয়ার ও অংশগুলোর অগ্রগতি দেখুন এবং একই ডাউনলোড ম্যানেজার থেকে সিডিং নিয়ন্ত্রণ করুন। শুধু ব্যবহারের অনুমতি আছে এমন উপকরণ ডাউনলোড ও শেয়ার করুন।",
+    "Choose files, follow peers and pieces, and control seeding. The development build can require encrypted peer connections and download verified pieces from HTTP web seeds. Only download and share material you have permission to use.": "ফাইল বেছে নিন, পিয়ার ও অংশগুলোর অগ্রগতি দেখুন এবং সিডিং নিয়ন্ত্রণ করুন। উন্নয়ন সংস্করণে পিয়ারের সঙ্গে এনক্রিপ্ট করা সংযোগ বাধ্যতামূলক করতে পারেন এবং HTTP ওয়েব সিড থেকে যাচাই করা অংশ ডাউনলোড করতে পারেন। শুধু অনুমতি আছে এমন সামগ্রী ডাউনলোড ও শেয়ার করুন।",
     "Keep the desktop clear. — Swoopdl": "ডেস্কটপ ফাঁকা রাখুন। — Swoopdl",
     "Closing a window and quitting the application can behave differently. Review the application tray options before leaving downloads unattended.": "উইন্ডো বন্ধ করা ও অ্যাপ্লিকেশন থেকে বের হওয়ার আচরণ আলাদা হতে পারে। ডাউনলোড চালু রেখে চলে যাওয়ার আগে অ্যাপ্লিকেশনের ট্রে বিকল্প দেখুন।",
     "A link becomes a video. — Swoopdl": "লিংক থেকে ভিডিও। — Swoopdl",

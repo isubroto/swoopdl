@@ -315,7 +315,7 @@
     "Make yourself at home. — Swoopdl": "اجعل المكان يناسبك. — Swoopdl",
     "The desktop application includes theme and interface-size controls. The website has its own light and dark setting, remembered only in your browser.": "يتضمن تطبيق الحاسوب عناصر للتحكم في المظهر وحجم الواجهة. للموقع إعداد مستقل للمظهر الفاتح والداكن، يُحفظ في متصفحك فقط.",
     "Torrents, right alongside files. — Swoopdl": "التورنت، إلى جانب ملفاتك. — Swoopdl",
-    "Choose the files you want, follow the peers and pieces, and control seeding from the same download manager. Only download and share material you have permission to use.": "اختر الملفات التي تريدها، وتابع الأقران والأجزاء، وتحكم في البذر من مدير التنزيلات نفسه. نزّل وشارك المواد التي تملك إذنًا باستخدامها فقط.",
+    "Choose files, follow peers and pieces, and control seeding. The development build can require encrypted peer connections and download verified pieces from HTTP web seeds. Only download and share material you have permission to use.": "اختر الملفات وتابع الأقران والقطع وتحكّم في البذر. يمكنك في النسخة التطويرية اشتراط تشفير اتصالات الأقران وتنزيل قطع يتم التحقق منها من مصادر ويب عبر HTTP. لا تنزّل أو تشارك إلا المواد التي لديك إذن باستخدامها.",
     "Keep the desktop clear. — Swoopdl": "أبقِ سطح المكتب خاليًا. — Swoopdl",
     "Closing a window and quitting the application can behave differently. Review the application tray options before leaving downloads unattended.": "قد يختلف سلوك إغلاق النافذة عن إنهاء التطبيق. راجع خيارات منطقة الإعلام في التطبيق قبل ترك التنزيلات دون متابعة.",
     "A link becomes a video. — Swoopdl": "رابط يتحول إلى فيديو. — Swoopdl",

@@ -1774,11 +1774,32 @@ impl Progress {
                     .map(|q| {
                         vec![
                             q.addr.clone(),
-                            q.client.clone().unwrap_or_default(),
+                            if q.encrypted {
+                                format!("MSE/PE {}", q.client.as_deref().unwrap_or(""))
+                                    .trim_end()
+                                    .to_owned()
+                            } else {
+                                q.client.clone().unwrap_or_default()
+                            },
                             model::size(q.fetched),
                             model::size(q.uploaded),
                         ]
                     })
+                    .chain(d.web_seeds.iter().map(|w| {
+                        let status = if w.failed {
+                            crate::i18n::t("Web seed (error)")
+                        } else if w.busy {
+                            crate::i18n::t("Web seed (active)")
+                        } else {
+                            crate::i18n::t("Web seed (idle)")
+                        };
+                        vec![
+                            w.origin.clone(),
+                            status.to_owned(),
+                            model::size(w.fetched),
+                            String::new(),
+                        ]
+                    }))
                     .collect();
                 table_sized(
                     ui,

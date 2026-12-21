@@ -4,6 +4,10 @@
 
 SDL downloads BitTorrent files from magnet links and `.torrent` files. Torrents appear in the same list as other downloads, marked **Torrent** in the **Source** column, and can be queued and scheduled like them.
 
+## Peer encryption and web seeds
+
+Open **Torrent settings** to prefer, require or disable peer encryption. The default prefers encryption and accepts plain peers. In the **Peers** tab, MSE/PE identifies encrypted connections. Web seed rows show the server, activity and bytes received. SDL uses HTTP and HTTPS web seeds by default. Changing the web seed switch takes effect next time the torrent engine starts. [Privacy and connection settings](torrent-security.md) explain what servers and peers can see.
+
 ## Add a torrent
 
 1. Click **Add Torrent** on the toolbar to choose a `.torrent` file. Or click the arrow next to it and choose **Open torrent file...** or **Add magnet link...** (also under **Tasks**).

@@ -202,17 +202,17 @@ librqbit-utp = { path = "third_party/security/librqbit-utp-0.7.0" }
 # #143), and every HTTP client of a session built through SDL's TLS setup (`configure_http_client`:
 # a system without CA certificates), until upstream has them (ikatson/rqbit); every crate of that
 # repository from the same commit.
-librqbit = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
-librqbit-bencode = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
-librqbit-buffers = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
-librqbit-clone-to-owned = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
-librqbit-core = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
-librqbit-dht = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
-librqbit-lsd = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
-librqbit-peer-protocol = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
-librqbit-sha1-wrapper = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
-librqbit-tracker-comms = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
-librqbit-upnp = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
+librqbit-bencode = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
+librqbit-buffers = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
+librqbit-clone-to-owned = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
+librqbit-core = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
+librqbit-dht = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
+librqbit-lsd = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
+librqbit-peer-protocol = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
+librqbit-sha1-wrapper = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
+librqbit-tracker-comms = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
+librqbit-upnp = { git = "https://github.com/anefzaoui/rqbit.git", rev = "088b5c987a2ded11c0141cbe806e570d11e90c4f" }
 ecolor = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
 emath = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
 epaint = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }

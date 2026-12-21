@@ -1124,6 +1124,8 @@ pub struct Net {
     pub port: u16,
     pub dht: bool,
     pub lsd: bool,
+    pub encryption: sdl_torrent::Encryption,
+    pub web_seeds: bool,
     pub proxy: bool,
     pub blocklist: String,
     pub stop_idle: bool,
@@ -1137,6 +1139,8 @@ impl Net {
             port: s.torrent_port,
             dht: s.torrent_dht,
             lsd: s.torrent_lsd,
+            encryption: s.torrent_encryption,
+            web_seeds: s.torrent_web_seeds,
             proxy: s.torrent_proxy,
             blocklist: s.torrent_blocklist.clone(),
             stop_idle: s.torrent_stop_idle,
@@ -1149,6 +1153,8 @@ impl Net {
         s.torrent_port = self.port;
         s.torrent_dht = self.dht;
         s.torrent_lsd = self.lsd;
+        s.torrent_encryption = self.encryption;
+        s.torrent_web_seeds = self.web_seeds;
         s.torrent_proxy = self.proxy;
         s.torrent_blocklist = self.blocklist.trim().to_owned();
         s.torrent_stop_idle = self.stop_idle;
@@ -1195,7 +1201,7 @@ impl TorrentSettings {
             ctx,
             "torrent-settings",
             "Torrent settings",
-            crate::dialogs::fluent_shell_size([470.0, 568.0]),
+            crate::dialogs::fluent_shell_size([470.0, 598.0]),
             false,
             winui::BG(),
             |ui, o| {
@@ -1507,9 +1513,39 @@ impl TorrentSettings {
                     "Start all torrents without asking (trusted folders only)",
                     !self.watch_dir.trim().is_empty(),
                 );
+                use sdl_torrent::Encryption;
+                let policies = [
+                    Encryption::Disabled,
+                    Encryption::Prefer,
+                    Encryption::Require,
+                ];
+                if let Some(index) = winui::combo_light(
+                    ui,
+                    r(o, 14.0, 524.0, 254.0, 23.0),
+                    &[
+                        crate::i18n::mark("Disable peer encryption"),
+                        crate::i18n::mark("Prefer encrypted connections"),
+                        crate::i18n::mark("Require encrypted connections"),
+                    ],
+                    policies
+                        .iter()
+                        .position(|p| *p == n.encryption)
+                        .unwrap_or(1),
+                    true,
+                    "torrent-encryption",
+                ) {
+                    n.encryption = policies[index];
+                }
+                winui::checkbox(
+                    ui,
+                    pos2(o.x + 280.0, o.y + 525.0),
+                    &mut n.web_seeds,
+                    "Allow HTTP web seeds",
+                    true,
+                );
                 let ok = winui::button(
                     ui,
-                    r(o, 298.0, 536.0, 77.0, 21.0),
+                    r(o, 298.0, 566.0, 77.0, 21.0),
                     "OK",
                     ButtonKind::Default,
                     false,
@@ -1518,7 +1554,7 @@ impl TorrentSettings {
                 .clicked();
                 let cancel = winui::button(
                     ui,
-                    r(o, 381.0, 536.0, 77.0, 21.0),
+                    r(o, 381.0, 566.0, 77.0, 21.0),
                     "Cancel",
                     ButtonKind::Normal,
                     false,
@@ -1836,6 +1872,22 @@ fn visible_rows(tree: &[Node], open: &[bool]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protocol_settings_round_trip_and_upgrade() {
+        let mut settings: crate::settings::Settings = serde_json::from_str("{}").unwrap();
+        let mut net = Net::of(&settings);
+        assert_eq!(net.encryption, sdl_torrent::Encryption::Prefer);
+        assert!(net.web_seeds);
+        net.encryption = sdl_torrent::Encryption::Require;
+        net.web_seeds = false;
+        net.apply(&mut settings);
+        let saved = serde_json::to_vec(&settings).unwrap();
+        let loaded: crate::settings::Settings = serde_json::from_slice(&saved).unwrap();
+        let restored = Net::of(&loaded);
+        assert_eq!(restored.encryption, sdl_torrent::Encryption::Require);
+        assert!(!restored.web_seeds);
+    }
 
     #[test]
     fn priority_button_click_changes_the_folder() {

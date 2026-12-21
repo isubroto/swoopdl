@@ -1,3 +1,4 @@
+// Adapted for Swoopdl on 2026-12-21 from upstream 1783656 (GPL-3.0-or-later).
 //! Where the remote control listens: the computer's local network addresses, one listener
 //! each, never every address at once (`0.0.0.0` or `::`), so an adapter with a public address
 //! (a modem plugged in directly, a VPN's) is never reached by surprise.
@@ -88,6 +89,22 @@ pub fn host_name() -> Option<String> {
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok())?;
     let name = name.trim().to_ascii_lowercase();
     (!name.is_empty() && name.len() <= 63).then_some(name)
+}
+
+/// The computer's name as people know it (`OFFICE-PC`, `nas`), for the other SDLs (#2141): the
+/// name it pairs under and announces. "Swoopdl" when the system names none.
+pub fn display_name() -> String {
+    let name = std::env::var("COMPUTERNAME")
+        .ok()
+        .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok())
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|n| crate::devices::clean_name(&n))
+        .unwrap_or_default();
+    if name.is_empty() {
+        "Swoopdl".to_owned()
+    } else {
+        name
+    }
 }
 
 /// Is `host` (a request's `Host` without its port) a name this server answers to? Any address

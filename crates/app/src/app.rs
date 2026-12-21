@@ -53,6 +53,7 @@ enum Pending {
 enum Cmd {
     AddUrl,
     ImportCurl,
+    SendToDevice,
     CopyCurl,
     /// Help → a page of the website (`""` = home).
     HelpPage(&'static str),
@@ -601,6 +602,7 @@ pub struct App {
     ed2k_session: Option<sdl_engine::Ed2kSession>,
     /// The remote control (#141): paired phones and computers on the local network.
     pub remote: Option<sdl_remote::Remote>,
+    sender: crate::send_to::Dialog,
     /// Torrents a paired device sent, their files being looked up (`remote::poll_torrents`).
     pub remote_torrents: Vec<crate::remote::Lookup>,
     /// Free space where downloads go, and when it was last looked up (`free_space`).
@@ -1245,6 +1247,7 @@ impl App {
             torrent_host: crate::torrents::Host::new(),
             ed2k_session,
             remote,
+            sender: Default::default(),
             remote_torrents: Vec::new(),
             free_space: Default::default(),
             netwatch: Default::default(),
@@ -5532,6 +5535,9 @@ impl App {
                     code: Some("remote-off".into()),
                 });
             }
+            if let Some(received) = &cmd.received {
+                return self.received(received.clone());
+            }
             if cmd.url.is_some() || cmd.torrent_file.is_some() {
                 return self.remote_add(cmd.clone());
             }
@@ -5759,7 +5765,7 @@ impl App {
         // taken as "add it again" (under a numbered name).
         if let Some(dup) = self.items.iter().find(|i| i.url == url).map(|i| i.id) {
             match self.settings.duplicate_action {
-                2 => self.overwrite(dup),
+                2 if !cmd.from_peer => self.overwrite(dup),
                 3 => {
                     return line(&AddAnswer {
                         id: Some(dup),
@@ -5769,7 +5775,10 @@ impl App {
                 _ => {}
             }
         }
-        let name = sdl_engine::naming::sanitize(&sdl_engine::naming::file_name(None, &url));
+        let supplied = cmd.name.as_deref().filter(|s| !s.is_empty());
+        let guessed = supplied.is_none();
+        let name = sdl_engine::naming::sanitize(&supplied.map(str::to_owned)
+            .unwrap_or_else(|| sdl_engine::naming::file_name(None, &url)));
         let category = category.unwrap_or_else(|| Category::of(&name));
         let dir = cmd
             .dir
@@ -5792,7 +5801,7 @@ impl App {
             // i18n: where a download came from (its Properties): a phone or computer paired in Options → Remote
             crate::i18n::mark("from a paired device"),
         );
-        self.name_guessed(id, true);
+        self.name_guessed(id, guessed);
         match queue {
             Some(q) => self.queues[q].items.push(id),
             None => self.start(id, false),
@@ -6246,6 +6255,11 @@ impl App {
             Cmd::ImportCurl => {
                 self.import_curl
                     .get_or_insert_with(crate::curl::Dialog::from_clipboard);
+            }
+            Cmd::SendToDevice => {
+                if let Some(id) = target {
+                    self.sender.open(id);
+                }
             }
             Cmd::CopyCurl => {
                 let item = target
@@ -7804,6 +7818,7 @@ impl App {
                 sel && !live && !done,
                 false,
             ),
+            I("Send to device...", Cmd::SendToDevice, sel && self.remote.is_some(), false),
             I("Verify checksum...", Cmd::VerifyChecksum, sel, false),
             I(
                 "Copy as cURL",
@@ -10502,6 +10517,9 @@ impl App {
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(remote) = &self.remote {
+            self.sender.show(ctx, remote, &self.items);
+        }
         self.poll_part(ctx);
         self.help_dialogs(ctx);
         if let Some(group) = &mut self.statistics_window
@@ -12031,6 +12049,55 @@ mod mark_finished_tests {
             let zone = std::fs::read_to_string(stream).unwrap();
             assert!(zone.contains("ZoneId=3"), "{zone}");
             assert!(zone.contains("HostUrl=https://videos.test/v"), "{zone}");
+        }
+    }
+}
+
+// Adapted for Swoopdl on 2026-12-21 from upstream 1783656 (GPL-3.0-or-later).
+impl App {
+    fn received(&mut self, r: ipc::Received) -> String {
+        use ipc::api::{AddAnswer, line};
+        match r {
+            ipc::Received::Where { name } => {
+                let name = sdl_engine::naming::sanitize(&name);
+                let dir = self.settings.category_dir(Category::of(&name), &self.downloads);
+                line(&serde_json::json!({ "dir": dir }))
+            }
+            ipc::Received::Placed { path, size, from } => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let Ok(url) = url::Url::from_file_path(&path) else {
+                    return line(&AddAnswer::default());
+                };
+                let id = self.push_item(
+                    url,
+                    path,
+                    Category::of(&name),
+                    String::new(),
+                    Some(size),
+                    None,
+                    ipc::Command::default(),
+                    // i18n: where a download came from (its Properties): a file a paired phone or computer handed over
+                    crate::i18n::mark("from a paired device"),
+                );
+                if let Some(i) = self.items.iter_mut().find(|i| i.id == id) {
+                    i.status = Status::Complete;
+                    i.downloaded = size;
+                    i.last_try = Some(model::now_stamp());
+                    i.note(crate::i18n::fmt(
+                        // i18n: a download's event log: its file was handed over by a paired phone or computer; {device} = its name
+                        crate::i18n::t("Received from {device}"),
+                        &[("device", &crate::i18n::isolate(&from))],
+                    ));
+                }
+                self.dirty = true;
+                line(&AddAnswer {
+                    id: Some(id),
+                    pending: false,
+                })
+            }
         }
     }
 }

@@ -1,5 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Support torrent protocol encryption and web seeds.
-Implement TOPIC end to end. No stubs, no TODOs.
+TOPIC:read upstream-code-reuse.md and work on Discover paired devices and send a download to another device.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 
 TOKEN RULES (follow strictly)

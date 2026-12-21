@@ -223,6 +223,7 @@ pub struct OptionsDialog {
     /// Remote (#141): the running remote control (its state, paired devices, pairing), the
     /// port as typed, and the paired devices list's scroll and selection.
     remote: Option<sdl_remote::Remote>,
+    sender: crate::send_to::Dialog,
     port: String,
     device_rows: winui::RowList,
     /// Test browser integration → Set it up's runs seen finished (crate::extension).
@@ -309,6 +310,7 @@ impl OptionsDialog {
             seven_zip: crate::extractq::seven_zip(),
             adapters: None,
             remote: None,
+            sender: Default::default(),
             port: settings.remote_port.to_string(),
             device_rows: Default::default(),
             cookie_browser: cookie_browser_at(settings),
@@ -323,6 +325,9 @@ impl OptionsDialog {
         rt: &tokio::runtime::Handle,
         ed2k: Option<&sdl_engine::Ed2kSession>,
     ) -> Outcome<Settings> {
+        if let Some(remote) = &self.remote {
+            self.sender.show(ctx, remote, &[]);
+        }
         let modal = self.sub.is_some() || self.cat_edit.is_some() || self.restore_ask.is_some();
         // The Fluent design keeps the original twelve page painters, but presents them
         // inside a spacious, separate navigation shell. Other themes remain pixel-identical.
@@ -2926,6 +2931,9 @@ impl OptionsDialog {
         )
         .clicked()
             || del_key;
+        if winui::button_light(ui, r(o, 382.0, 753.0, 220.0, 35.0), "Send to devices...", ButtonKind::Normal, false).clicked() {
+            self.sender.manage();
+        }
         if pair && on {
             self.pair();
         }
@@ -5345,6 +5353,9 @@ impl OptionsDialog {
             || del_key;
         if pair && on {
             self.pair();
+        }
+        if winui::button_light(ui, settings_form_rect(o, 252.0, 398.0, 148.0, 21.0), "Send to devices...", ButtonKind::Normal, false).clicked() {
+            self.sender.manage();
         }
         // Unpaired at once (not on OK): a lost phone is refused from its next request on.
         if remove

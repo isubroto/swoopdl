@@ -83,6 +83,11 @@ pub struct Command {
     /// from a request line: no window opens for it, and it may only add, list and act.
     #[serde(skip)]
     pub remote: bool,
+    #[serde(skip)]
+    pub received: Option<Received>,
+    /// Set only by the authenticated download handoff endpoint.
+    #[serde(skip)]
+    pub from_peer: bool,
     /// The remote control: an uploaded .torrent file's bytes (never read from a request line).
     #[serde(skip)]
     pub torrent_file: Option<Vec<u8>>,
@@ -778,4 +783,19 @@ mod tests {
         assert_ne!(random_token(), random_token());
         assert_eq!(random_token().len(), 64);
     }
+}
+
+// Adapted for Swoopdl on 2026-12-21 from upstream 1783656 (GPL-3.0-or-later).
+/// A file a paired SDL hands over (#2141, crates/remote's files.rs), as the app is asked about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Received {
+    /// Which folder a file of this name goes in (its category's): answered `{"dir": …}`.
+    Where { name: String },
+    /// The file was checked and placed at `path`: a finished download of the list, from
+    /// `from` (the device's name). Answered as an add ([`api::AddAnswer`]).
+    Placed {
+        path: PathBuf,
+        size: u64,
+        from: String,
+    },
 }

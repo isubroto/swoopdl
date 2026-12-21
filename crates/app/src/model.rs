@@ -347,6 +347,12 @@ pub struct Item {
     #[serde(skip)]
     pub site: Option<sdl_grabber::jobs::SiteDownloadRequest>,
     pub id: u64,
+    /// Added by a program that speaks aria2's RPC (#2171, aria2.rs), or shown to one: the GID
+    /// it was given, and whether its result was cleared from aria2's view (SDL's list keeps it).
+    /// Saved with the list, so a program asks for the same GID after a restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aria2: Option<Aria2Tag>,
+
     /// Original destination if a list restore had to relocate this row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_origin: Option<PathBuf>,
@@ -792,6 +798,7 @@ impl Item {
             added: Some(now_stamp()),
             own_limit: None,
             video: None,
+            aria2: None,
             torrent: None,
             gallery: None,
             zip_pick: None,
@@ -1537,4 +1544,18 @@ mod finished_file_gone_tests {
         ));
         std::fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+/// A download's part in the aria2 RPC (#2171): [`Item::aria2`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Aria2Tag {
+    /// Its GID, when an aria2 program's add gave it one (else it is made from its id,
+    /// `sdl_ipc::aria2::gid_of`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gid: Option<String>,
+    /// `aria2.removeDownloadResult` / `purgeDownloadResult` cleared it from aria2's view while
+    /// it was finished or failed; shown again once it runs again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }

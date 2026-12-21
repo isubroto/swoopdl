@@ -91,6 +91,14 @@ On the receiver, enable **Options → Remote**, apply the change, and choose **P
 
 A send leaves the original in place. Retry an interrupted file by sending it again. Check the receiving list before retrying a link or a send whose final confirmation was lost. The receiver may already have accepted it.
 
+### Accept aria2-compatible RPC clients
+
+Adapted [upstream 1783656](https://github.com/anefzaoui/misterdownloadmanager/tree/1783656c2da093d0f402bed3969c61a1152c1b0f/crates/aria2) under GPL-3.0-or-later. Imported `crates/aria2/`, `crates/ipc/src/aria2.rs`, `crates/app/src/aria2.rs`, `crates/app/tests/aria2_rpc.rs` and the related model, settings, headless and command handling changes. SDL uses its own connection rules, file naming, torrent lookup and Options dialog. See [server setup](server.md#connect-an-aria2-client).
+
+### Accept Click’n’Load packages in Link Grabber
+
+Adapted [the listener and decoder](https://github.com/anefzaoui/misterdownloadmanager/tree/1783656c2da093d0f402bed3969c61a1152c1b0f/crates/cnl) and [desktop consent flow](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/crates/app/src/cnl.rs) on 2026-12-21. SDL listens on 127.0.0.1:9666 only when enabled on the desktop. It accepts `/flash/add` and `/flash/addcrypted2`, keeps each post together with its first archive password, and skips automatic link checks. Turning the listener off clears pending posts and site decisions. As upstream, DLC containers, JavaScript execution and JDownloader detection probes are unsupported.
+
 ## Pending ports
 
 ### Torrent protocol encryption and web seeds
@@ -103,8 +111,6 @@ Adapted the [MDM torrent session, URL filter and peer statistics](https://github
 
 | MDM capability | Upstream source and tests | Reuse scope |
 | --- | --- | --- |
-| Accept aria2-compatible RPC clients. | [`crates/aria2/`](https://github.com/anefzaoui/misterdownloadmanager/tree/f8f341e45b93af20a95890f63752522cb464bbc3/crates/aria2) · [`crates/app/src/aria2.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/aria2.rs) · [`crates/ipc/src/aria2.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/ipc/src/aria2.rs) · [`crates/app/tests/aria2_rpc.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/tests/aria2_rpc.rs) · [RPC patch](https://github.com/anefzaoui/misterdownloadmanager/commit/bc1564d) · [parser follow-up](https://github.com/anefzaoui/misterdownloadmanager/commit/10f979e) | Start with the upstream crate and tests. Adapt the IPC backend and settings. |
-| Accept Click’n’Load packages in Link Grabber. | [`crates/cnl/`](https://github.com/anefzaoui/misterdownloadmanager/tree/f8f341e45b93af20a95890f63752522cb464bbc3/crates/cnl) · [`crates/app/src/cnl.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/cnl.rs) · [Click’n’Load patch](https://github.com/anefzaoui/misterdownloadmanager/commit/79e9ad3) · [follow-up](https://github.com/anefzaoui/misterdownloadmanager/commit/2c6f8e0) | Start with the upstream crate. Adapt listener lifecycle and Link Grabber handoff. |
 | Add Mega-Debrid and TorBox providers. | [`crates/debrid/src/megadebrid.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/debrid/src/megadebrid.rs) · [`crates/debrid/src/torbox.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/debrid/src/torbox.rs) · [Mega-Debrid patch](https://github.com/anefzaoui/misterdownloadmanager/commit/a188a11) · [TorBox patch](https://github.com/anefzaoui/misterdownloadmanager/commit/26f5b00) | Start with the provider modules. Adapt account storage, service registration, and torrent integration. |
 
 ### Desktop and platform features

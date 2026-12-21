@@ -40,6 +40,8 @@ tokio-util.workspace = true
 sdl-extract.workspace = true
 sdl-geo.workspace = true
 sdl-ipc.workspace = true
+sdl-cnl = { path = "../cnl" }
+sdl-aria2 = { path = "../aria2" }
 # The remote control (#141): a paired phone adds and controls downloads over the local network.
 sdl-remote.workspace = true
 sdl-tools.workspace = true
@@ -144,6 +146,8 @@ winresource = "0.1"
 tracing-subscriber.workspace = true
 # The command line's tests (tests/cli_*.rs) download from it.
 sdl-labserver.workspace = true
+futures.workspace = true
+tokio-tungstenite = "0.29"
 
 [lints]
 workspace = true

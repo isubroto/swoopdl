@@ -60,6 +60,13 @@ enum Sub {
     Account(AccountEdit),
     /// Remote → Pair a device...: the code shown, until a device pairs or it is closed.
     Pair,
+    Aria2 {
+        on: bool,
+        port: String,
+        token: String,
+        network: bool,
+        pages: bool,
+    },
 }
 
 /// Options → Remote's page number (the tabs' numbers).
@@ -223,6 +230,7 @@ pub struct OptionsDialog {
     /// Remote (#141): the running remote control (its state, paired devices, pairing), the
     /// port as typed, and the paired devices list's scroll and selection.
     remote: Option<sdl_remote::Remote>,
+    aria2: Option<sdl_aria2::Server>,
     sender: crate::send_to::Dialog,
     port: String,
     device_rows: winui::RowList,
@@ -242,6 +250,11 @@ impl OptionsDialog {
     }
 
     /// With the app's remote control (Remote: its state, devices and pairing).
+    pub fn with_aria2(mut self, server: Option<sdl_aria2::Server>) -> Self {
+        self.aria2 = server;
+        self
+    }
+
     pub fn with_remote(mut self, remote: Option<sdl_remote::Remote>) -> Self {
         self.remote = remote;
         self
@@ -311,6 +324,7 @@ impl OptionsDialog {
             adapters: None,
             remote: None,
             sender: Default::default(),
+            aria2: None,
             port: settings.remote_port.to_string(),
             device_rows: Default::default(),
             cookie_browser: cookie_browser_at(settings),
@@ -4670,7 +4684,7 @@ impl OptionsDialog {
             "opt-rar-tool",
         );
         // i18n: Options → Archives: group box title
-        group(ui, o, 16.0, 300.0, 392.0, 100.0, "Link grabber");
+        group(ui, o, 16.0, 300.0, 392.0, 116.0, "Link grabber");
         winui::checkbox_light(
             ui,
             settings_form_pos(o, 30.0, 318.0),
@@ -4686,10 +4700,17 @@ impl OptionsDialog {
             "Hide web pages",
             true,
         );
+        winui::checkbox_light(
+            ui,
+            settings_form_pos(o, 30.0, 363.0),
+            &mut s.cnl_on,
+            "Accept Click'n'Load from web pages",
+            true,
+        );
         winui::paragraph(
             &p,
             settings_form_x(o.x, 30.0),
-            o.y + 380.0,
+            o.y + 385.0,
             crate::i18n::t(
                 "Tasks → Link grabber, or the browser's \"Download all links\": a split\narchive's volumes are one package, the other links of a page another.",
             ),
@@ -5109,6 +5130,32 @@ impl OptionsDialog {
     /// Remote (#141, ours): phones and computers on the local network add and control
     /// downloads from a page SDL serves, once paired with a code shown here.
     fn remote_page(&mut self, ui: &mut Ui, o: Pos2) {
+        let y = if crate::theme::layout().modern_settings() {
+            74.0
+        } else {
+            51.0
+        };
+        if winui::button_light(
+            ui,
+            r(o, 72.0, y, 102.0, 24.0),
+            "aria2 RPC...",
+            ButtonKind::Normal,
+            false,
+        )
+        .clicked()
+        {
+            self.sub = Some(Sub::Aria2 {
+                on: self.s.aria2_on,
+                port: self.s.aria2_port.to_string(),
+                token: if self.s.aria2_token.is_empty() {
+                    crate::app::aria2::new_secret()
+                } else {
+                    self.s.aria2_token.clone()
+                },
+                network: self.s.aria2_network,
+                pages: self.s.aria2_pages,
+            });
+        }
         if crate::theme::layout().modern_settings_forms() {
             self.remote_page_modern(ui, o);
             return;
@@ -5629,6 +5676,144 @@ impl OptionsDialog {
                 match edit.show(ctx, &self.queue_names, self.s.connection_limit()) {
                     Outcome::Open => self.sub = Some(Sub::HostProfiles(edit)),
                     Outcome::Done(profiles) => self.s.host_profiles = profiles,
+                    Outcome::Closed => {}
+                }
+            }
+            Sub::Aria2 {
+                mut on,
+                mut port,
+                mut token,
+                mut network,
+                mut pages,
+            } => {
+                let status = self
+                    .aria2
+                    .as_ref()
+                    .map(|s| s.status())
+                    .unwrap_or(sdl_aria2::Status::Off);
+                match window(
+                    ctx,
+                    "opt-aria2",
+                    "aria2 RPC",
+                    [475.0, 300.0],
+                    false,
+                    LIGHT_BG(),
+                    |ui, o| {
+                        let p = ui.painter().clone();
+                        winui::checkbox_light(
+                            ui,
+                            pos2(o.x + 16.0, o.y + 16.0),
+                            &mut on,
+                            "Accept aria2 RPC clients",
+                            true,
+                        );
+                        text(&p, o.x + 16.0, o.y + 61.0, "Port", LIGHT_TEXT());
+                        winui::edit_light(ui, r(o, 60.0, 44.0, 67.0, 24.0), &mut port, true, true);
+                        text(
+                            &p,
+                            o.x + 137.0,
+                            o.y + 61.0,
+                            &format!("http://127.0.0.1:{port}/jsonrpc"),
+                            LIGHT_TEXT(),
+                        );
+                        text(
+                            &p,
+                            o.x + 16.0,
+                            o.y + 88.0,
+                            "Secret token (at least 16 characters, no spaces)",
+                            LIGHT_TEXT(),
+                        );
+                        ui.put(
+                            r(o, 16.0, 96.0, 285.0, 25.0),
+                            egui::TextEdit::singleline(&mut token).password(true),
+                        );
+                        if winui::button_light(
+                            ui,
+                            r(o, 308.0, 96.0, 70.0, 25.0),
+                            "Copy",
+                            ButtonKind::Normal,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            ctx.copy_text(token.clone());
+                        }
+                        if winui::button_light(
+                            ui,
+                            r(o, 385.0, 96.0, 74.0, 25.0),
+                            "New",
+                            ButtonKind::Normal,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            token = crate::app::aria2::new_secret();
+                        }
+                        winui::checkbox_light(
+                            ui,
+                            pos2(o.x + 16.0, o.y + 137.0),
+                            &mut network,
+                            "Allow LAN access on Remote control interfaces",
+                            true,
+                        );
+                        winui::checkbox_light(
+                            ui,
+                            pos2(o.x + 16.0, o.y + 165.0),
+                            &mut pages,
+                            "Allow browser pages from other sites",
+                            true,
+                        );
+                        text(
+                            &p,
+                            o.x + 16.0,
+                            o.y + 207.0,
+                            "Clients can control all downloads. Use only trusted networks.",
+                            LIGHT_TEXT(),
+                        );
+                        let state = match status {
+                            sdl_aria2::Status::Listening(_) => "Listening",
+                            sdl_aria2::Status::Off => "Off",
+                            sdl_aria2::Status::PortInUse(_) => "Port in use",
+                            _ => "Unavailable",
+                        };
+                        text(
+                            &p,
+                            o.x + 16.0,
+                            o.y + 235.0,
+                            &format!("Current status: {state}. Save Options to apply changes."),
+                            LIGHT_TEXT(),
+                        );
+                        ok_cancel(
+                            ui,
+                            o,
+                            305.0,
+                            260.0,
+                            !on || (port.parse::<u16>().is_ok_and(|p| p > 0)
+                                && token.len() >= crate::app::aria2::MIN_SECRET
+                                && !token.contains(char::is_whitespace)),
+                        )
+                    },
+                ) {
+                    Outcome::Open => {
+                        self.sub = Some(Sub::Aria2 {
+                            on,
+                            port,
+                            token,
+                            network,
+                            pages,
+                        })
+                    }
+                    Outcome::Done(()) => {
+                        self.s.aria2_on = on;
+                        self.s.aria2_port = port
+                            .parse()
+                            .ok()
+                            .filter(|p| *p > 0)
+                            .unwrap_or(self.s.aria2_port);
+                        self.s.aria2_token = token;
+                        self.s.aria2_network = network;
+                        self.s.aria2_pages = pages;
+                    }
                     Outcome::Closed => {}
                 }
             }

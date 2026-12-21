@@ -468,6 +468,7 @@ pub struct App {
     /// The Categories tree has the keys (else the list; Tab moves between them).
     tree_keys: bool,
     /// The app's context, to reach its windows from anywhere (bring one to the front).
+    cnl: crate::cnl::Cnl,
     ui_ctx: egui::Context,
     /// The language screen readers were last told.
     a11y_lang: &'static str,
@@ -602,6 +603,11 @@ pub struct App {
     ed2k_session: Option<sdl_engine::Ed2kSession>,
     /// The remote control (#141): paired phones and computers on the local network.
     pub remote: Option<sdl_remote::Remote>,
+    /// The aria2-compatible RPC server (#2171): aria2's programs hand downloads to SDL.
+    pub aria2_server: Option<sdl_aria2::Server>,
+    /// What SDL keeps for them besides the list (aria2.rs).
+    aria2: aria2::Rpc,
+
     sender: crate::send_to::Dialog,
     /// Torrents a paired device sent, their files being looked up (`remote::poll_torrents`).
     pub remote_torrents: Vec<crate::remote::Lookup>,
@@ -1136,7 +1142,11 @@ impl App {
         };
         let show_categories = settings.show_categories;
         // The remote control (#141): off unless Options → Remote turned it on.
-        let remote = crate::remote::start(&rt, sink, &settings);
+        let remote = crate::remote::start(&rt, sink.clone(), &settings);
+        if settings.aria2_on && settings.aria2_token.trim().len() < aria2::MIN_SECRET {
+            settings.aria2_token = aria2::new_secret();
+        }
+        let aria2_server = Some(aria2::start(&rt, sink, &settings));
         // Started with the session where a window can't be hidden (Wayland, #226): minimized.
         if start == crate::Start::Minimized {
             tracing::info!("started with the session: minimized (a window can't be hidden here)");
@@ -1152,6 +1162,7 @@ impl App {
         let ed2k_session =
             sdl_tools::kelpie::session_dir().map(|dir| sdl_engine::Ed2kSession::new(dir, &rt));
         App {
+            cnl: crate::cnl::Cnl::new(rt.clone(), ctx.clone()),
             rt,
             items,
             file_refresh: None,
@@ -1247,6 +1258,8 @@ impl App {
             torrent_host: crate::torrents::Host::new(),
             ed2k_session,
             remote,
+            aria2_server,
+            aria2: Default::default(),
             sender: Default::default(),
             remote_torrents: Vec::new(),
             free_space: Default::default(),
@@ -2766,6 +2779,9 @@ impl App {
                 .links
                 .iter()
                 .map(|url| crate::transfer::Imported {
+                    from_page: false,
+                    package: None,
+                    password: None,
                     url: url.clone(),
                     referer: cmd.referer.clone(),
                     cookies: page_data_for(url, cmd.referer.as_deref(), cmd.cookies.as_deref()),
@@ -5510,6 +5526,12 @@ impl App {
     /// A paired device's command (the remote control, #141) is answered while Options → Remote
     /// is on, whatever the automation API's switch: it may list, add and act, nothing else.
     fn answer(&mut self, cmd: &ipc::Command) -> String {
+        // The aria2 RPC (#2171, its own server in this process): whatever the automation
+        // API's switch, while Options → Remote → aria2 RPC... is on.
+        if let Some(ask) = &cmd.aria2 {
+            return self.aria2_answer(ask);
+        }
+
         use ipc::api::{ApiAnswer, DownloadInfo, ErrorAnswer, ListAnswer, line};
         if !cmd.remote && cmd.query.as_deref() == Some("browser-capture-rules") {
             let s = &self.settings;
@@ -5731,24 +5753,11 @@ impl App {
                 .map(|m| (m, true)),
         };
         if let Some((source, from_magnet)) = torrent {
-            let slot: crate::remote::Slot = Default::default();
-            let (out, host, known) = (
-                slot.clone(),
-                self.torrent_host.clone(),
-                self.session_hashes(),
-            );
-            self.rt.spawn(async move {
-                let res = match host.session(known).await {
-                    Ok(t) => t
-                        .metadata(&source, crate::torrentdlg::METADATA_WAIT, None)
-                        .await
-                        .map_err(|e| crate::errors::torrent(&e)),
-                    Err(e) => Err(e),
-                };
-                *out.lock().unwrap() = Some(res);
-            });
+            let slot = self.look_up_torrent(source);
             self.remote_torrents.push(crate::remote::Lookup {
                 slot,
+                aria2: None,
+                dir: None,
                 category,
                 queue: cmd.later.then(|| queue.unwrap_or(0)),
                 from_magnet,
@@ -5815,34 +5824,65 @@ impl App {
 
     /// The torrents a paired device sent whose files are known now: added with every file
     /// (into the category's folder), as an RSS rule adds one; never over files already there.
+    fn look_up_torrent(&self, source: sdl_torrent::Source) -> crate::remote::Slot {
+        let slot: crate::remote::Slot = Default::default();
+        let (out, host, known) = (
+            slot.clone(),
+            self.torrent_host.clone(),
+            self.session_hashes(),
+        );
+        self.rt.spawn(async move {
+            let res = match host.session(known).await {
+                Ok(t) => t
+                    .metadata(&source, crate::torrentdlg::METADATA_WAIT, None)
+                    .await
+                    .map_err(|e| crate::errors::torrent(&e)),
+                Err(e) => Err(e),
+            };
+            *out.lock().unwrap() = Some(res);
+        });
+        slot
+    }
+
     fn poll_remote_torrents(&mut self) {
         let mut ready = Vec::new();
         self.remote_torrents
             .retain(|l| match l.slot.lock().unwrap().take() {
                 Some(res) => {
-                    ready.push((res, l.category, l.queue, l.from_magnet));
+                    ready.push((
+                        res,
+                        l.category,
+                        l.queue,
+                        l.from_magnet,
+                        l.aria2.clone(),
+                        l.dir.clone(),
+                    ));
                     false
                 }
                 None => true,
             });
-        for (res, category, queue, from_magnet) in ready {
+        for (res, category, queue, from_magnet, aria2, dir) in ready {
+            let finish = |app: &mut Self, got| {
+                if let Some(a) = &aria2 {
+                    app.aria2_looked_up(a, got);
+                }
+            };
             let meta = match res {
                 Ok(meta) => meta,
                 Err(e) => {
                     tracing::warn!("remote control: a torrent could not be read: {e}");
+                    finish(self, Err(e));
                     continue;
                 }
             };
             if self.torrent_hashes().contains(&meta.info_hash) {
+                finish(self, Err("Duplicate torrent".into()));
                 continue;
             }
             let category = category.unwrap_or_else(|| crate::torrentdlg::category_of(&meta));
-            let dir = crate::model::category_folder(
-                category,
-                &self.downloads,
-                &self.settings.category_dirs,
-            );
+            let dir = dir.unwrap_or_else(|| self.settings.category_dir(category, &self.downloads));
             if !meta.existing_in(&dir).is_empty() {
+                finish(self, Err("Files already exist".into()));
                 tracing::warn!(
                     "remote control: {}: its files are already in {}",
                     meta.name,
@@ -5850,18 +5890,30 @@ impl App {
                 );
                 continue;
             }
+            // aria2's `select-file`: the files it names that the torrent has (all when none).
+            let files = aria2.as_ref().and_then(|a| a.files.clone()).and_then(|f| {
+                let n = meta.files.len();
+                let f: Vec<usize> = f
+                    .into_iter()
+                    .filter(|i| *i < n && !meta.files[*i].padding)
+                    .collect();
+                (!f.is_empty()).then_some(f)
+            });
+            let paused = aria2.as_ref().is_some_and(|a| a.pause);
+            let id = self.next_id;
             self.add_torrent(crate::torrentdlg::TorrentAdd {
                 priorities: Vec::new(),
                 meta,
                 dir,
-                files: None,
+                files,
                 category,
-                start_now: queue.is_none(),
+                start_now: queue.is_none() && !paused,
                 from_magnet,
                 in_order: false,
                 queue,
                 quiet: true,
             });
+            finish(self, Ok((self.next_id != id).then_some(id)));
         }
     }
 
@@ -5937,6 +5989,7 @@ impl App {
             crate::unix::set_run_at_startup(new.launch_on_startup);
         }
         self.settings = new;
+        self.aria2_apply();
         crate::regional::set(&self.settings.regional);
         // Options → Remote: listening started, stopped or moved.
         if let Some(r) = &self.remote {
@@ -6674,6 +6727,7 @@ impl App {
                             self.host_limits.learned(),
                         )
                         .with_remote(self.remote.clone())
+                        .with_aria2(self.aria2_server.clone())
                         .with_queue_names(self.queues.iter().map(|q| q.name.clone()).collect()),
                     );
                 } else {
@@ -9635,6 +9689,7 @@ impl App {
         }
         self.next_id = plan.next_id;
         self.settings = settings;
+        self.aria2_apply();
         self.settings.publish_categories();
         self.queues = plan.queues;
         self.queue_limiters.refresh(&self.queues);
@@ -9846,6 +9901,30 @@ impl App {
     /// grabber open already (several dropped lists, a list and links), else a new one; those in
     /// the list already go unticked under "Already in the list" (imported twice, they were
     /// doubled).
+    fn poll_cnl(&mut self, ctx: &egui::Context) {
+        if !self.settings.cnl_on {
+            if self.cnl.running() {
+                self.settings.cnl_sites.clear();
+                self.dirty = true;
+                let _ = self.cnl.listen(false);
+            }
+            return;
+        }
+        if let Err(error) = self.cnl.listen(true) {
+            self.settings.cnl_on = false;
+            self.dirty = true;
+            self.notice = Some((crate::i18n::mark("Click'n'Load"), error));
+            return;
+        }
+        let (links, raise) = self.cnl.take(&self.settings.cnl_sites);
+        if raise {
+            self.show_window(ctx);
+        }
+        if !links.is_empty() {
+            self.show_import(links, "Click'n'Load".into());
+        }
+    }
+
     fn show_import(&mut self, found: Vec<crate::transfer::Imported>, source: String) {
         let known: std::collections::HashSet<String> =
             self.items.iter().map(|i| i.url.to_string()).collect();
@@ -10571,6 +10650,24 @@ impl App {
             }
         }
         self.grabber_checks(ctx);
+        if let Some(dialog) = &mut self.cnl.ask {
+            let answer = match dialog.show(ctx) {
+                Outcome::Open => None,
+                Outcome::Closed => Some(crate::cnl::Answer::NotNow),
+                Outcome::Done(answer) => Some(answer),
+            };
+            if let Some(answer) = answer {
+                let (links, keep) = self.cnl.answer(answer);
+                if let Some((site, allow)) = keep {
+                    self.settings.cnl_sites.retain(|(s, _)| *s != site);
+                    self.settings.cnl_sites.push((site, allow));
+                    self.dirty = true;
+                }
+                if !links.is_empty() {
+                    self.show_import(links, "Click'n'Load".into());
+                }
+            }
+        }
         if let Outcome::Done(action) = self.site_grabber.show(ctx) {
             self.site_grabber_action(action, ctx);
         }
@@ -11420,6 +11517,10 @@ impl App {
         self.poll(ctx);
         self.tick_file_refresh(ctx);
         self.poll_remote_torrents();
+        self.aria2_tick();
+        if !self.headless {
+            self.poll_cnl(ctx);
+        }
         let rate: f64 = self
             .items
             .iter()
@@ -11624,6 +11725,9 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        if let Some(server) = &self.aria2_server {
+            server.stop();
+        }
         if let Some(session) = &self.ed2k_session {
             self.rt.block_on(session.shutdown());
         }
@@ -12101,3 +12205,7 @@ impl App {
         }
     }
 }
+
+// The aria2 RPC's questions (#2171), answered from the list.
+#[path = "aria2.rs"]
+pub(crate) mod aria2;

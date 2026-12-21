@@ -59,6 +59,7 @@ pub enum Origin {
     /// The page the links were on (its host and path).
     Page(String),
     Folder(PathBuf),
+    Click(usize),
     Various,
     /// In the download list already.
     Known,
@@ -94,6 +95,7 @@ impl Origin {
         match self {
             Origin::Volumes { base, .. } => base.clone(),
             Origin::Page(p) => p.clone(),
+            Origin::Click(_) => "Click'n'Load".into(),
             Origin::Folder(path) => path.display().to_string(),
             // i18n: Link grabber: the package of links that belong to no other
             Origin::Various => crate::i18n::t("Various files").to_owned(),
@@ -389,6 +391,7 @@ impl Grabber {
     /// package; one the download list has (`known`) comes unticked under "Already in the list";
     /// a link here already is not added again.
     pub fn add(&mut self, found: Vec<Imported>, source: String, known: impl Fn(&Url) -> bool) {
+        let mut post = None;
         for d in found {
             let Ok(url) = sdl_engine::parse_url(&d.url) else {
                 continue;
@@ -413,12 +416,24 @@ impl Grabber {
                 |meta| (meta.name.clone(), meta.size),
             );
             let known = known(&url);
-            let origin = if known {
-                Origin::Known
+            let pkg = if let Some(title) = &d.package {
+                if let Some((previous, k)) = &post
+                    && std::sync::Arc::ptr_eq(title, previous)
+                {
+                    *k
+                } else {
+                    let k = self.package_for(Origin::Click(self.packages.len()));
+                    let package = &mut self.packages[k];
+                    package.name = title.to_string();
+                    package.password = d.password.clone().unwrap_or_default();
+                    post = Some((title.clone(), k));
+                    k
+                }
+            } else if known {
+                self.package_for(Origin::Known)
             } else {
-                Origin::of(&url, &name, d.referer.as_deref())
+                self.package_for(Origin::of(&url, &name, d.referer.as_deref()))
             };
-            let pkg = self.package_for(origin);
             self.links.push(Link {
                 found: d,
                 url,
@@ -567,6 +582,7 @@ impl Grabber {
             let host = l.url.host_str().unwrap_or_default();
             if l.state != LinkState::Unchecked
                 || l.known
+                || l.found.from_page
                 || l.found.metalink.is_some()
                 || hosts.iter().filter(|h| **h == host).count() >= CHECKS_PER_HOST
             {
@@ -984,7 +1000,11 @@ impl Grabber {
                             let glyph = pos2(row.left() + 40.0, top + 2.0);
                             let mut on = l.on;
                             let size = l.size.map(crate::dialogs::dialog_size).unwrap_or_default();
-                            let state = state_text(&l.state);
+                            let state = if l.found.from_page {
+                "Click'n'Load".to_owned()
+            } else {
+                state_text(&l.state)
+            };
                             look.name = [l.name.as_str(), &size, &state]
                                 .iter()
                                 .filter(|s| !s.is_empty())
@@ -1549,6 +1569,34 @@ mod tests {
         g.hide_pages = false;
         assert_eq!(g.picked()[0].links.len(), 2);
         assert_eq!(g.packages[0].name, "s.org");
+    }
+
+    #[test]
+    fn cnl_posts_stay_separate_and_unchecked() {
+        let mut g = grabber();
+        let first: std::sync::Arc<str> = "Set".into();
+        let mut links = Vec::new();
+        for (url, title, password) in [
+            ("https://one.example/a.zip", first.clone(), "one"),
+            ("https://two.example/b.zip", first, "one"),
+            ("https://two.example/c.zip", "Set".into(), "two"),
+        ] {
+            links.push(Imported {
+                package: Some(title),
+                password: Some(password.into()),
+                from_page: true,
+                ..link(url, None)
+            });
+        }
+        g.add(links.clone(), String::new(), |_| false);
+        g.add(links, String::new(), |_| false);
+        assert!(g.to_check().is_empty());
+        let picked = g.picked();
+        assert_eq!(picked.len(), 2);
+        assert_eq!(picked[0].name, "Set");
+        assert_eq!(picked[0].links.len(), 2);
+        assert_eq!(picked[0].password.as_deref(), Some("one"));
+        assert_eq!(picked[1].password.as_deref(), Some("two"));
     }
 
     #[test]

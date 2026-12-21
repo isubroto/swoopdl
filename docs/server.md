@@ -106,6 +106,23 @@ The command line talks to it as to a desktop SDL, with the same data folder:
 `SDL_DATA_DIR=~/sdl-server swoopdl-cli status` (once `api on`), `pair`, and adding
 an address: `swoopdl /d https://example.com/file.zip`.
 
+## Connect an aria2 client
+
+Start `swoopdl --headless --aria2 on` or enable **Options → Remote control → aria2 RPC**. This listener works independently of the paired remote control. It is off by default.
+
+Use `http://127.0.0.1:6800/jsonrpc` or `ws://127.0.0.1:6800/jsonrpc`. Copy the token in Options. Headless mode writes a generated secret to `aria2-secret` in the data directory. Set `SDL_ARIA2_SECRET` to supply your own secret of at least 16 characters without whitespace. In a JSON-RPC request, pass `token:<secret>` as the first parameter.
+
+Clients can add downloads, inspect progress, pause, resume and remove items. Removing an item keeps its files. WebSocket clients can receive download events. Use `system.listMethods` to check supported calls.
+
+| Flag | Environment variable | Purpose |
+| --- | --- | --- |
+| `--aria2 on` | `SDL_ARIA2` | Start the listener |
+| `--aria2-port 6800` | `SDL_ARIA2_PORT` | Choose a TCP port |
+| `--aria2-network on` | `SDL_ARIA2_NETWORK` | Also listen on selected LAN interfaces |
+| `--aria2-pages on` | `SDL_ARIA2_PAGES` | Allow cross-origin web clients |
+
+Keep the token private. Clients can control the download list. The listener uses plain HTTP and WebSocket. Keep LAN and web access off unless you trust the network and client.
+
 ## Send downloads from your browser
 
 In the browser extension's menu, **Send downloads to → Another Swoopdl (a server)**: type the server's address,

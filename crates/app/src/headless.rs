@@ -110,6 +110,51 @@ pub fn main(args: Vec<String>) -> ExitCode {
     s.show_complete = false;
     let hosts = setting(&args, "hosts", "SDL_REMOTE_HOSTS");
     crate::remote::set_hosts(hosts.as_deref());
+    // The aria2 RPC (#2171): a NAS's AriaNg or a script hands downloads to SDL.
+    let on = |name, var| setting(&args, name, var).map(|v| v.trim().eq_ignore_ascii_case("on"));
+    if let Some(v) = on("aria2", "SDL_ARIA2") {
+        s.aria2_on = v;
+    }
+    if let Some(v) = on("aria2-network", "SDL_ARIA2_NETWORK") {
+        s.aria2_network = v;
+    }
+    if let Some(v) = on("aria2-pages", "SDL_ARIA2_PAGES") {
+        s.aria2_pages = v;
+    }
+    if let Some(p) = setting(&args, "aria2-port", "SDL_ARIA2_PORT") {
+        match p.trim().parse::<u16>() {
+            Ok(p) if p > 0 => s.aria2_port = p,
+            _ => {
+                eprintln!("Not a port: {p}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    if let Ok(secret) = std::env::var("SDL_ARIA2_SECRET") {
+        let secret = secret.trim();
+        if secret.len() < crate::app::aria2::MIN_SECRET || secret.contains(char::is_whitespace) {
+            eprintln!(
+                "SDL_ARIA2_SECRET needs at least {} characters and no spaces",
+                crate::app::aria2::MIN_SECRET
+            );
+            return ExitCode::FAILURE;
+        }
+        s.aria2_token = secret.to_owned();
+    } else if s.aria2_on {
+        // No secret given: the one saved, else a new one, kept in a file only this user can
+        // read. It is never printed: a server's output is often kept in logs others can read.
+        if s.aria2_token.trim().len() < crate::app::aria2::MIN_SECRET {
+            s.aria2_token = crate::app::aria2::new_secret();
+        }
+        let file = data.join(ARIA2_SECRET_FILE);
+        if let Err(e) = sdl_ipc::private_write(&file, s.aria2_token.as_bytes()) {
+            eprintln!(
+                "The aria2 RPC's secret could not be written to {}: {e}",
+                file.display()
+            );
+            return ExitCode::FAILURE;
+        }
+    }
     let downloads = setting(&args, "downloads", "SDL_DOWNLOADS").map(PathBuf::from);
     if let Some(d) = &downloads
         && let Err(e) = writable(d)
@@ -194,6 +239,7 @@ fn not_ours(e: &std::io::Error) -> &'static str {
 /// Say where the remote control listens, with a pairing code while no device is paired; true
 /// once said (or when it is off).
 fn tell(app: &mut crate::app::App) -> bool {
+    tell_aria2(app);
     let Some(remote) = app.remote.clone() else {
         println!("The remote control is off (SDL_REMOTE=off).");
         return true;
@@ -281,5 +327,41 @@ mod tests {
         let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
         assert!(not_ours(&denied).contains("chown"));
         assert_eq!(not_ours(&std::io::Error::other("full")), "");
+    }
+}
+
+/// The file in the data folder that holds the aria2 RPC's secret a headless run made (#2171),
+/// written readable by its owner only (`sdl_ipc::private_write`), when `SDL_ARIA2_SECRET` doesn't
+/// give one.
+pub const ARIA2_SECRET_FILE: &str = "aria2-secret";
+
+/// Say where the aria2 RPC listens (#2171), and where its secret is unless the environment gave
+/// it (never the secret itself).
+fn tell_aria2(app: &crate::app::App) {
+    let Some(server) = &app.aria2_server else {
+        return;
+    };
+    match server.status() {
+        sdl_aria2::Status::Off => {}
+        sdl_aria2::Status::Listening(addrs) => {
+            let list: Vec<String> = addrs
+                .iter()
+                .map(|a| format!("http://{a}/jsonrpc"))
+                .collect();
+            println!("The aria2 RPC listens at: {}", list.join("  "));
+            if std::env::var("SDL_ARIA2_SECRET").is_err()
+                && let Some(data) = sdl_ipc::data_dir()
+            {
+                println!(
+                    "Its secret (aria2's RPC secret token) is in {}, readable by this user only; \
+                     set SDL_ARIA2_SECRET to choose your own.",
+                    data.join(ARIA2_SECRET_FILE).display()
+                );
+            }
+        }
+        sdl_aria2::Status::PortInUse(p) => {
+            println!("The port {p} is used by another program: choose another with --aria2-port.");
+        }
+        other => println!("The aria2 RPC could not start: {other:?}"),
     }
 }

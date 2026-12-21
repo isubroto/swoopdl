@@ -268,6 +268,8 @@ pub type Slot = Arc<Mutex<Option<Result<sdl_torrent::Meta, String>>>>;
 /// A torrent a paired device sent: its files looked up on the runtime, then added as Add
 /// torrent would with everything chosen.
 pub struct Lookup {
+    pub aria2: Option<crate::app::aria2::Lookup>,
+    pub dir: Option<std::path::PathBuf>,
     pub slot: Slot,
     pub category: Option<Category>,
     /// The queue it waits in (by index), or None to start now.

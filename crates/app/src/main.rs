@@ -25,6 +25,7 @@ mod file_refresh;
 mod fileicons;
 mod find;
 mod gallerydlg;
+mod cnl;
 mod grabber;
 mod headless;
 mod help;

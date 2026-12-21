@@ -73,6 +73,7 @@ mod theme;
 mod themefile;
 mod themeicons;
 mod torrentdlg;
+mod torrentwatch;
 mod torrentfiles;
 mod torrents;
 mod transfer;

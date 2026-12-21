@@ -330,6 +330,9 @@ pub struct Settings {
     pub torrent_keep_sharing: bool,
     /// Windows opens magnet links and .torrent files with SDL (D-018: opt-in, current user).
     pub torrent_associations: bool,
+    /// Empty disables the watcher. Automatic starts require a separate opt-in.
+    pub torrent_watch_dir: String,
+    pub torrent_watch_quiet: bool,
     /// Torrent settings → Network (#40, `torrent_config`): accept incoming connections, map
     /// the port with the router's UPnP, a fixed port (0: any, picked at each start), the DHT,
     /// finding peers on the local network.
@@ -556,6 +559,8 @@ impl Default for Settings {
             remote_listen: String::new(),
             torrent_keep_sharing: false,
             torrent_associations: false,
+            torrent_watch_dir: String::new(),
+            torrent_watch_quiet: false,
             torrent_incoming: true,
             torrent_upnp: true,
             torrent_port: 0,

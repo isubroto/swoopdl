@@ -10,6 +10,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Added
 
+- In **Torrent settings**, choose a folder to watch for `.torrent` files. Review each torrent before adding it or enable automatic starts for a trusted folder. Clear the path to stop watching. SwoopDL leaves the original files in place.
+
 - Set Normal, High, or Maximum priority for individual torrent files or entire folders. Change priorities during a download from **Torrent files**. Uncheck files to skip them.
 
 - HTTP and HTTPS downloads now support ordered site rules for request headers, User-Agent, connections and proxy selection. Open Options > Connection > Site rules. The CLI reads saved rules on start and resume. Explicit CLI arguments take precedence.

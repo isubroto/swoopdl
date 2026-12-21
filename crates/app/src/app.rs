@@ -560,6 +560,7 @@ pub struct App {
     torrent_waiting: std::collections::VecDeque<(String, Option<crate::torrents::Remote>)>,
     /// Add torrent closed this frame: the next waiting one opens after a frame without it.
     torrent_closed: bool,
+    torrent_watch: crate::torrentwatch::Watch,
     torrent_settings: Option<crate::torrentdlg::TorrentSettings>,
     /// Right-click → Torrent → Add trackers… (#39).
     add_trackers: Option<crate::torrentdlg::AddTrackers>,
@@ -1217,6 +1218,7 @@ impl App {
             torrent_dlg: None,
             torrent_waiting: Default::default(),
             torrent_closed: false,
+            torrent_watch: Default::default(),
             torrent_settings: None,
             add_trackers: None,
             share_limits: None,
@@ -4487,6 +4489,89 @@ impl App {
             .collect()
     }
 
+    fn watch_torrents(&mut self, ctx: &egui::Context) {
+        let dir = &self.settings.torrent_watch_dir;
+        let quiet = self.settings.torrent_watch_quiet;
+        self.torrent_watch.configure(dir, quiet);
+        if dir.is_empty()
+            || self.torrent_dlg.is_some()
+            || !self.torrent_waiting.is_empty()
+            || self.torrent_settings.is_some()
+            || self.notice.is_some()
+        {
+            return;
+        }
+        if self.torrent_watch.due() {
+            self.torrent_watch
+                .start(&self.rt, self.torrent_host.clone(), self.session_hashes());
+        }
+        let Some(event) = self.torrent_watch.next() else {
+            return;
+        };
+        let error = match event.result {
+            Err(error) => Some(error),
+            Ok(meta) if self.torrent_hashes().contains(&meta.info_hash) => None,
+            Ok(meta) if !quiet || self.torrent_account().is_some() => {
+                let mut dialog = crate::torrentdlg::TorrentDialog::new(
+                    Some(String::new()),
+                    None,
+                    self.torrent_host.clone(),
+                    self.session_hashes(),
+                    self.downloads.clone(),
+                    self.settings.category_dirs.clone(),
+                    &self.rt,
+                    ctx,
+                );
+                dialog.watched(event.path.display().to_string(), meta);
+                self.torrent_dlg = Some(dialog);
+                self.show_window(ctx);
+                None
+            }
+            Ok(meta) => {
+                let dir = self
+                    .settings
+                    .category_dir(Category::Torrents, &self.downloads);
+                let dest = crate::torrents::dest_for(&meta, &dir, None);
+                if self.items.iter().any(|i| i.holds_place() && i.dest == dest)
+                    || !crate::torrentwatch::free(&meta, &dir)
+                {
+                    Some(crate::i18n::t("Destination already in use or inaccessible").to_owned())
+                } else {
+                    let hash = meta.info_hash.clone();
+                    self.add_torrent(crate::torrentdlg::TorrentAdd {
+                        meta,
+                        dir,
+                        files: None,
+                        category: Category::Torrents,
+                        start_now: true,
+                        from_magnet: false,
+                        in_order: false,
+                        priorities: Vec::new(),
+                        queue: None,
+                        quiet: false,
+                    });
+                    if !self.torrent_hashes().contains(&hash) {
+                        let _ = event.ack.send(false);
+                        return;
+                    }
+                    None
+                }
+            }
+        };
+        if self.torrent_watch.report(&event.path, error.is_some())
+            && let Some(error) = &error
+        {
+            self.notice = Some((
+                crate::i18n::mark("Watched folder"),
+                format!(
+                    "{} — {error}",
+                    crate::i18n::isolate(&event.path.display().to_string())
+                ),
+            ));
+        }
+        let _ = event.ack.send(error.is_none());
+    }
+
     fn open_torrent_dialog(&mut self, source: Option<String>, ctx: &egui::Context) {
         self.open_torrent_dialog_with(source, None, ctx);
     }
@@ -4651,6 +4736,9 @@ impl App {
     /// Add torrent → Download Now / Later. Through the debrid account when torrents go there
     /// (#44): the .torrent's magnet link (its hash, name and trackers), all its files.
     fn add_torrent(&mut self, add: crate::torrentdlg::TorrentAdd) {
+        if self.torrent_hashes().contains(&add.meta.info_hash) {
+            return;
+        }
         if self.torrent_account().is_some()
             && let Some(magnet) =
                 sdl_torrent::magnet_link(&add.meta.torrent).and_then(|m| url::Url::parse(&m).ok())
@@ -10830,12 +10918,16 @@ impl App {
                 Outcome::Done(crate::torrentdlg::TorrentChoice {
                     share,
                     assoc,
+                    watch_dir,
+                    watch_quiet,
                     net,
                     upload,
                     seeding,
                 }) => {
                     self.torrent_settings = None;
                     // The network: the next torrent session takes it (torrent_tick).
+                    self.settings.torrent_watch_dir = watch_dir;
+                    self.settings.torrent_watch_quiet = watch_quiet;
                     net.apply(&mut self.settings);
                     // The upload limit: at once (torrent_tick sets it on the session).
                     (
@@ -11344,6 +11436,7 @@ impl App {
                 ctx.pixels_per_point(),
             );
             self.torrent_tick();
+            self.watch_torrents(ctx);
             // Minimized, the windows these open (Download complete, a limit's notice, Download
             // File Info for a copied link, an update) are made by a pass of the main window's
             // UI, which egui runs then only when asked: every 2 s, as the clock repaints.

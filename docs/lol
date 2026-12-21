@@ -1,8 +1,9 @@
-TOPIC:read upstream-code-reuse.md and work on Set share limits and completion actions per torrent.
+TOPIC:read upstream-code-reuse.md and work on Support torrent protocol encryption and web seeds.
 Implement TOPIC end to end. No stubs, no TODOs.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 
 TOKEN RULES (follow strictly)
+
 - Don't read whole files or dirs. Use `rg`/`grep -n` to locate, then read only the needed line ranges.
 - Fetch mdm once: `git clone --depth 1` to .tmp/mdm-ref (skip if it exists). Read only mirror/segment/download-related files. If you can't get it, stop and list the mdm files you need.
 - Don't re-read files you already read or just edited.

@@ -279,6 +279,12 @@ impl TorrentDialog {
         d
     }
 
+    /// Use the exact bytes validated by the watcher, even if the source changes.
+    pub fn watched(&mut self, source: String, meta: Meta) {
+        self.source = source;
+        self.lookup = Some(Arc::new(Mutex::new(Some(Ok(meta)))));
+    }
+
     fn look_up(&mut self, rt: &tokio::runtime::Handle, ctx: &egui::Context) {
         let text = self.source.trim().to_owned();
         let magnet = Source::magnet(&text);
@@ -1076,6 +1082,8 @@ impl PriorityTree {
 pub struct TorrentSettings {
     share: bool,
     assoc: bool,
+    watch_dir: String,
+    watch_quiet: bool,
     net: Net,
     /// The port box's text (digits; empty: any).
     port: String,
@@ -1151,6 +1159,8 @@ impl Net {
 pub struct TorrentChoice {
     pub share: bool,
     pub assoc: bool,
+    pub watch_dir: String,
+    pub watch_quiet: bool,
     pub net: Net,
     pub upload: (bool, u64),
     pub seeding: Seeding,
@@ -1162,6 +1172,8 @@ impl TorrentSettings {
         TorrentSettings {
             share: s.torrent_keep_sharing,
             assoc: s.torrent_associations,
+            watch_dir: s.torrent_watch_dir.clone(),
+            watch_quiet: s.torrent_watch_quiet,
             port: if net.port == 0 {
                 String::new()
             } else {
@@ -1183,14 +1195,14 @@ impl TorrentSettings {
             ctx,
             "torrent-settings",
             "Torrent settings",
-            crate::dialogs::fluent_shell_size([470.0, 492.0]),
+            crate::dialogs::fluent_shell_size([470.0, 568.0]),
             false,
             winui::BG(),
             |ui, o| {
                 let o = crate::dialogs::fluent_shell_origin(
                     ui,
                     o,
-                    [470.0, 492.0],
+                    [470.0, 568.0],
                     "Torrent settings",
                     "Privacy, sharing and incoming connections",
                 );
@@ -1456,9 +1468,48 @@ impl TorrentSettings {
                     o.x + 456.0,
                     ("torrent-settings", 6),
                 );
+                winui::fit(
+                    ui,
+                    &p,
+                    o.x + 14.0,
+                    o.y + 448.0,
+                    crate::i18n::t("Watch folder for .torrent files (clear to disable)"),
+                    winui::TEXT(),
+                    o.x + 456.0,
+                    ("torrent-settings", 7),
+                );
+                winui::edit(
+                    ui,
+                    r(o, 14.0, 458.0, 352.0, 22.0),
+                    &mut self.watch_dir,
+                    true,
+                    false,
+                );
+                if winui::button(
+                    ui,
+                    r(o, 374.0, 458.0, 82.0, 22.0),
+                    "Browse…",
+                    ButtonKind::Normal,
+                    false,
+                    None,
+                )
+                .clicked()
+                    && let Some(path) = rfd::FileDialog::new().pick_folder()
+                    && let Some(path) = path.to_str()
+                {
+                    self.watch_dir = path.to_owned();
+                    self.watch_quiet = false;
+                }
+                winui::checkbox(
+                    ui,
+                    pos2(o.x + 14.0, o.y + 495.0),
+                    &mut self.watch_quiet,
+                    "Start all torrents without asking (trusted folders only)",
+                    !self.watch_dir.trim().is_empty(),
+                );
                 let ok = winui::button(
                     ui,
-                    r(o, 298.0, 460.0, 77.0, 21.0),
+                    r(o, 298.0, 536.0, 77.0, 21.0),
                     "OK",
                     ButtonKind::Default,
                     false,
@@ -1467,7 +1518,7 @@ impl TorrentSettings {
                 .clicked();
                 let cancel = winui::button(
                     ui,
-                    r(o, 381.0, 460.0, 77.0, 21.0),
+                    r(o, 381.0, 536.0, 77.0, 21.0),
                     "Cancel",
                     ButtonKind::Normal,
                     false,
@@ -1482,6 +1533,8 @@ impl TorrentSettings {
                     Outcome::Done(TorrentChoice {
                         share: self.share,
                         assoc: self.assoc,
+                        watch_dir: self.watch_dir.trim().to_owned(),
+                        watch_quiet: !self.watch_dir.trim().is_empty() && self.watch_quiet,
                         net,
                         upload: (self.upload_on, self.upload_kb.parse().unwrap_or(0).max(1)),
                         seeding: Seeding {

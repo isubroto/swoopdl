@@ -507,6 +507,13 @@ impl Backup {
                 .and_then(|n| n.to_str())
                 .unwrap_or("download")
                 .to_owned();
+            // A backup cannot authorize automatic removal on the restoring machine.
+            if let Some(torrent) = &mut item.torrent {
+                torrent.owned.clear();
+                if let Some(share) = &mut torrent.share {
+                    share.then = crate::torrents::ShareEnd::Stop;
+                }
+            }
             if let Some(torrent) = &mut item.torrent
                 && item.dest != original
             {
@@ -959,6 +966,28 @@ mod tests {
         let token = CancellationToken::new();
         save(&path, &bytes, &token).unwrap();
         load(&path, &token).unwrap()
+    }
+
+    #[test]
+    fn share_removal_consent_does_not_transfer_with_a_backup() {
+        use crate::torrents::{ShareEnd, share_end};
+        let dir = sandbox();
+        let dir = dir.path();
+        let mut item = row(21, &dir.join("payload"), Status::Stopped);
+        item.torrent = Some(
+            serde_json::from_value(serde_json::json!({
+                "hash":"0123456789012345678901234567890123456789",
+                "folder":dir, "files":null,
+                "share":{"minutes":10, "then":"RemoveWithFiles"}
+            }))
+            .unwrap(),
+        );
+        let backup = roundtrip(dir, &[item], &[], &[]);
+        let local = Local::snapshot(&[], &[], &[], 22, dir);
+        let plan = backup.plan(&local, &CancellationToken::new()).unwrap();
+        let spec = plan.items[0].torrent.as_ref().unwrap();
+        assert_eq!(share_end(spec), ShareEnd::Stop);
+        assert_eq!(spec.share.unwrap().minutes, Some(10));
     }
 
     #[test]

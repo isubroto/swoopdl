@@ -1918,7 +1918,17 @@ impl Progress {
                     vec![
                         // i18n: noun: sharing the torrent with others after it is downloaded
                         t("Sharing"),
-                        if self.keep_sharing {
+                        if let Some(policy) = spec.and_then(|s| s.share)
+                            && item.status == crate::model::Status::Complete
+                            && spec.is_some_and(|s| {
+                                crate::torrents::sharing_limit_reached(s, done, policy.limits())
+                                    .is_some()
+                            })
+                        {
+                            t("Share limit reached")
+                        } else if self.keep_sharing && spec.is_some_and(|s| s.share.is_some()) {
+                            t("Uses this torrent's share limits")
+                        } else if self.keep_sharing {
                             // i18n: a torrent's sharing, when Torrent settings keep it on
                             t("Goes on after the download finishes")
                         } else {

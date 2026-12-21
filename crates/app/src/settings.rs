@@ -1028,6 +1028,7 @@ impl Settings {
             ratio: self
                 .torrent_stop_ratio_on
                 .then(|| f64::from(self.torrent_stop_ratio.max(1)) / 100.0),
+            idle_secs: None,
             secs: self
                 .torrent_stop_minutes_on
                 .then(|| u64::from(self.torrent_stop_minutes.max(1)) * 60),

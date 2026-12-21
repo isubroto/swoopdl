@@ -172,6 +172,7 @@ enum Cmd {
     TorrentEndsFirst,
     TorrentAddTrackers,
     TorrentFiles,
+    ShareLimits,
     TorrentCopyMagnet,
     /// Tasks → RSS feeds… (also the Add Torrent button's arrow), #39: true opens it on its
     /// Download rules tab.
@@ -562,6 +563,8 @@ pub struct App {
     torrent_settings: Option<crate::torrentdlg::TorrentSettings>,
     /// Right-click → Torrent → Add trackers… (#39).
     add_trackers: Option<crate::torrentdlg::AddTrackers>,
+    share_limits: Option<crate::sharelimits::ShareLimits>,
+    ending_shares: Vec<crate::sharefiles::Ending>,
     torrent_files: Option<crate::torrentfiles::TorrentFiles>,
     /// RSS feeds and their download rules (#39, rss.rs), kept in rss.json; the window; the
     /// feeds being fetched; what the fetches and look-ups sent back (`rss_tick`).
@@ -1216,6 +1219,8 @@ impl App {
             torrent_closed: false,
             torrent_settings: None,
             add_trackers: None,
+            share_limits: None,
+            ending_shares: Vec::new(),
             torrent_files: None,
             rss: crate::rss::Store::path()
                 .map(|p| crate::rss::Store::load(&p))
@@ -2162,6 +2167,18 @@ impl App {
         if dt > 0 {
             self.account_at += Duration::from_secs(dt);
         }
+        for (hash, files) in self.torrent_host.take_created() {
+            if let Some(spec) = self
+                .items
+                .iter_mut()
+                .filter_map(|i| i.torrent.as_mut())
+                .find(|s| s.hash == hash)
+            {
+                spec.owned.extend(files);
+                self.dirty = true;
+            }
+        }
+        self.finish_shares();
         let Some(t) = self.torrent_host.get() else {
             // No session: no check is running, whatever the last numbers said.
             self.torrent_resync.clear();
@@ -2191,29 +2208,36 @@ impl App {
             i.torrent_check = (st.phase == sdl_torrent::Phase::Checking)
                 .then_some((st.checked.unwrap_or(st.done), st.total));
             let sent = self.accountant.sent(&spec.hash, st.uploaded);
-            if sent > 0 {
-                spec.uploaded += sent;
-                changed = true;
-            }
+            spec.account(sent, st.phase == sdl_torrent::Phase::Finished, dt);
             // The peers it has now, for the list's "Peers" column (#357). Not a reason to save:
             // it changes as peers come and go, and the next tick brings the list up to date.
             spec.peers = st.peers_live;
             spec.up_speed = st.up_speed;
-            if st.phase == sdl_torrent::Phase::Finished && dt > 0 {
-                spec.seeded_secs += dt;
+            if sent > 0 || (st.phase == sdl_torrent::Phase::Finished && dt > 0) {
                 changed = true;
             }
             // Torrent settings' seeding limits: a finished torrent over one stops being shared
             // (paused; it stays so after a restart, `complete_torrents`), with or without a Run.
             let mut stopped = None;
             if st.phase == sdl_torrent::Phase::Finished
+                && i.live.is_none()
+                && i.status == Status::Complete
+                && !self.torrent_host.busy(&spec.hash)
+                && crate::torrents::share_end(spec) == crate::torrents::ShareEnd::Stop
                 && let Some(why) = crate::torrents::sharing_limit_reached(spec, st.done, limits)
             {
-                let (t2, hash) = (t.clone(), spec.hash.clone());
-                self.rt.spawn(async move {
-                    let _ = t2.remove(&hash, false).await;
-                });
-                stopped = Some(why);
+                if !self.ending_shares.iter().any(|j| j.id == i.id) {
+                    self.ending_shares.push(crate::sharefiles::Ending::start(
+                        &self.rt,
+                        i.id,
+                        Some(t.clone()),
+                        spec.clone(),
+                        crate::torrents::ShareEnd::Stop,
+                        None,
+                    ));
+                    self.dirty = true;
+                    stopped = Some(why);
+                }
                 changed = true;
             }
             let (hash, up) = (spec.hash.clone(), spec.upload_limit);
@@ -2249,7 +2273,11 @@ impl App {
                     let whole = st.total > 0 && st.done >= st.total;
                     if whole {
                         i.status = Status::Complete;
-                        if report && i.live.is_none() && stop_after_recheck {
+                        if report
+                            && i.live.is_none()
+                            && stop_after_recheck
+                            && !self.ending_shares.iter().any(|j| j.id == i.id)
+                        {
                             let t2 = t.clone();
                             self.rt.spawn(async move {
                                 let _ = t2.remove(&hash, false).await;
@@ -2270,6 +2298,61 @@ impl App {
         if changed && self.account_saved.elapsed() >= Duration::from_secs(10) {
             self.account_saved = now;
             self.dirty = true;
+        }
+    }
+
+    fn finish_shares(&mut self) {
+        use crate::torrents::{ShareEnd, share_end, sharing_limit_reached};
+        let mut finished = Vec::new();
+        self.ending_shares.retain_mut(|job| {
+            if let Some(result) = job.poll() {
+                finished.push((job.id, job.end, result));
+                false
+            } else {
+                true
+            }
+        });
+        for (id, end, result) in finished {
+            match result {
+                Ok(()) if end == ShareEnd::Stop => {}
+                Ok(()) => self.remove_download(id, false),
+                Err(error) => {
+                    if let Some(i) = self.item(id) {
+                        if let Some(share) = i.torrent.as_mut().and_then(|s| s.share.as_mut()) {
+                            share.then = ShareEnd::Stop;
+                        }
+                        i.note(error.clone());
+                    }
+                    self.notice = Some((crate::i18n::mark("Share limits"), error));
+                    self.dirty = true;
+                }
+            }
+        }
+        for i in &self.items {
+            let Some(spec) = &i.torrent else { continue };
+            let end = share_end(spec);
+            if end == ShareEnd::Stop
+                || i.status != Status::Complete
+                || i.live.is_some()
+                || i.archive_busy
+                || i.scan_pending.is_some()
+                || i.torrent_check.is_some()
+                || self.torrent_resync.contains_key(&spec.hash)
+                || self.torrent_host.busy(&spec.hash)
+                || self.ending_shares.iter().any(|j| j.id == i.id)
+                || sharing_limit_reached(spec, i.downloaded, self.settings.sharing_limits())
+                    .is_none()
+            {
+                continue;
+            }
+            self.ending_shares.push(crate::sharefiles::Ending::start(
+                &self.rt,
+                i.id,
+                self.torrent_host.get(),
+                spec.clone(),
+                end,
+                crate::torrents::torrent_file(&spec.hash),
+            ));
         }
     }
 
@@ -3323,6 +3406,9 @@ impl App {
     /// Take a download off the list (not while it runs); with `files`, its file goes from disk
     /// too: a finished file, or the data so far (a torrent's files when its session runs).
     fn remove_download(&mut self, id: u64, files: bool) {
+        if self.ending_shares.iter().any(|j| j.id == id) {
+            return;
+        }
         if self
             .item(id)
             .is_some_and(|i| i.live.is_none() && !i.archive_busy)
@@ -4614,6 +4700,9 @@ impl App {
                 folder,
                 uploaded: 0,
                 seeded_secs: 0,
+                share: None,
+                idle_secs: 0,
+                owned: Vec::new(),
                 peers: 0,
                 up_speed: 0.0,
                 upload_limit: None,
@@ -4653,7 +4742,39 @@ impl App {
     }
 
     /// Start a torrent: the session adds or resumes it.
+    fn set_share_limits(&mut self, id: u64, share: Option<crate::torrents::OwnShare>) {
+        let Some(item) = self.items.iter_mut().find(|i| i.id == id) else {
+            return;
+        };
+        let Some(spec) = item.torrent.as_mut() else {
+            return;
+        };
+        if self.ending_shares.iter().any(|j| j.id == id) || spec.share == share {
+            return;
+        }
+        spec.share = share;
+        tracing::info!("torrents: share limits of {id}: {share:?}");
+        item.note(match share {
+            // i18n: event log entry: the torrent's share limits are Torrent settings' for all torrents again
+            None => crate::i18n::t("Share limits: those in Torrent settings").to_owned(),
+            // i18n: event log entry: the torrent got share limits of its own (Share limits...)
+            Some(_) => crate::i18n::t("Share limits: its own").to_owned(),
+        });
+        self.dirty = true;
+        if self.settings.torrent_keep_sharing {
+            self.torrent_host.set_sharing(
+                &self.rt,
+                self.session_hashes(),
+                self.complete_torrents(),
+                true,
+            );
+        }
+    }
+
     fn start_torrent(&mut self, id: u64, show: bool) {
+        if self.ending_shares.iter().any(|j| j.id == id) {
+            return;
+        }
         let auto_share = self.settings.torrent_keep_sharing;
         let known = self.session_hashes();
         let limit = self.settings.speed_limit();
@@ -5112,7 +5233,7 @@ impl App {
         else {
             return;
         };
-        if self.torrent_host.busy(&spec.hash) {
+        if self.torrent_host.busy(&spec.hash) || self.ending_shares.iter().any(|j| j.id == id) {
             return;
         }
         self.torrent_host.act(&self.rt, known, &spec, act);
@@ -6399,6 +6520,18 @@ impl App {
                         Some(crate::torrentdlg::AddTrackers::new(i.id, &i.file_name));
                 }
             }
+            Cmd::ShareLimits => {
+                if let Some(i) = target.and_then(|id| self.items.iter().find(|i| i.id == id))
+                    && let Some(spec) = &i.torrent
+                {
+                    self.share_limits = Some(crate::sharelimits::ShareLimits::new(
+                        i.id,
+                        &i.file_name,
+                        spec.share,
+                        self.settings.sharing_limits(),
+                    ));
+                }
+            }
             Cmd::TorrentFiles => {
                 if let Some(item) = target.and_then(|id| self.items.iter().find(|i| i.id == id)) {
                     self.torrent_files =
@@ -7660,7 +7793,8 @@ impl App {
         }
         // A torrent's own actions (#39), after Verify checksum.
         if let Some((i, spec)) = torrent {
-            let busy = self.torrent_host.busy(&spec.hash);
+            let busy = self.torrent_host.busy(&spec.hash)
+                || self.ending_shares.iter().any(|j| j.id == i.id);
             // Running or shared now (the session has it going): Reannounce has someone to ask.
             let going = self
                 .torrent_host
@@ -7685,6 +7819,7 @@ impl App {
                     vec![
                         // i18n: right-click → Torrent submenu: open the selected torrent's file list
                         I("Files...", Cmd::TorrentFiles, true, false),
+                        I("Share limits...", Cmd::ShareLimits, !busy, false),
                         Sep,
                         // i18n: right-click → Torrent: read every piece of the torrent's files again and check it
                         I(
@@ -10805,6 +10940,17 @@ impl App {
             }
         }
         let mut priority_change = None;
+        if let Some(d) = &mut self.share_limits {
+            match d.show(ctx) {
+                Outcome::Open => {}
+                Outcome::Closed => self.share_limits = None,
+                Outcome::Done(share) => {
+                    let id = d.id;
+                    self.share_limits = None;
+                    self.set_share_limits(id, share);
+                }
+            }
+        }
         let mut torrent_files_selection = None;
         if let Some(d) = &mut self.torrent_files {
             match d.show(ctx) {
@@ -11398,6 +11544,10 @@ fn sharing_stopped_note(why: crate::torrents::Reached) -> String {
             // i18n: event log entry, past tense: a finished torrent stopped being shared to others because its share ratio (sent ÷ received) reached the limit set in Torrent settings; {ratio} = e.g. 2.00
             crate::i18n::t("Sharing stopped: the share ratio reached {ratio}"),
             &[("ratio", &crate::i18n::decimal(r, 2))],
+        ),
+        crate::torrents::Reached::Idle(s) => crate::i18n::fmt(
+            crate::i18n::t("Sharing stopped after {time} without uploading"),
+            &[("time", &model::time(s as f64))],
         ),
         crate::torrents::Reached::Time(s) => crate::i18n::fmt(
             // i18n: event log entry, past tense: a finished torrent stopped being shared to others after the time set in Torrent settings; {time} = e.g. 1 hour(s) 15 min

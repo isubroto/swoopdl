@@ -58,6 +58,11 @@ The **Speed Limiter** tab of a torrent's window has, besides its download limit,
 
 Right-click a torrent in the list and open **Torrent**:
 
+- **Share limits...** opens the limits for this torrent. Older torrents use the limits in Torrent settings until you choose their own. Select any combination of share ratio, minutes shared and minutes shared without uploading. Uploading resets the idle timer. Time spent paused does not count. The first limit reached applies once the torrent finishes. Choosing your own limits with all three unchecked disables the limits for this torrent. **Keep sharing** still controls whether finished torrents automatically seed.
+  - **Stop sharing** keeps the entry and files. **Remove it from the list** keeps the files.
+  - **Remove it and its files** asks for confirmation when selected. A limit already reached can trigger removal immediately. SwoopDL checks the selected torrent data against the original pieces before deleting files it created. It preserves existing files, unselected files and files without an ownership record, including downloads from older versions. If verification fails, the entry stays and the action resets to Stop sharing. Review the files before selecting removal again.
+  - Restoring a download list backup resets automatic removal to Stop sharing.
+
 - **Recheck files** — reads every piece of the torrent's files and checks it, for example after you moved files in or a disk had errors. A running torrent goes on afterwards and fetches what is missing. A stopped one stays stopped. Its event log says how much was found: a finished torrent with a damaged piece becomes stopped, and resuming it fetches the piece again.
 - **Reannounce** — asks the torrent's trackers for peers again now, instead of waiting for their next round. It works while the torrent runs or is shared.
 - **Add trackers...** — adds trackers, one address a line (`http`, `https` or `udp`). They are kept with the torrent, after the ones it has, and the **Trackers** tab shows them. A tracker on your computer or your local network is refused: SDL never contacts those ([why](torrent-security.md)).

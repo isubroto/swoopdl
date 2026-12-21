@@ -35,6 +35,12 @@ pub struct TorrentSpec {
     /// Seconds it has spent sharing once finished, in all its runs.
     #[serde(default)]
     pub seeded_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<OwnShare>,
+    #[serde(default)]
+    pub idle_secs: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owned: Vec<crate::sharefiles::CreatedFile>,
     /// Peers connected to it now (#357), for the list's "Peers" column; every connected peer,
     /// seeders and leechers alike. Live only: never saved, and zero whenever there is no torrent
     /// session or the session has no numbers for it.
@@ -56,6 +62,67 @@ pub struct TorrentSpec {
     /// end, and a player reads it before anything plays).
     #[serde(default = "first_and_last_first")]
     pub ends_first: bool,
+}
+
+/// A torrent's own share limits (#2738), in place of Torrent settings' for all torrents: each
+/// one that is set stops it, the first reached.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnShare {
+    /// Stop at this share ratio, in hundredths (150: 1.50).
+    #[serde(default)]
+    pub ratio: Option<u32>,
+    /// Stop after sharing this many minutes once finished.
+    #[serde(default)]
+    pub minutes: Option<u32>,
+    /// Stop after this many minutes of sharing without sending anything.
+    #[serde(default)]
+    pub idle_minutes: Option<u32>,
+    /// What happens then.
+    #[serde(default)]
+    pub then: ShareEnd,
+}
+
+impl OwnShare {
+    /// As [`SharingLimits`]: the ones set, each at least its smallest value.
+    pub fn limits(&self) -> SharingLimits {
+        SharingLimits {
+            ratio: self.ratio.map(|r| f64::from(r.max(1)) / 100.0),
+            secs: self.minutes.map(|m| u64::from(m.max(1)) * 60),
+            idle_secs: self.idle_minutes.map(|m| u64::from(m.max(1)) * 60),
+        }
+    }
+}
+
+/// What happens to a finished torrent when it reaches a share limit (#2738).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShareEnd {
+    /// It stops being shared and stays in the list (as Torrent settings' limits do).
+    #[default]
+    Stop,
+    /// It goes from the list; its files stay.
+    Remove,
+    /// It goes from the list with the files SDL made for it (asked once, when chosen).
+    RemoveWithFiles,
+}
+
+/// What happens to `spec` when it reaches a share limit: its own choice, else it stops sharing.
+pub fn share_end(spec: &TorrentSpec) -> ShareEnd {
+    spec.share.map_or(ShareEnd::Stop, |s| s.then)
+}
+
+impl TorrentSpec {
+    pub fn account(&mut self, sent: u64, finished: bool, seconds: u64) {
+        self.uploaded = self.uploaded.saturating_add(sent);
+        if sent > 0 {
+            self.idle_secs = 0;
+        }
+        if finished {
+            self.seeded_secs = self.seeded_secs.saturating_add(seconds);
+            if sent == 0 {
+                self.idle_secs = self.idle_secs.saturating_add(seconds);
+            }
+        }
+    }
 }
 
 fn first_and_last_first() -> bool {
@@ -82,6 +149,7 @@ pub struct SharingLimits {
     pub ratio: Option<f64>,
     /// Stop after this many seconds of sharing once finished.
     pub secs: Option<u64>,
+    pub idle_secs: Option<u64>,
 }
 
 /// Which seeding limit a finished torrent reached.
@@ -91,6 +159,7 @@ pub enum Reached {
     Ratio(f64),
     /// The seconds it shared.
     Time(u64),
+    Idle(u64),
 }
 
 /// Whether `spec`, with `done` bytes there, has reached a seeding limit (the ratio first).
@@ -99,6 +168,7 @@ pub fn sharing_limit_reached(
     done: u64,
     limits: SharingLimits,
 ) -> Option<Reached> {
+    let limits = spec.share.map_or(limits, |s| s.limits());
     let ratio = share_ratio(spec.uploaded, done);
     if let Some(r) = limits.ratio
         && done > 0
@@ -110,6 +180,12 @@ pub fn sharing_limit_reached(
         && spec.seeded_secs >= s
     {
         return Some(Reached::Time(spec.seeded_secs));
+    }
+    if limits
+        .idle_secs
+        .is_some_and(|limit| spec.idle_secs >= limit)
+    {
+        return Some(Reached::Idle(spec.idle_secs));
     }
     None
 }
@@ -398,6 +474,7 @@ pub struct Host {
     busy: Arc<Mutex<HashSet<String>>>,
     /// What each finished action says, by info hash, for its event log (`take_outcomes`).
     outcomes: Arc<Mutex<Vec<Outcome>>>,
+    created: Arc<Mutex<Vec<CreatedFiles>>>,
 }
 
 /// A torrent action (#39): the list's right-click menu (Torrent), or the Files tab.
@@ -433,6 +510,8 @@ pub enum Done {
     Chosen,
 }
 
+type CreatedFiles = (String, Vec<crate::sharefiles::CreatedFile>);
+
 impl Host {
     pub fn new() -> Self {
         Host {
@@ -443,6 +522,7 @@ impl Host {
             upload: Arc::new(Mutex::new(None)),
             busy: Arc::new(Mutex::new(HashSet::new())),
             outcomes: Arc::new(Mutex::new(Vec::new())),
+            created: Default::default(),
         }
     }
 
@@ -548,6 +628,10 @@ impl Host {
     /// Whether an action is busy with this torrent.
     pub fn busy(&self, hash: &str) -> bool {
         self.busy.lock().unwrap().contains(hash)
+    }
+
+    pub fn take_created(&self) -> Vec<CreatedFiles> {
+        std::mem::take(&mut *self.created.lock().unwrap())
     }
 
     /// The finished actions' outcomes since last asked, by info hash.
@@ -822,6 +906,18 @@ impl Run {
                         // i18n: an error: the copy of the .torrent file the app keeps is missing
                         crate::i18n::t("the .torrent file kept for it is gone").to_owned()
                     })?;
+                    if let Ok(entries) = sdl_torrent::files_from_bytes(&bytes) {
+                        let made = crate::sharefiles::reserve(&spec2, &entries, &stop);
+                        if !made.is_empty() {
+                            host.created
+                                .lock()
+                                .unwrap()
+                                .push((spec2.hash.clone(), made));
+                        }
+                    }
+                    if *stop.lock().unwrap() {
+                        return Ok(None);
+                    }
                     t.add(
                         &bytes,
                         &spec2.folder,
@@ -1198,6 +1294,9 @@ mod tests {
             folder: "f".into(),
             uploaded: 0,
             seeded_secs: 0,
+            share: None,
+            idle_secs: 0,
+            owned: Vec::new(),
             peers: 0,
             up_speed: 0.0,
             upload_limit: None,
@@ -1328,6 +1427,9 @@ mod tests {
             folder: "f".into(),
             uploaded,
             seeded_secs,
+            share: None,
+            idle_secs: 0,
+            owned: Vec::new(),
             peers: 0,
             up_speed: 0.0,
             upload_limit: None,
@@ -1337,14 +1439,17 @@ mod tests {
         };
         let off = SharingLimits::default();
         let ratio2 = SharingLimits {
+            idle_secs: None,
             ratio: Some(2.0),
             secs: None,
         };
         let hour = SharingLimits {
+            idle_secs: None,
             ratio: None,
             secs: Some(3600),
         };
         let both = SharingLimits {
+            idle_secs: None,
             ratio: Some(2.0),
             secs: Some(3600),
         };

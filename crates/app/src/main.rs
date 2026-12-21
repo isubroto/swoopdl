@@ -63,6 +63,8 @@ mod scrollbar;
 mod secrets;
 mod selection;
 mod settings;
+mod sharefiles;
+mod sharelimits;
 mod site_grabber;
 mod site_grabber_jobs;
 mod statistics;

@@ -154,6 +154,51 @@ impl Layout {
     }
 }
 
+/// Check the selected files against the original pieces before automatic removal.
+/// A boundary piece may include bytes from a neighbouring file.
+pub(crate) fn verify_share_files(
+    spec: &TorrentSpec,
+    meta: &[u8],
+    cancel: &std::sync::atomic::AtomicBool,
+) -> io::Result<()> {
+    let layout = Layout::parse(meta, spec.files.as_deref())?;
+    if layout.hash != spec.hash || is_link(&spec.folder.symlink_metadata()?) {
+        return Err(invalid("Torrent source changed"));
+    }
+    for file in &spec.owned {
+        if layout.files.get(file.index).is_none_or(|entry| {
+            entry.padding || spec.folder.join(&entry.path) != file.path || entry.size != file.size
+        }) {
+            return Err(invalid("Torrent files changed"));
+        }
+    }
+    let mut buf = vec![0; layout.piece.min(layout.total) as usize];
+    let mut verified = 0;
+    for (i, hash) in layout.hashes.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let at = i as u64 * layout.piece;
+        let piece = &mut buf[..(layout.total - at).min(layout.piece) as usize];
+        if layout.visit(at, piece, |_, _, _| Ok(()))? == 0 {
+            continue;
+        }
+        let chosen = layout.visit(at, piece, |file, offset, slice| {
+            let mut input = source_file(&spec.folder, &file.path)?;
+            input.seek(SeekFrom::Start(offset))?;
+            input.read_exact(slice)
+        })?;
+        if Sha1::digest(&*piece)[..] != hash[..] {
+            return Err(invalid("Torrent data changed. Files kept."));
+        }
+        verified += chosen;
+    }
+    if verified != layout.wanted {
+        return Err(invalid("Incomplete torrent. Files kept."));
+    }
+    Ok(())
+}
+
 fn source_file(root: &Path, path: &Path) -> io::Result<File> {
     let mut parent = root.to_owned();
     for c in path.parent().unwrap_or(Path::new("")).components() {
@@ -386,6 +431,9 @@ impl Imported {
             folder: root.to_owned(),
             uploaded: 0,
             seeded_secs: 0,
+            share: None,
+            idle_secs: 0,
+            owned: Vec::new(),
             peers: 0,
             up_speed: 0.,
             upload_limit: None,
@@ -485,6 +533,9 @@ mod tests {
             folder: partial,
             uploaded: 0,
             seeded_secs: 0,
+            share: None,
+            idle_secs: 0,
+            owned: Vec::new(),
             peers: 0,
             up_speed: 0.,
             upload_limit: None,

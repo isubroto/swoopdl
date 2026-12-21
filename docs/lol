@@ -1,4 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Set torrent file and folder priorities.
+TOPIC:read upstream-code-reuse.md and work on Set share limits and completion actions per torrent.
 Implement TOPIC end to end. No stubs, no TODOs.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 

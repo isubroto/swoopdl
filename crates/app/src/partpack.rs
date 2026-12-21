@@ -27,6 +27,7 @@ use url::Url;
 
 mod archive;
 mod torrent;
+pub(crate) use torrent::verify_share_files;
 
 const MAGIC: &[u8; 8] = b"SDLPART\x01";
 const MAX_MANIFEST: u64 = 1 << 20;

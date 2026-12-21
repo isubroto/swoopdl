@@ -10,11 +10,14 @@ SDL downloads BitTorrent files from magnet links and `.torrent` files. Torrents 
 2. **Add torrent** opens. Paste a magnet link into **Torrent**, or click **...** to choose a `.torrent` file, then click **Look up**.
 3. SDL reads the torrent and shows its files as a folder tree. A `.torrent` file is read at once. A magnet link first has to get the file list from other peers, usually within seconds. While it waits, **Add torrent** shows how many peers it found, from the trackers, the DHT or your local network, and how many answered. After 30 seconds without an answer, it says what may be in the way: a link with no trackers while the DHT is off, or a firewall, a VPN or a network that blocks BitTorrent.
 4. Untick the folders or files you don't want. **Select all** and **Select none** help with big torrents. **Selected** shows how many files and how much data you picked.
+   Click a **Priority** value to cycle from **Normal** to **High** to **Maximum** and back. A folder button applies to every file inside it, including skipped files. Clicking **Mixed** or **Skip** selects the contents at Normal priority. Uncheck a file or folder to skip it.
 5. Check **Save to**. **Files go to** shows the exact folder. Torrents have their own category, so by default this is `Downloads\Torrents`.
 6. To watch a video while it downloads, tick **Download in order** (see [Download in order](#download-in-order)).
 7. Click **Download Now**, or **Later** to add it to the list without starting.
 
 <!-- steps -->
+
+To change priorities later, open **Torrent files** and choose **Set priorities**. Changes apply immediately. Choose **File progress** to return to the progress table. Each peer sends the highest-priority pieces it can supply first. Requests already in flight may finish first.
 
 1. ![Add torrent with a torrent's files as a folder tree, the folder they go to, and Download Now](images/help/torrent-add.webp)
    *Untick what you don't want, then Download Now.*

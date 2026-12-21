@@ -1,4 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Set request headers and User-Agent by site. Edit connection settings for a stopped download.
+TOPIC:read upstream-code-reuse.md and work on Set torrent file and folder priorities.
 Implement TOPIC end to end. No stubs, no TODOs.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 

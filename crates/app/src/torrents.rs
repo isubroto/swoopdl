@@ -23,6 +23,9 @@ pub struct TorrentSpec {
     pub hash: String,
     /// The chosen files (indexes into the torrent's list); None: all of them.
     pub files: Option<Vec<usize>>,
+    /// Levels by original file index. Missing entries are Normal.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub priorities: Vec<u8>,
     /// Where its files go (a multi-file torrent's own folder included).
     pub folder: PathBuf,
     /// Bytes sent to peers, in all its runs (librqbit counts only the current one: from 0
@@ -501,6 +504,7 @@ impl Host {
                     t.readd(hash, &bytes, true).await.map_err(err)?;
                 } else {
                     // Not in the session: added paused, which checks what is there.
+                    t.set_priorities(hash, spec.priorities.clone());
                     t.add(&bytes, &spec.folder, spec.files.clone(), Vec::new(), true)
                         .await
                         .map_err(err)?;
@@ -519,6 +523,7 @@ impl Host {
                         let file = torrent_file(hash).ok_or(crate::i18n::t("no data folder"))?;
                         let bytes = std::fs::read(&file)
                             .map_err(|_| crate::i18n::t("the .torrent file kept for it is gone"))?;
+                        t.set_priorities(hash, spec.priorities.clone());
                         t.add(&bytes, &spec.folder, Some(files.clone()), Vec::new(), pause)
                             .await
                             .map_err(err)?;
@@ -732,6 +737,7 @@ pub struct Run {
     limit: Arc<Mutex<(Option<u64>, Option<u64>)>>,
     /// The order its pieces are downloaded in (`TorrentSpec::order`): set once it is in the
     /// session, and again on each change.
+    priorities: Arc<Mutex<Vec<u8>>>,
     order: Arc<Mutex<sdl_torrent::PieceOrder>>,
     /// The torrents an action is busy with (`Host::act`): while this one is, it shows as
     /// checking, with the bytes last seen (`last`: done, total), not as gone or stopped.
@@ -791,6 +797,8 @@ impl Run {
         let order = Arc::new(Mutex::new(spec.order()));
         let busy = host.busy.clone();
         let (out, host, spec2, own2) = (state.clone(), host.clone(), spec.clone(), own.clone());
+        let priorities = Arc::new(Mutex::new(spec.priorities.clone()));
+        let priorities2 = priorities.clone();
         let order2 = order.clone();
         rt.spawn(async move {
             let res = async {
@@ -801,6 +809,7 @@ impl Run {
                 if *stop.lock().unwrap() {
                     return Ok(None);
                 }
+                t.set_priorities(&spec2.hash, priorities2.lock().unwrap().clone());
                 if t.has(&spec2.hash) {
                     // Its order before it asks any peer for a piece.
                     let _ = t.set_order(&spec2.hash, *order2.lock().unwrap());
@@ -834,11 +843,13 @@ impl Run {
                     {
                         let own = own2.lock().unwrap();
                         let order = order2.lock().unwrap();
+                        let levels = priorities2.lock().unwrap();
                         let stopped = stop.lock().unwrap();
                         if !*stopped {
                             let _ = t.set_torrent_limits(&spec2.hash, own.0, own.1);
                             // Added just now: still checking its files, no piece asked for yet.
                             let _ = t.set_order(&spec2.hash, *order);
+                            t.set_priorities(&spec2.hash, levels.clone());
                             *out.lock().unwrap() = RunState::Ready(t.clone());
                             return;
                         }
@@ -877,6 +888,7 @@ impl Run {
             folder: spec.folder.clone(),
             marked: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             limit: own,
+            priorities,
             order,
             busy,
             last: Mutex::new((0, None)),
@@ -1070,6 +1082,14 @@ impl Run {
         }
     }
 
+    pub fn set_priorities(&self, levels: Vec<u8>) {
+        let mut own = self.priorities.lock().unwrap();
+        *own = levels.clone();
+        if let Some(t) = self.session() {
+            t.set_priorities(&self.hash, levels);
+        }
+    }
+
     /// This torrent's own upload limit: now if it is in the session, else once it is.
     pub fn set_upload_limit(&self, rate: Option<u64>) {
         let mut own = self.limit.lock().unwrap();
@@ -1181,6 +1201,7 @@ mod tests {
             peers: 0,
             up_speed: 0.0,
             upload_limit: None,
+            priorities: Vec::new(),
             in_order: false,
             ends_first: true,
         }
@@ -1256,6 +1277,22 @@ mod tests {
     /// #39: a torrent kept from before downloads the rarest pieces first; asked, in order, with
     /// each file's first and last pieces first unless that is turned off.
     #[test]
+    fn torrent_priorities_survive_restart() {
+        let mut spec = a_spec();
+        let old = serde_json::to_string(&spec).unwrap();
+        assert!(!old.contains("priorities"));
+        assert!(
+            serde_json::from_str::<TorrentSpec>(&old)
+                .unwrap()
+                .priorities
+                .is_empty()
+        );
+        spec.priorities = vec![0, 2, 1];
+        let saved = serde_json::to_string(&spec).unwrap();
+        assert_eq!(serde_json::from_str::<TorrentSpec>(&saved).unwrap(), spec);
+    }
+
+    #[test]
     fn the_piece_order_kept_and_chosen() {
         let old: TorrentSpec =
             serde_json::from_str(r#"{"hash":"h","files":null,"folder":"f"}"#).unwrap();
@@ -1294,6 +1331,7 @@ mod tests {
             peers: 0,
             up_speed: 0.0,
             upload_limit: None,
+            priorities: Vec::new(),
             in_order: false,
             ends_first: true,
         };

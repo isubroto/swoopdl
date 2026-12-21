@@ -196,22 +196,23 @@ object = { path = "third_party/security/object-0.36.7" }
 # Swoopdl security remediation: tracked third-party source, with its original license.
 librqbit-utp = { path = "third_party/security/librqbit-utp-0.7.0" }
 
+# Pin the file-priorities fork for per-file piece scheduling.
 # librqbit 9.1.0 with per-torrent rate limits that change while a torrent runs (#39), and a
 # magnet lookup's progress counted (#92), and every socket bound to one address (`bind_ip`,
 # #143), and every HTTP client of a session built through SDL's TLS setup (`configure_http_client`:
 # a system without CA certificates), until upstream has them (ikatson/rqbit); every crate of that
 # repository from the same commit.
-librqbit = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-bencode = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-buffers = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-clone-to-owned = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-core = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-dht = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-lsd = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-peer-protocol = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-sha1-wrapper = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-tracker-comms = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
-librqbit-upnp = { git = "https://github.com/ikatson/rqbit.git", rev = "ef50d87f4a9d5be9e3951b74f722433f9b46bd76" }
+librqbit = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit-bencode = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit-buffers = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit-clone-to-owned = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit-core = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit-dht = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit-lsd = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit-peer-protocol = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit-sha1-wrapper = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit-tracker-comms = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
+librqbit-upnp = { git = "https://github.com/anefzaoui/rqbit.git", rev = "f0c851424a7a6b4f5a70fdb6e806efa990554419" }
 ecolor = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
 emath = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }
 epaint = { git = "https://github.com/emilk/egui.git", rev = "d110a3ccf2f1710f3e67db3f910b18003732c1df" }

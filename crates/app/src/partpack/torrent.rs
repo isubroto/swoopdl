@@ -179,7 +179,16 @@ fn pack(spec: &TorrentSpec, meta: &[u8], to: &Path, copy: &Copying) -> io::Resul
     if layout.hash != spec.hash || is_link(&spec.folder.symlink_metadata()?) || has_files(to) {
         return Err(invalid("Torrent source changed or destination in use"));
     }
-    let selection = serde_json::to_vec(&spec.files)?;
+    let selection = if spec.priorities.is_empty() {
+        serde_json::to_vec(&spec.files)?
+    } else {
+        serde_json::to_vec(&serde_json::json!({
+            "files": spec.files, "priorities": spec.priorities
+        }))?
+    };
+    if selection.len() as u64 > MAX_MANIFEST {
+        return Err(invalid("Oversized torrent selection"));
+    }
     let mut out = NamedTempFile::new_in(folder(to)?)?;
     let mut digest = Sha256::new();
     let mut emit = |bytes: &[u8]| -> io::Result<()> {
@@ -229,6 +238,7 @@ pub struct Imported {
     meta: Vec<u8>,
     layout: Layout,
     selection: Option<Vec<usize>>,
+    priorities: Vec<u8>,
     received: u64,
 }
 
@@ -251,8 +261,23 @@ pub(super) fn unpack(mut input: File, parent: &Path, copy: &Copying) -> io::Resu
         Ok(bytes)
     };
     let meta = block(MAX_TORRENT_FILE)?;
-    let selection: Option<Vec<usize>> = serde_json::from_slice(&block(MAX_MANIFEST)?)?;
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Selection {
+        Legacy(Option<Vec<usize>>),
+        Ranked {
+            files: Option<Vec<usize>>,
+            priorities: Vec<u8>,
+        },
+    }
+    let (selection, priorities) = match serde_json::from_slice(&block(MAX_MANIFEST)?)? {
+        Selection::Legacy(files) => (files, Vec::new()),
+        Selection::Ranked { files, priorities } => (files, priorities),
+    };
     let layout = Layout::parse(&meta, selection.as_deref())?;
+    if priorities.len() > layout.files.len() || priorities.iter().any(|&level| level > 2) {
+        return Err(invalid("Invalid torrent priorities"));
+    }
     let dir = tempfile::Builder::new()
         .prefix("Swoopdl-torrent-")
         .tempdir_in(parent)?;
@@ -304,6 +329,7 @@ pub(super) fn unpack(mut input: File, parent: &Path, copy: &Copying) -> io::Resu
         meta,
         layout,
         selection,
+        priorities,
         received,
     })
 }
@@ -355,6 +381,7 @@ impl Imported {
         item.status = Status::Stopped;
         item.torrent = Some(TorrentSpec {
             hash: hash.clone(),
+            priorities: self.priorities,
             files: self.selection,
             folder: root.to_owned(),
             uploaded: 0,
@@ -453,6 +480,7 @@ mod tests {
         complete(&seeder, &hash).await;
         let spec = TorrentSpec {
             hash: hash.clone(),
+            priorities: vec![2],
             files: None,
             folder: partial,
             uploaded: 0,
@@ -505,6 +533,7 @@ mod tests {
                 .is_err()
         );
         let item = &items[0];
+        assert_eq!(item.torrent.as_ref().unwrap().priorities, [2]);
         assert!(item.can_start() && item.downloaded > 0 && item.downloaded < 270000);
         let out = &item.torrent.as_ref().unwrap().folder;
         let leecher = Torrents::start(config(root.join("s2"))).await.unwrap();

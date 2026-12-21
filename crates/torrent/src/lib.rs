@@ -172,13 +172,30 @@ fn prepare_saved(dir: &Path, proxied: bool) {
 fn safe_names<'a, B: AsRef<[u8]> + 'a>(
     files: impl Iterator<Item = librqbit::FileDetails<'a, B>>,
 ) -> Result<(), TorrentError> {
-    names::check(files.filter(|f| !f.attrs().padding).map(|f| {
-        f.filename
+    let mut paths = Vec::new();
+    for file in files.filter(|f| !f.attrs().padding) {
+        // rqbit now sanitizes decoded components. Check original names before a rewrite
+        // can conceal forbidden characters, then check the actual paths for collisions.
+        let path: Vec<_> = file
+            .filename
             .iter_components()
-            .map(|part| part.into_owned())
-            .collect::<Vec<String>>()
-    }))
-    .map_err(TorrentError::UnsafeName)
+            .map(|s| s.into_owned())
+            .collect();
+        if file
+            .filename
+            .iter_components_bytes()
+            .ne(path.iter().map(String::as_bytes))
+        {
+            let original: Vec<_> = file
+                .filename
+                .iter_components_bytes()
+                .map(|part| String::from_utf8_lossy(part).into_owned())
+                .collect();
+            names::check([original]).map_err(TorrentError::UnsafeName)?;
+        }
+        paths.push(path);
+    }
+    names::check(paths).map_err(TorrentError::UnsafeName)
 }
 
 /// Where a torrent comes from.
@@ -207,6 +224,48 @@ pub struct FileEntry {
     pub size: u64,
     /// BEP 47 padding files: never shown, never chosen.
     pub padding: bool,
+}
+
+/// A file's priority (#2738): Skip leaves it out (it isn't one of the chosen files); of the
+/// others, a higher one's pieces are asked for first (each peer for the highest it has), so
+/// Maximum files come before High ones, High before Normal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FilePriority {
+    Skip,
+    #[default]
+    Normal,
+    High,
+    Maximum,
+}
+
+impl FilePriority {
+    /// From the highest down, as menus list them.
+    pub const ALL: [FilePriority; 4] = [
+        FilePriority::Maximum,
+        FilePriority::High,
+        FilePriority::Normal,
+        FilePriority::Skip,
+    ];
+
+    /// A chosen file's level as saved and as the engine takes it: Normal 0, High 1, Maximum 2
+    /// (Skip has none: the file isn't chosen).
+    pub fn level(self) -> u8 {
+        match self {
+            FilePriority::Skip | FilePriority::Normal => 0,
+            FilePriority::High => 1,
+            FilePriority::Maximum => 2,
+        }
+    }
+
+    /// A chosen file's priority from its saved level (an unknown one reads as Maximum, the
+    /// highest there is).
+    pub fn of_level(level: u8) -> FilePriority {
+        match level {
+            0 => FilePriority::Normal,
+            1 => FilePriority::High,
+            _ => FilePriority::Maximum,
+        }
+    }
 }
 
 /// What a torrent holds, before anything is downloaded.
@@ -461,6 +520,7 @@ pub struct Torrents {
     session_dir: PathBuf,
     /// Each checking torrent's bytes checked and when they last moved: librqbit leaves a check
     /// it was asked to pause in Initializing, its count frozen, which isn't checking any more.
+    priorities: std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>,
     checks: std::sync::Mutex<std::collections::HashMap<String, (u64, std::time::Instant)>>,
     /// Torrents waiting for their check to end before they pause ([`Torrents::pause`]); a Start
     /// meanwhile takes the pause back ([`Torrents::resume`]).
@@ -592,6 +652,7 @@ impl Torrents {
             proxied,
             adding: tokio::sync::Mutex::new(()),
             session_dir: cfg.state_dir.join("session"),
+            priorities: Default::default(),
             checks: Default::default(),
             pause_after_check: Default::default(),
         })
@@ -682,6 +743,13 @@ impl Torrents {
     ) -> Result<String, TorrentError> {
         // Checked here too, whatever the caller (the app, the command line, a saved torrent).
         check_bytes(torrent)?;
+        // The engine opens files asynchronously. Reject an occupied destination before
+        // registering a handle, so a retry can use another directory immediately.
+        match std::fs::metadata(folder) {
+            Ok(m) if !m.is_dir() => return Err(engine("Torrent destination is not a directory")),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(engine(e)),
+            _ => {}
+        }
         let wanted = librqbit::torrent_from_bytes(torrent)
             .map_err(|_| TorrentError::NotATorrent)?
             .info_hash
@@ -690,6 +758,7 @@ impl Torrents {
             trackers::filter_torrent(torrent, self.proxied).unwrap_or_else(|| torrent.to_vec());
         let opts = AddTorrentOptions {
             paused,
+            file_priorities: self.priorities_of(&wanted),
             only_files: files,
             output_folder: Some(folder.to_string_lossy().into_owned()),
             // Resuming after a restart finds our own partial files there.
@@ -891,6 +960,42 @@ impl Torrents {
         Ok(())
     }
 
+    /// Each file's priority level ([`FilePriority::level`] by its index in the torrent; a file
+    /// past the end is Normal), kept for every later add of it and applied now if the session
+    /// has it: the next piece each peer is asked for follows them. Which files are downloaded
+    /// at all is [`Self::choose`]'s. Never waits, as [`Self::seen`].
+    pub fn set_priorities(&self, hash: &str, levels: Vec<u8>) {
+        let mut levels = levels;
+        while levels.last() == Some(&0) {
+            levels.pop();
+        }
+        if let Some(h) = id(hash).ok().and_then(|key| self.session.get(key)) {
+            h.set_file_priorities(levels.clone());
+        }
+        let mut all = self.priorities.lock().unwrap();
+        if levels.is_empty() {
+            all.remove(&hash.to_ascii_lowercase());
+        } else {
+            all.insert(hash.to_ascii_lowercase(), levels);
+        }
+    }
+
+    /// Each file's priority level as the engine has them (empty: all Normal).
+    pub fn priorities(&self, hash: &str) -> Vec<u8> {
+        match id(hash).ok().and_then(|key| self.session.get(key)) {
+            Some(h) => h.file_priorities(),
+            None => self.priorities_of(hash).unwrap_or_default(),
+        }
+    }
+
+    fn priorities_of(&self, hash: &str) -> Option<Vec<u8>> {
+        self.priorities
+            .lock()
+            .unwrap()
+            .get(&hash.to_ascii_lowercase())
+            .cloned()
+    }
+
     /// Change which files are downloaded.
     pub async fn choose(&self, hash: &str, files: &HashSet<usize>) -> Result<(), TorrentError> {
         let h = self.session.get(id(hash)?).ok_or(TorrentError::Unknown)?;
@@ -974,7 +1079,12 @@ impl Torrents {
         self.session
             .delete(id(hash)?, delete_files)
             .await
-            .map_err(engine)
+            .map_err(engine)?;
+        self.priorities
+            .lock()
+            .unwrap()
+            .remove(&hash.to_ascii_lowercase());
+        Ok(())
     }
 
     /// Every torrent the session holds (to forget ones the app no longer lists).
@@ -1543,6 +1653,260 @@ mod tests {
             "the announce key is gone, the rest byte for byte"
         );
         assert!(check_bytes(&rewritten).is_ok());
+    }
+
+    async fn wait_for(
+        t: &Torrents,
+        h: &str,
+        what: &str,
+        secs: u64,
+        done: impl Fn(&Stats) -> bool,
+    ) -> Stats {
+        let deadline = std::time::Instant::now() + Duration::from_secs(secs);
+        loop {
+            let s = t.stats(h).unwrap();
+            if done(&s) {
+                return s;
+            }
+            assert!(std::time::Instant::now() < deadline, "never {what}: {s:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn priority_retry_after_failed_add_preserves_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let t = Torrents::start(offline(&tmp.path().join("state")))
+            .await
+            .unwrap();
+        let bytes = torrent_naming("retry.bin");
+        let hash = librqbit::torrent_from_bytes(&bytes)
+            .unwrap()
+            .info_hash
+            .as_string();
+        let blocked = tmp.path().join("existing");
+        std::fs::write(&blocked, b"original").unwrap();
+        t.set_priorities(&hash, vec![2]);
+        assert!(t.add(&bytes, &blocked, None, vec![], true).await.is_err());
+        assert_eq!(std::fs::read(&blocked).unwrap(), b"original");
+        let out = tmp.path().join("out");
+        t.add(&bytes, &out, None, vec![], true).await.unwrap();
+        assert_eq!(t.priorities(&hash), [2]);
+        t.remove(&hash, false).await.unwrap();
+        assert!(t.priorities(&hash).is_empty());
+        t.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn file_priorities_are_set_and_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let t = Torrents::start(offline(&tmp.path().join("state")))
+            .await
+            .unwrap();
+        let bytes = torrent_naming("fine.bin");
+        let hash = librqbit::torrent_from_bytes(&bytes)
+            .unwrap()
+            .info_hash
+            .as_string();
+        t.set_priorities(&hash, vec![2, 0, 0]);
+        let hash = t
+            .add(&bytes, &tmp.path().join("out"), None, Vec::new(), true)
+            .await
+            .unwrap();
+        assert_eq!(t.priorities(&hash), [2], "from the add on");
+        t.set_priorities(&hash.to_ascii_uppercase(), vec![1]);
+        assert_eq!(t.priorities(&hash), [1]);
+        t.readd(&hash, &bytes, false).await.unwrap();
+        assert_eq!(t.priorities(&hash), [1], "kept");
+        t.set_priorities(&hash, vec![0]);
+        assert!(t.priorities(&hash).is_empty());
+        t.readd(&hash, &bytes, true).await.unwrap();
+        assert!(t.priorities(&hash).is_empty(), "all Normal again");
+        t.stop().await;
+        assert_eq!(
+            FilePriority::of_level(FilePriority::High.level()),
+            FilePriority::High
+        );
+        assert_eq!(
+            FilePriority::of_level(FilePriority::Maximum.level()),
+            FilePriority::Maximum
+        );
+        assert_eq!(FilePriority::Skip.level(), FilePriority::Normal.level());
+    }
+
+    /// #2738: on a swarm on this computer (one seeder sending 256 KiB/s), three files of the
+    /// same size arrive in their priorities' order, Maximum, then High, then Normal, whatever
+    /// their names say; given before the add (as the app does at Start, in order), set while
+    /// it is paused (rarest first), or changed while its pieces arrive (the next piece asked
+    /// for follows the new ones).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn higher_priority_files_arrive_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("seed").join("set");
+        std::fs::create_dir_all(&src).unwrap();
+        for (name, fill) in [("a.bin", 1u8), ("b.bin", 2), ("c.bin", 3)] {
+            std::fs::write(src.join(name), vec![fill; 256 * 1024]).unwrap();
+        }
+        let torrent = make_torrent(&src).await;
+        let seeder = Torrents::start(offline(&tmp.path().join("s1")))
+            .await
+            .unwrap();
+        let meta = seeder
+            .metadata(
+                &Source::File(torrent.clone()),
+                Duration::from_secs(10),
+                None,
+            )
+            .await
+            .unwrap();
+        let hash = seeder
+            .add(&torrent, &src, None, Vec::new(), false)
+            .await
+            .unwrap();
+        wait_for(&seeder, &hash, "checked", 20, |s| {
+            s.phase == Phase::Finished
+        })
+        .await;
+        seeder.set_upload_limit(Some(256 * 1024));
+        let addr = seeder.listen_addr().expect("seeder listens");
+        // The files' indexes (the torrent lists them in the folder's order, which differs by
+        // system).
+        let at = |name: &str| {
+            meta.files
+                .iter()
+                .position(|f| f.path.ends_with(name))
+                .unwrap()
+        };
+        let (a, b, c) = (at("a.bin"), at("b.bin"), at("c.bin"));
+        let levels = |want: [(usize, FilePriority); 3]| {
+            let mut v = vec![0u8; 3];
+            for (i, p) in want {
+                v[i] = p.level();
+            }
+            v
+        };
+        // The order each file finished in, by its index.
+        async fn finish_order(t: &Torrents, hash: &str, total: u64) -> Vec<usize> {
+            let mut done: Vec<usize> = Vec::new();
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
+            while done.len() < 3 {
+                let s = t.stats(hash).unwrap();
+                for (i, d) in s.file_done.iter().enumerate() {
+                    if *d == total && !done.contains(&i) {
+                        done.push(i);
+                    }
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "never finished: {s:?}"
+                );
+                // sleep-ok: a pause between polls of the stats, under the deadline above.
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            done
+        }
+        for (round, (want, before_add)) in [
+            (
+                [
+                    (b, FilePriority::Maximum),
+                    (c, FilePriority::High),
+                    (a, FilePriority::Normal),
+                ],
+                true,
+            ),
+            (
+                [
+                    (c, FilePriority::Maximum),
+                    (a, FilePriority::High),
+                    (b, FilePriority::Normal),
+                ],
+                false,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let leecher = Torrents::start(offline(&tmp.path().join(format!("l{round}"))))
+                .await
+                .unwrap();
+            let out = tmp.path().join(format!("got{round}"));
+            if before_add {
+                leecher.set_priorities(&meta.info_hash, levels(want));
+            }
+            let h = leecher
+                .add(&torrent, &out, None, vec![addr], !before_add)
+                .await
+                .unwrap();
+            if !before_add {
+                // Rarest first (the app's default) keeps to the priorities too.
+                leecher.set_order(&h, PieceOrder::RarestFirst).unwrap();
+                leecher.set_priorities(&h, levels(want));
+                leecher.resume(&h).await.unwrap();
+            }
+            let order = finish_order(&leecher, &h, 256 * 1024).await;
+            assert_eq!(
+                order,
+                want.map(|(i, _)| i),
+                "round {round}: files finished in priority order"
+            );
+            for name in ["a.bin", "b.bin", "c.bin"] {
+                assert_eq!(
+                    std::fs::read(out.join(name)).unwrap(),
+                    std::fs::read(src.join(name)).unwrap()
+                );
+            }
+            leecher.remove(&h, false).await.unwrap();
+            leecher.stop().await;
+        }
+        // Changed while its pieces arrive: started Maximum a, High b, Normal c, then once a's
+        // first pieces are there, Maximum c and Normal a. The leecher takes 64 KiB/s: it asks
+        // for each piece as its limit lets it (else it asks for every piece at once, the peer's
+        // window being larger than this torrent), and a takes four seconds, so the change is
+        // made well before a is whole.
+        let leecher = Torrents::start(offline(&tmp.path().join("l2")))
+            .await
+            .unwrap();
+        leecher.set_download_limit(Some(64 * 1024));
+        leecher.set_priorities(
+            &meta.info_hash,
+            levels([
+                (a, FilePriority::Maximum),
+                (b, FilePriority::High),
+                (c, FilePriority::Normal),
+            ]),
+        );
+        let h = leecher
+            .add(&torrent, &tmp.path().join("got2"), None, vec![addr], false)
+            .await
+            .unwrap();
+        let total = 256 * 1024;
+        let first = wait_for(&leecher, &h, "a's first piece", 30, |s| {
+            s.file_done.get(a).is_some_and(|d| *d > 0)
+        })
+        .await;
+        assert_eq!(
+            (first.file_done[b], first.file_done[c]),
+            (0, 0),
+            "a first, as set at the add"
+        );
+        let want = [
+            (c, FilePriority::Maximum),
+            (b, FilePriority::High),
+            (a, FilePriority::Normal),
+        ];
+        leecher.set_priorities(&h, levels(want));
+        let changed = leecher.stats(&h).unwrap();
+        assert!(
+            changed.file_done[a] <= total / 2,
+            "the change came while a's pieces arrived: {changed:?}"
+        );
+        assert_eq!(
+            finish_order(&leecher, &h, total).await,
+            want.map(|(i, _)| i),
+            "changed while downloading: the new priorities' order"
+        );
+        leecher.remove(&h, false).await.unwrap();
+        leecher.stop().await;
+        seeder.stop().await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

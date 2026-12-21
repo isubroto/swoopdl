@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use egui::{Color32, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use sdl_torrent::FilePriority;
 use sdl_torrent::{Lookup, LookupStatus, Meta, Source};
 
 use crate::dialogs::{Outcome, window};
@@ -62,6 +63,7 @@ pub struct TorrentAdd {
     pub dir: PathBuf,
     /// Chosen files (indexes into `meta.files`); None: all.
     pub files: Option<Vec<usize>>,
+    pub priorities: Vec<u8>,
     pub category: Category,
     pub start_now: bool,
     pub from_magnet: bool,
@@ -91,12 +93,7 @@ pub struct TorrentDialog {
     /// How the lookup goes: peers found, from where, how many answered (#92).
     progress: Option<Arc<Lookup>>,
     meta: Option<Meta>,
-    chosen: Vec<bool>,
-    /// The file tree's scroll and selection.
-    rows: winui::RowList,
-    /// The file tree (built when the list arrives) and which folders are open.
-    tree: Vec<Node>,
-    open: Vec<bool>,
+    picker: PriorityTree,
     error: Option<String>,
     from_magnet: bool,
     focused: bool,
@@ -265,10 +262,7 @@ impl TorrentDialog {
             started: None,
             progress: None,
             meta: None,
-            chosen: Vec::new(),
-            rows: Default::default(),
-            tree: Vec::new(),
-            open: Vec::new(),
+            picker: Default::default(),
             error: None,
             from_magnet: false,
             focused: false,
@@ -322,7 +316,7 @@ impl TorrentDialog {
         self.started = Some(Instant::now());
         self.progress = Some(progress);
         self.meta = None;
-        self.rows = Default::default();
+        self.picker = Default::default();
         self.error = None;
     }
 
@@ -372,10 +366,7 @@ impl TorrentDialog {
                         Some(crate::i18n::t("This torrent is already in the download list").into());
                 }
                 Ok(meta) => {
-                    self.chosen = meta.files.iter().map(|f| !f.padding).collect();
-                    self.tree = build_tree(&meta);
-                    // Open the first two levels; deeper folders start closed.
-                    self.open = self.tree.iter().map(|n| n.depth < 2).collect();
+                    self.picker = PriorityTree::new(&meta.name, &meta.files, &[]);
                     if !self.folder_edited {
                         let dir = category_folder(
                             category_of(&meta),
@@ -423,12 +414,14 @@ impl TorrentDialog {
                     return Outcome::Closed;
                 };
                 let all = self
+                    .picker
                     .chosen
                     .iter()
                     .zip(&meta.files)
                     .all(|(c, f)| *c || f.padding);
                 let files = (!all).then(|| {
-                    self.chosen
+                    self.picker
+                        .chosen
                         .iter()
                         .enumerate()
                         .filter(|(_, c)| **c)
@@ -436,6 +429,7 @@ impl TorrentDialog {
                         .collect()
                 });
                 Outcome::Done(TorrentAdd {
+                    priorities: self.picker.levels(),
                     category: category_of(&meta),
                     meta,
                     dir: crate::dialogs::resolve_path(&self.folder),
@@ -602,7 +596,7 @@ impl TorrentDialog {
         .clicked()
             && let Some(m) = &self.meta
         {
-            self.chosen = m.files.iter().map(|f| !f.padding).collect();
+            self.picker.chosen = m.files.iter().map(|f| !f.padding).collect();
         }
         if winui::button(
             ui,
@@ -614,7 +608,7 @@ impl TorrentDialog {
         )
         .clicked()
         {
-            self.chosen.iter_mut().for_each(|c| *c = false);
+            self.picker.chosen.iter_mut().for_each(|c| *c = false);
         }
         let (count, bytes) = self.selection();
         if has {
@@ -773,7 +767,7 @@ impl TorrentDialog {
         let Some(m) = &self.meta else { return (0, 0) };
         m.files
             .iter()
-            .zip(&self.chosen)
+            .zip(&self.picker.chosen)
             .filter(|(f, c)| **c && !f.padding)
             .fold((0, 0), |(n, b), (f, _)| (n + 1, b + f.size))
     }
@@ -868,6 +862,72 @@ impl TorrentDialog {
             );
             return;
         }
+        self.picker.draw(ui, body, head);
+    }
+}
+
+/// The same picker handles new torrents and edits to existing ones.
+#[derive(Default)]
+pub(crate) struct PriorityTree {
+    pub chosen: Vec<bool>,
+    levels: Vec<u8>,
+    rows: winui::RowList,
+    tree: Vec<Node>,
+    open: Vec<bool>,
+    pub changed: bool,
+}
+
+impl PriorityTree {
+    pub fn new(name: &str, files: &[sdl_torrent::FileEntry], levels: &[u8]) -> Self {
+        let tree = tree_for(name, files);
+        // Open the first two levels; deeper folders start closed.
+        let open = tree.iter().map(|n| n.depth < 2).collect();
+        Self {
+            tree,
+            open,
+            chosen: files.iter().map(|f| !f.padding).collect(),
+            levels: files
+                .iter()
+                .enumerate()
+                .map(|(i, _)| levels.get(i).copied().unwrap_or(0).min(2))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    pub fn levels(&self) -> Vec<u8> {
+        let mut levels = self.levels.clone();
+        while levels.last() == Some(&0) {
+            levels.pop();
+        }
+        levels
+    }
+
+    fn advance(&mut self, n: usize) {
+        let node = &self.tree[n];
+        let next = match priority(node, &self.chosen, &self.levels) {
+            Some(FilePriority::Normal) => FilePriority::High,
+            Some(FilePriority::High) => FilePriority::Maximum,
+            _ => FilePriority::Normal,
+        };
+        for &f in &node.files {
+            self.chosen[f] = true;
+            self.levels[f] = next.level();
+        }
+        self.changed = true;
+    }
+
+    pub fn draw(&mut self, ui: &mut Ui, body: Rect, head: Rect) {
+        let p = ui.painter().clone();
+        text(
+            &p,
+            head.right() - 193.0,
+            head.top() + 14.0,
+            crate::i18n::t("Priority"),
+            winui::TEXT(),
+        );
+        let levels = &self.levels;
+        let mut advance = None;
         let rows = visible_rows(&self.tree, &self.open);
         // What a screen reader calls the tree (its rows carry each file's name).
         self.rows.name = crate::i18n::t("Files");
@@ -930,7 +990,7 @@ impl TorrentDialog {
                 let left = glyph.x + 19.0 + crate::fileicons::INDENT;
                 // A name keeps its own direction (cut inside its isolate), whole on hover.
                 let name = crate::i18n::isolate(&node.name);
-                let max = row.right() - 8.0 - size_w - 12.0;
+                let max = row.right() - 207.0 - (size_w - 90.0).max(0.0);
                 winui::fit(
                     ui,
                     clip,
@@ -946,6 +1006,22 @@ impl TorrentDialog {
                 } else {
                     look.ink
                 };
+                let label = match priority(node, chosen, levels) {
+                    Some(FilePriority::Maximum) => "Maximum",
+                    Some(FilePriority::High) => "High",
+                    Some(FilePriority::Normal) => "Normal",
+                    Some(FilePriority::Skip) => "Skip",
+                    None => "Mixed",
+                };
+                let rc = Rect::from_min_size(
+                    pos2(row.right() - 200.0, top + 1.0),
+                    vec2(88.0, ROW - 2.0),
+                );
+                if winui::button(ui, winui::rect(rc), label, ButtonKind::Normal, false, None)
+                    .clicked()
+                {
+                    advance = Some(n);
+                }
                 winui::text_right(clip, row.right() - 8.0, top + 12.0, &size, size_color);
             },
         );
@@ -976,6 +1052,10 @@ impl TorrentDialog {
             {
                 flip_open = Some(n);
             }
+        }
+        if let Some(n) = advance {
+            self.advance(n);
+            return;
         }
         if let Some(n) = flip_open {
             self.open[n] = !self.open[n];
@@ -1576,6 +1656,18 @@ struct Node {
     size: u64,
 }
 
+fn priority(node: &Node, chosen: &[bool], levels: &[u8]) -> Option<FilePriority> {
+    let mut values = node.files.iter().map(|&i| {
+        if chosen[i] {
+            FilePriority::of_level(levels[i])
+        } else {
+            FilePriority::Skip
+        }
+    });
+    let first = values.next()?;
+    values.all(|p| p == first).then_some(first)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tri {
     None,
@@ -1594,17 +1686,22 @@ fn tri_state(node: &Node, chosen: &[bool]) -> Tri {
 
 /// The tree of a torrent's files: folders first, then files, each by name. A torrent of several
 /// files has its own folder (named after it) at the top, as on disk (`Meta::folder_in`).
+#[cfg(test)]
 fn build_tree(meta: &Meta) -> Vec<Node> {
-    let multi = meta.files.iter().filter(|f| !f.padding).count() > 1;
+    tree_for(&meta.name, &meta.files)
+}
+
+fn tree_for(name: &str, files: &[sdl_torrent::FileEntry]) -> Vec<Node> {
+    let multi = files.iter().filter(|f| !f.padding).count() > 1;
     let mut nodes = vec![Node {
-        name: meta.name.clone(),
+        name: name.to_owned(),
         depth: 0,
         file: None,
         children: Vec::new(),
         files: Vec::new(),
         size: 0,
     }];
-    for (i, f) in meta.files.iter().enumerate().filter(|(_, f)| !f.padding) {
+    for (i, f) in files.iter().enumerate().filter(|(_, f)| !f.padding) {
         let parts: Vec<String> = f
             .path
             .components()
@@ -1686,6 +1783,39 @@ fn visible_rows(tree: &[Node], open: &[bool]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn priority_button_click_changes_the_folder() {
+        let m = meta(&[("a", 1), ("b", 2)]);
+        let mut picker = PriorityTree::new(&m.name, &m.files, &[]);
+        let ctx = egui::Context::default();
+        let pos = pos2(350.0, 38.0);
+        for pressed in [None, Some(true), Some(false)] {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 300.0))),
+                ..Default::default()
+            };
+            input.events.push(egui::Event::PointerMoved(pos));
+            if let Some(pressed) = pressed {
+                input.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let mut output = ctx.run_ui(input, |ui| {
+                picker.draw(
+                    ui,
+                    Rect::from_min_size(pos2(10.0, 30.0), vec2(500.0, 200.0)),
+                    Rect::from_min_size(pos2(10.0, 10.0), vec2(500.0, 20.0)),
+                );
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(picker.levels(), [1, 1]);
+        assert!(picker.changed);
+    }
     use sdl_torrent::FileEntry;
 
     /// #92: a magnet's wait says what is happening and where the peers came from; after
@@ -1817,6 +1947,33 @@ mod tests {
         padded.files[0].padding = true;
         assert_eq!(padded.existing_in(dir.path()), vec![base.join("sub/b.bin")]);
         assert!(m.existing_in(&dir.path().join("elsewhere")).is_empty());
+    }
+
+    #[test]
+    fn folder_priorities_keep_original_indexes_and_large_sizes() {
+        let mut m = meta(&[
+            ("pad", 3),
+            ("disc/a", 1 << 34),
+            ("disc/b", 9),
+            ("disc2/c", 5),
+        ]);
+        m.files[0].padding = true;
+        let mut picker = PriorityTree::new(&m.name, &m.files, &[]);
+        let folder = picker.tree.iter().position(|n| n.name == "disc").unwrap();
+        assert_eq!(picker.tree[folder].size, (1 << 34) + 9);
+        picker.advance(folder);
+        assert_eq!(picker.levels(), [0, 1, 1]);
+        let file = picker.tree.iter().position(|n| n.file == Some(2)).unwrap();
+        picker.advance(file);
+        assert_eq!(picker.levels(), [0, 1, 2]);
+        assert_eq!(
+            priority(&picker.tree[folder], &picker.chosen, &picker.levels),
+            None
+        );
+        picker.chosen[2] = false;
+        picker.advance(folder);
+        assert!(picker.levels().is_empty());
+        assert_eq!(picker.chosen, [false, true, true, true]);
     }
 
     #[test]

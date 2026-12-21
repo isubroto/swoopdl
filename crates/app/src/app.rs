@@ -4609,6 +4609,7 @@ impl App {
         if let Some(item) = self.item(id) {
             item.torrent = Some(crate::torrents::TorrentSpec {
                 hash: meta.info_hash.clone(),
+                priorities: add.priorities.clone(),
                 files: add.files.clone(),
                 folder,
                 uploaded: 0,
@@ -5054,6 +5055,7 @@ impl App {
         let hash = meta.info_hash.clone();
         let from_magnet = false;
         self.add_torrent(crate::torrentdlg::TorrentAdd {
+            priorities: Vec::new(),
             meta,
             dir,
             files: None,
@@ -5631,6 +5633,7 @@ impl App {
                 continue;
             }
             self.add_torrent(crate::torrentdlg::TorrentAdd {
+                priorities: Vec::new(),
                 meta,
                 dir,
                 files: None,
@@ -10801,14 +10804,30 @@ impl App {
                 }
             }
         }
+        let mut priority_change = None;
         let mut torrent_files_selection = None;
         if let Some(d) = &mut self.torrent_files {
             match d.show(ctx) {
                 Outcome::Open => {
+                    priority_change = d.take_priorities().map(|levels| (d.id, levels));
                     torrent_files_selection = d.take_selection().map(|selection| (d.id, selection));
                 }
                 Outcome::Closed => self.torrent_files = None,
                 Outcome::Done(_) => self.torrent_files = None,
+            }
+        }
+        if let Some((id, levels)) = priority_change {
+            let session = self.torrent_host.get();
+            if let Some(item) = self.item(id)
+                && let Some(spec) = item.torrent.as_mut()
+            {
+                spec.priorities = levels.clone();
+                if let Some(model::Job::Torrent(run)) = item.live.as_ref().map(|l| &l.dl) {
+                    run.set_priorities(levels);
+                } else if let Some(t) = session {
+                    t.set_priorities(&spec.hash, levels);
+                }
+                self.dirty = true;
             }
         }
         if let Some((id, (files, all, size))) = torrent_files_selection {

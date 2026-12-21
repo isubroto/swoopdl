@@ -71,13 +71,16 @@ In Options > Connection > Site rules, put narrow patterns before broad ones. Eac
 
 Header values are stored in plain text. Use Sites Logins for credentials. Transport headers, cookies and authentication headers are reserved. The engine strips rule headers on cross-origin redirects. Changed request fields require a strong ETag or checksum to resume partial data. Restore the previous settings if validation fails.
 
+### Torrent file and folder priorities
+
+Ported the [priority model, session handling and loopback tests](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656/crates/torrent/src/lib.rs) and adapted the [startup synchronization](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656/crates/app/src/torrents.rs) to SDL. Add torrent and Torrent files share SDL's folder tree. The [Apache-2.0 rqbit fork](https://github.com/anefzaoui/rqbit/tree/f0c851424a7a6b4f5a70fdb6e806efa990554419) schedules pieces by file priority. SDL keeps its existing patched uTP dependency.
+
 ## Pending ports
 
 ### Torrents and integrations
 
 | MDM capability | Upstream source and tests | Reuse scope |
 | --- | --- | --- |
-| Set torrent file and folder priorities. | [`crates/app/src/torrentfiles.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/torrentfiles.rs) · [`crates/app/src/filetreeview.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/filetreeview.rs) · [`crates/torrent/src/lib.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/torrent/src/lib.rs) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/f352b56) | Port the priority model and file tree. Check backend support against SDL’s pinned torrent dependencies. |
 | Set share limits and completion actions per torrent. | [`crates/app/src/torrents.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/torrents.rs) · [`crates/app/src/properties.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/properties.rs) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/b8eb77a) | Reuse the per-torrent policy and settings. Test existing torrents and each completion action. |
 | Watch a folder for new `.torrent` files. | [`crates/torrent/src/watch.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/torrent/src/watch.rs) · [`crates/app/src/torrentwatch.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/app/src/torrentwatch.rs) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/783a419) | Start with the watcher. Adapt event delivery and duplicate handling to SDL’s add-torrent flow. |
 | Support torrent protocol encryption and web seeds. | [`crates/torrent/src/lib.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/torrent/src/lib.rs) · [`Cargo.toml`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/Cargo.toml) · [patch](https://github.com/anefzaoui/misterdownloadmanager/commit/a353dd3) | Port the options with the backend changes in the patch. Verify the pinned dependency supports both. |

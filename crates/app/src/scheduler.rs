@@ -1019,6 +1019,8 @@ impl Scheduler {
             },
         );
         let f = &mut self.forms[self.selected];
+        ui.interact(boxes[0].expand(2.0), ui.scope_id().with("queue_space"), Sense::hover())
+            .on_hover_text(crate::i18n::t("Before starting a file of known size, Swoopdl checks how much space active downloads still need on the same drive."));
         // A spin box: the number and its arrows, one control.
         winui::spin_box(
             ui,

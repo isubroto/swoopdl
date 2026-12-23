@@ -1,4 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Reduce the wait for the slowest connection. Split the segment expected to finish last and give the faster connection more work.
+TOPIC:read upstream-code-reuse.md and work on Prevent concurrent downloads from overcommitting a drive. Count the bytes active jobs still need on that volume.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 
 TOKEN RULES (follow strictly)

@@ -2005,7 +2005,7 @@ async fn run_fresh(
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
-    let (dest, _reservation, file) = open_destination(&req.dest, size, &opts, || {
+    let (dest, _reservation, file, _space) = open_destination(&req.dest, size, &opts, || {
         let cd = header_text(resp.headers(), header::CONTENT_DISPOSITION);
         name_for(cd.as_deref(), &final_url, unlocked.as_ref())
     })
@@ -2104,7 +2104,7 @@ async fn open_destination(
     size: Option<u64>,
     opts: &Options,
     name: impl FnOnce() -> String,
-) -> Result<(PathBuf, naming::Reservation, File), Error> {
+) -> Result<(PathBuf, naming::Reservation, File, Option<disk::Promise>), Error> {
     // The folder must exist: we create it, but a removed drive or offline share can't be.
     let folder = match dest {
         Destination::File(p) => p.parent().unwrap_or(Path::new("")).to_owned(),
@@ -2117,12 +2117,10 @@ async fn open_destination(
         return Err(Error::PathTooLong(p.clone()));
     }
     // Will it fit? Refuse now rather than fail half-way (a drive we can't identify is skipped).
-    if let Some(size) = size {
-        // Off the async threads, and bounded: a stale network drive can hang the volume probe.
-        if let Some(volume) = disk::probe(folder).await {
-            disk::check(&volume, size)?;
-        }
-    }
+    let space = match size {
+        Some(size) => disk::promise(folder, size).await?,
+        None => None,
+    };
     let (dest, reservation, file) = match dest {
         Destination::File(p) => {
             let r = naming::reserve(p).ok_or_else(|| Error::InUse(p.clone()))?;
@@ -2171,7 +2169,10 @@ async fn open_destination(
         }
         file.set_len(size)?;
     }
-    Ok((dest, reservation, file))
+    if let Some(space) = &space {
+        space.part(&naming::part_path(&dest));
+    }
+    Ok((dest, reservation, file, space))
 }
 
 /// The download has its file and is receiving it.
@@ -2221,7 +2222,7 @@ async fn run_fresh_ftp(
         ..Validators::default()
     };
     let stamp = opts.server_time.then_some(facts.modified).flatten();
-    let (dest, _reservation, file) =
+    let (dest, _reservation, file, _space) =
         open_destination(&req.dest, size, &opts, || naming::file_name(None, &req.url)).await?;
     downloading(shared, &dest, size, ranges);
     let file = Arc::new(file);
@@ -2384,6 +2385,7 @@ async fn run_resume(
     if file.metadata()?.len() != saved.size {
         return Err(bad("part file has the wrong size"));
     }
+    let _space = disk::resume(&part, saved.size).await?;
     // FTP: the server's size and modification time must still be those of the data on disk.
     let ftp = if crate::ftp::is_ftp(&url) {
         let site = Arc::new(crate::ftp::Site::new(&url, &headers, &opts)?);

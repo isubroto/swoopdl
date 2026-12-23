@@ -307,6 +307,7 @@ pub(super) async fn transfer(
         .checksum
         .as_ref()
         .or_else(|| saved.as_ref().and_then(|s| s.checksum.as_ref()));
+    let space;
     if let Some(saved) = &saved {
         if saved.ed2k_hash.as_deref() != Some(link.hash.as_str()) || saved.size != link.size {
             return Err(Error::BadState("eD2k file hash or size changed".into()));
@@ -318,6 +319,7 @@ pub(super) async fn transfer(
                 "eD2k partial file or state directory is missing".into(),
             ));
         }
+        space = disk::resume(&part, link.size).await?;
     } else {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
@@ -325,9 +327,7 @@ pub(super) async fn transfer(
         if state.exists() {
             return Err(Error::InUse(dest));
         }
-        if let Some(volume) = disk::probe(folder.to_owned()).await {
-            disk::check(&volume, link.size)?;
-        }
+        space = disk::promise(folder.to_owned(), link.size).await?;
         std::fs::create_dir(&data_folder)?;
         let mut saved = ResumeState::new(
             url.clone(),
@@ -357,6 +357,9 @@ pub(super) async fn transfer(
         }
     }
 
+    if let Some(space) = &space {
+        space.part(&part);
+    }
     downloading(&shared, &dest, Some(link.size), RANGES_YES);
     shared.limiter.set(opts.speed_limit);
     let part_absolute = std::path::absolute(&part)?;

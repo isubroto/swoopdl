@@ -385,6 +385,44 @@ impl LabServer {
             .route("/pm/api/account/info", get(debrid::pm_account))
             .route("/pm/api/services/list", get(debrid::pm_services))
             .route("/pm/api/transfer/directdl", post(debrid::pm_directdl))
+            .route("/md/api.php", post(debrid::md_api))
+            .route("/tb/v1/api/user/me", get(crate::debrid_torrents::tb_user))
+            .route(
+                "/tb/v1/api/user/auth/device/start",
+                get(crate::debrid_torrents::tb_device_start),
+            )
+            .route(
+                "/tb/v1/api/user/auth/device/token",
+                post(crate::debrid_torrents::tb_device_token),
+            )
+            .route(
+                "/tb/v1/api/webdl/hosters",
+                get(crate::debrid_torrents::tb_hosters),
+            )
+            .route(
+                "/tb/v1/api/webdl/createwebdownload",
+                post(crate::debrid_torrents::tb_web_create),
+            )
+            .route(
+                "/tb/v1/api/torrents/createtorrent",
+                post(crate::debrid_torrents::tb_torrent_create),
+            )
+            .route(
+                "/tb/v1/api/{kind}/mylist",
+                get(crate::debrid_torrents::tb_list),
+            )
+            .route(
+                "/tb/v1/api/{kind}/requestdl",
+                get(crate::debrid_torrents::tb_requestdl),
+            )
+            .route(
+                "/tb/v1/api/webdl/controlwebdownload",
+                post(crate::debrid_torrents::tb_control),
+            )
+            .route(
+                "/tb/v1/api/torrents/controltorrent",
+                post(crate::debrid_torrents::tb_control),
+            )
             // Torrents through the fake services (#44, `debrid_torrents`).
             .route(
                 "/rd/rest/1.0/torrents/addMagnet",

@@ -99,6 +99,12 @@ Adapted [upstream 1783656](https://github.com/anefzaoui/misterdownloadmanager/tr
 
 Adapted [the listener and decoder](https://github.com/anefzaoui/misterdownloadmanager/tree/1783656c2da093d0f402bed3969c61a1152c1b0f/crates/cnl) and [desktop consent flow](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/crates/app/src/cnl.rs) on 2026-12-21. SDL listens on 127.0.0.1:9666 only when enabled on the desktop. It accepts `/flash/add` and `/flash/addcrypted2`, keeps each post together with its first archive password, and skips automatic link checks. Turning the listener off clears pending posts and site decisions. As upstream, DLC containers, JavaScript execution and JDownloader detection probes are unsupported.
 
+### Mega-Debrid and TorBox
+
+Adapted [the upstream provider modules and tests](https://github.com/anefzaoui/misterdownloadmanager/tree/95447fa/crates/debrid) and download lab endpoints under GPL-3.0-or-later on 2026-12-23. SDL uses its existing account store, download engine and torrent queue. The existing workspace dependency chrono 0.4.45 (MIT or Apache-2.0) parses TorBox timestamps.
+
+[Local tests](../crates/debrid/tests/services.rs) cover sign-in, link handling, cancellation, retries and downloaded bytes. [Torrent tests](../crates/debrid/tests/torrents.rs) cover TorBox transfers and exclude Mega-Debrid from magnet routing. Paid accounts remain unverified. See [account setup](debrid.md).
+
 ## Pending ports
 
 ### Torrent protocol encryption and web seeds
@@ -111,7 +117,6 @@ Adapted the [MDM torrent session, URL filter and peer statistics](https://github
 
 | MDM capability | Upstream source and tests | Reuse scope |
 | --- | --- | --- |
-| Add Mega-Debrid and TorBox providers. | [`crates/debrid/src/megadebrid.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/debrid/src/megadebrid.rs) · [`crates/debrid/src/torbox.rs`](https://github.com/anefzaoui/misterdownloadmanager/blob/f8f341e45b93af20a95890f63752522cb464bbc3/crates/debrid/src/torbox.rs) · [Mega-Debrid patch](https://github.com/anefzaoui/misterdownloadmanager/commit/a188a11) · [TorBox patch](https://github.com/anefzaoui/misterdownloadmanager/commit/26f5b00) | Start with the provider modules. Adapt account storage, service registration, and torrent integration. |
 
 ### Desktop and platform features
 

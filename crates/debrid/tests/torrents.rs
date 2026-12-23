@@ -83,7 +83,7 @@ async fn held(lab: &LabServer) -> Vec<String> {
 
 #[tokio::test]
 async fn a_magnet_through_each_service_comes_down_as_files() {
-    for service in ServiceKind::ALL {
+    for service in ServiceKind::ALL.into_iter().filter(|s| s.takes_magnets()) {
         let (lab, d) = setup(service).await;
         let dir = tempfile::tempdir().unwrap();
         let (t, s) = run(&d, "1234abcd", dir.path()).await;
@@ -120,7 +120,7 @@ async fn a_magnet_through_each_service_comes_down_as_files() {
 
 #[tokio::test]
 async fn a_torrent_the_service_cant_get_fails_with_its_reason() {
-    for service in ServiceKind::ALL {
+    for service in ServiceKind::ALL.into_iter().filter(|s| s.takes_magnets()) {
         let (_lab, d) = setup(service).await;
         let dir = tempfile::tempdir().unwrap();
         let (t, s) = run(&d, "dead0001", dir.path()).await;
@@ -207,4 +207,24 @@ async fn a_stopped_torrent_continues_from_its_transfer() {
         "video.mkv"
     ));
     assert!(!held(&lab).await.contains(&id));
+}
+
+#[tokio::test]
+async fn torbox_preserves_an_existing_file_and_retains_the_transfer() {
+    let (lab, d) = setup(ServiceKind::TorBox).await;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Lab Show");
+    std::fs::create_dir(&folder).unwrap();
+    let video = folder.join("video.mkv");
+    std::fs::write(&video, b"existing user data").unwrap();
+    let (job, snap) = run(&d, "5678abcd", dir.path()).await;
+    assert_eq!(snap.state, State::Failed);
+    assert_eq!(std::fs::read(video).unwrap(), b"existing user data");
+    assert!(held(&lab).await.contains(&job.transfer().unwrap()));
+}
+
+#[tokio::test]
+async fn megadebrid_never_receives_magnets() {
+    let (_lab, d) = setup(ServiceKind::MegaDebrid).await;
+    assert!(d.torrent_account().is_none());
 }

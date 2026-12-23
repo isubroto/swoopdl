@@ -1,3 +1,4 @@
+// Adapted for SwoopDL from upstream 95447fa on 2026-12-23. GPL-3.0-or-later.
 //! A debrid account's token never reaches a log (#44): SDL's own log at its most detailed
 //! (every crate's `tracing` output, the HTTP client's included), the download's event log, its
 //! errors and debug dumps, while each service signs in, lists its hosts and unlocks a link
@@ -46,9 +47,13 @@ async fn no_token_in_any_log() {
         let credential = Credential::Token {
             token: TOKEN.into(),
         };
-        // Premium: the service was asked with the token.
+        // Premium (or, Mega-Debrid's key, not said): the service was asked with the token.
         let info = check(&http, service, credential.clone()).await.unwrap();
-        assert!(info.premium, "{service:?}");
+        assert_eq!(
+            info.premium,
+            (service != ServiceKind::MegaDebrid).then_some(true),
+            "{service:?}"
+        );
         seen.push_str(&format!("{info:?} {credential:?}"));
         let d = Debrid::default();
         d.set_accounts(

@@ -10,6 +10,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Added
 
+- Added experimental Mega-Debrid and TorBox accounts under **Options → Accounts**. Both unlock supported file-host links. TorBox also accepts magnets and torrents. Verified with local provider simulations and real file transfers. Paid accounts remain unverified.
+
 - Review plain and encrypted Click’n’Load 2 packages in Link Grabber. Enable **Options → Archives and Link grabber → Accept Click'n'Load from web pages**. Allow or block each site. Links stay unchecked until you add them.
 
 - Accept aria2 clients over HTTP and WebSocket at `/jsonrpc`. Enable **Options → Remote control → aria2 RPC** or start with `--headless --aria2 on`. The server requires a secret and defaults to loopback on port 6800.

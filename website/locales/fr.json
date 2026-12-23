@@ -514,6 +514,7 @@
     "The application does not automatically send crash reports. Review report contents before sharing. Remove private links and credentials from any report.": "L’application n’envoie pas automatiquement de rapports de plantage. Examinez leur contenu avant de les partager. Retirez les liens privés et les identifiants de tout rapport.",
     "You choose what to share. — Swoopdl": "Vous choisissez ce que vous partagez. — Swoopdl",
     "Bring your supported account.": "Connectez votre compte compatible.",
+    "Mega-Debrid and TorBox unlocked file-host links in local tests. TorBox also downloaded torrents. Paid accounts remain unverified.": "Lors des tests locaux, Mega-Debrid et TorBox ont débridé des liens d’hébergeurs de fichiers. TorBox a aussi téléchargé des torrents. Les comptes payants restent à vérifier.",
     "Connect supported debrid services through application settings.": "Connectez les services de débridage compatibles dans les paramètres de l’application.",
     "Service availability, account requirements, subscriptions, and limits are set by each provider. Add only accounts you own and review the provider terms.": "La disponibilité des services, les conditions des comptes, les abonnements et les limites sont fixés par chaque fournisseur. N’ajoutez que des comptes qui vous appartiennent et consultez les conditions du fournisseur.",
     "Bring your supported account. — Swoopdl": "Connectez votre compte compatible. — Swoopdl",

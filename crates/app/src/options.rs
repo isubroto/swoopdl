@@ -2945,7 +2945,15 @@ impl OptionsDialog {
         )
         .clicked()
             || del_key;
-        if winui::button_light(ui, r(o, 382.0, 753.0, 220.0, 35.0), "Send to devices...", ButtonKind::Normal, false).clicked() {
+        if winui::button_light(
+            ui,
+            r(o, 382.0, 753.0, 220.0, 35.0),
+            "Send to devices...",
+            ButtonKind::Normal,
+            false,
+        )
+        .clicked()
+        {
             self.sender.manage();
         }
         if pair && on {
@@ -5401,7 +5409,15 @@ impl OptionsDialog {
         if pair && on {
             self.pair();
         }
-        if winui::button_light(ui, settings_form_rect(o, 252.0, 398.0, 148.0, 21.0), "Send to devices...", ButtonKind::Normal, false).clicked() {
+        if winui::button_light(
+            ui,
+            settings_form_rect(o, 252.0, 398.0, 148.0, 21.0),
+            "Send to devices...",
+            ButtonKind::Normal,
+            false,
+        )
+        .clicked()
+        {
             self.sender.manage();
         }
         // Unpaired at once (not on OK): a lost phone is refused from its next request on.
@@ -6621,9 +6637,73 @@ fn dns_dialog(ui: &mut Ui, o: Pos2, e: &mut DnsEdit) -> Outcome<()> {
 /// Accounts → Add...: the service, a token typed in, and the sign-in on its thread (#44).
 #[derive(Default)]
 struct AccountEdit {
+    user: String,
+    password: String,
     service: sdl_debrid::ServiceKind,
     token: String,
     signin: crate::debrid::SignIn,
+}
+
+fn password_signin(
+    ui: &mut egui::Ui,
+    o: egui::Pos2,
+    e: &mut AccountEdit,
+    busy: bool,
+    modern: bool,
+) {
+    let (x, y, width, height, step) = if modern {
+        (32.0, 160.0, 610.0, 36.0, 48.0)
+    } else {
+        (14.0, 44.0, 390.0, 23.0, 31.0)
+    };
+    let field = x + 118.0;
+    for (row, label) in [(0.0, "User name"), (step, "Password")] {
+        winui::label(
+            ui.painter(),
+            o.x + x,
+            o.y + y + row + height * 0.7,
+            crate::i18n::t(label),
+            !busy,
+        );
+    }
+    winui::edit_light(
+        ui,
+        r(o, field, y, width - 118.0, height),
+        &mut e.user,
+        !busy,
+        false,
+    );
+    winui::password_light(
+        ui,
+        r(o, field, y + step, width - 118.0, height),
+        &mut e.password,
+        !busy,
+    );
+    let enabled = !busy && !e.user.trim().is_empty() && !e.password.is_empty();
+    if winui::button_light(
+        ui,
+        r(o, field, y + step * 2.0, 174.0, height),
+        "Sign in",
+        if enabled {
+            ButtonKind::Normal
+        } else {
+            ButtonKind::Disabled
+        },
+        false,
+    )
+    .clicked()
+        && enabled
+    {
+        e.signin
+            .stop
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        e.signin.by_password(
+            e.service,
+            e.user.trim().to_owned(),
+            std::mem::take(&mut e.password),
+            ui.ctx(),
+        );
+    }
 }
 
 /// Accounts → Add...: sign in by code in the browser (Real-Debrid's device flow, AllDebrid's PIN),
@@ -6657,6 +6737,8 @@ fn account_dialog(ui: &mut Ui, o: Pos2, e: &mut AccountEdit) -> Outcome<settings
         // Another service: what was signed in to (or typed) belongs to the one before.
         e.service = all[i];
         e.token.clear();
+        e.user.clear();
+        e.password.clear();
         *e.signin.state.lock().unwrap() = S::Idle;
     }
     let by_code = e.service.signs_in_by_code();
@@ -6668,7 +6750,9 @@ fn account_dialog(ui: &mut Ui, o: Pos2, e: &mut AccountEdit) -> Outcome<settings
         }
     };
     // i18n: button: sign in to the debrid service in the browser, by typing a code there
-    if winui::button_light(
+    if e.service.signs_in_with_password() {
+        password_signin(ui, o, e, busy, false);
+    } else if winui::button_light(
         ui,
         r(o, 14.0, 44.0, 220.0, 23.0),
         "Sign in in the browser",
@@ -6880,6 +6964,8 @@ fn modern_account_dialog(
     {
         e.service = all[i];
         e.token.clear();
+        e.user.clear();
+        e.password.clear();
         *e.signin.state.lock().unwrap() = S::Idle;
     }
     let by_code = e.service.signs_in_by_code();
@@ -6890,7 +6976,9 @@ fn modern_account_dialog(
             ButtonKind::Disabled
         }
     };
-    if winui::button_light(
+    if e.service.signs_in_with_password() {
+        password_signin(ui, o, e, busy, true);
+    } else if winui::button_light(
         ui,
         r(o, 32.0, 160.0, 252.0, 36.0),
         "Sign in in the browser",

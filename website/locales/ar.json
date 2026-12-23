@@ -251,6 +251,7 @@
     "The application does not automatically send crash reports. Review report contents before sharing. Remove private links and credentials from any report.": "لا يرسل التطبيق تقارير الأعطال تلقائيًا. راجع محتويات التقرير قبل مشاركته. أزل الروابط الخاصة وبيانات الاعتماد من أي تقرير.",
     "Bring your supported account. — Swoopdl": "أضف حسابك المدعوم. — Swoopdl",
     "Bring your supported account.": "أضف حسابك المدعوم.",
+    "Mega-Debrid and TorBox unlocked file-host links in local tests. TorBox also downloaded torrents. Paid accounts remain unverified.": "في الاختبارات المحلية، فتح Mega-Debrid وTorBox روابط مواقع استضافة الملفات. نزّل TorBox ملفات تورنت أيضًا. لم نختبر الحسابات المدفوعة بعد.",
     "Connect supported debrid services through application settings.": "اربط خدمات debrid المدعومة من خلال إعدادات التطبيق.",
     "Service availability, account requirements, subscriptions, and limits are set by each provider. Add only accounts you own and review the provider terms.": "يحدد كل مزود توفر الخدمة ومتطلبات الحساب والاشتراكات والحدود. أضف الحسابات التي تملكها فقط، وراجع شروط المزود.",
     "Choose your route. — Swoopdl": "اختر مسارك. — Swoopdl",

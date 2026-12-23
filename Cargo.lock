@@ -7635,6 +7635,7 @@ name = "sdl-debrid"
 version = "0.2.3"
 dependencies = [
  "bytes",
+ "chrono",
  "futures",
  "reqwest 0.13.5",
  "sdl-engine",

@@ -1,12 +1,11 @@
 # Debrid service accounts
 
-A debrid service, such as Real-Debrid, AllDebrid or Premiumize, is a paid account that downloads files from file hosts
-on its own servers. It hands back a plain direct link, without the host's waits, speed caps
+A debrid service fetches files from supported hosts on its own servers. It hands back a plain direct link, without the host's waits, speed caps
 and captchas. With your account in SDL, a link from a host your service supports is unlocked
 through the service, then downloaded by SDL like any file: all its connections, pause and
 resume.
 
-SDL supports three services: **Real-Debrid**, **AllDebrid** and **Premiumize**.
+SDL supports **Real-Debrid**, **AllDebrid**, **Premiumize**, **TorBox** and **Mega-Debrid**.
 
 > **Experimental:** built from each service's public API documentation, not yet confirmed with a
 > real paid account. AllDebrid's answers were also checked against its real API with the public
@@ -19,7 +18,7 @@ SDL supports three services: **Real-Debrid**, **AllDebrid** and **Premiumize**.
 
 1. **Options → Accounts → Add...**
 2. Pick the service, then either:
-   - **Sign in in the browser** (Real-Debrid and AllDebrid): SDL shows a code and opens the
+   - **Sign in in the browser** (Real-Debrid, AllDebrid and TorBox): SDL shows a code and opens the
      service's page. Type the code there (AllDebrid's page already has it) and allow SDL. The
      dialog notices on its own.
    - or paste your **API token** (**Find my token** opens the service's page that shows it),
@@ -36,8 +35,8 @@ whose service supports its host. **Up** and **Down** change it.
 
 Tick **Send torrents and magnet links to the first account instead of to peers** in
 **Options → Accounts**. A magnet link (Add URL, the browser, the clipboard, a drop) or a
-`.torrent` file (Add torrent's **Download Now** or **Later**) then goes to the first account in
-the list:
+`.torrent` file (Add torrent's **Download Now** or **Later**) then goes to the first account that accepts magnets. SDL skips Mega-Debrid.
+
 
 1. The service downloads the torrent on its own servers. The list shows how far it is, such as
    **45% at Real-Debrid**. A torrent the service already has is ready at once.

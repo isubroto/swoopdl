@@ -1,3 +1,4 @@
+// Adapted for SwoopDL from upstream 95447fa on 2026-12-23. GPL-3.0-or-later.
 //! Torrents through the service (#44): a magnet link goes to the user's account, the service
 //! downloads the torrent on its own servers, and its files then come over HTTP through SDL's
 //! engine (every connection, resume). Nothing connects to peers from this computer. A `.torrent`
@@ -13,6 +14,9 @@
 //! - Premiumize: `transfer/create` (`src`), `transfer/list`, `folder/list` (walked) or
 //!   `item/details` for a single file, `transfer/delete`; its files' links are direct links to
 //!   the user's own cloud.
+//! - TorBox: `torrents/createtorrent` (`magnet`), `torrents/mylist?id=`, `torrents/requestdl` for
+//!   each file (a direct link), `torrents/controltorrent` (`delete`).
+//! - Mega-Debrid: not yet (`ServiceKind::takes_magnets`).
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -24,7 +28,7 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::{Debrid, Fault, ServiceKind, Session, alldebrid, premiumize, realdebrid};
+use crate::{Debrid, Fault, ServiceKind, Session, alldebrid, premiumize, realdebrid, torbox};
 
 /// How the service is doing with a torrent.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,10 +69,18 @@ impl Session {
                 t.await
             }
             ServiceKind::AllDebrid => {
-                alldebrid::add_magnet(&self.http, &self.token(false).await?, magnet).await
+                alldebrid::add_magnet(&self.http, &self.token(None).await?, magnet).await
             }
+            // Never asked: `torrent_account` skips it.
+            ServiceKind::MegaDebrid => Err(Fault::Unsupported),
             ServiceKind::Premiumize => {
-                premiumize::create(&self.http, &self.token(false).await?, magnet).await
+                premiumize::create(&self.http, &self.token(None).await?, magnet).await
+            }
+            ServiceKind::TorBox => {
+                let key = self.token(None).await?;
+                let id = torbox::create(&self.http, &key, torbox::Kind::Torrent, "magnet", magnet)
+                    .await?;
+                Ok(id.to_string())
             }
         }
     }
@@ -82,10 +94,24 @@ impl Session {
                 .await
             }
             ServiceKind::AllDebrid => {
-                alldebrid::magnet_status(&self.http, &self.token(false).await?, id).await
+                alldebrid::magnet_status(&self.http, &self.token(None).await?, id).await
             }
+            // Never asked: `torrent_account` skips it.
+            ServiceKind::MegaDebrid => Err(Fault::Unsupported),
             ServiceKind::Premiumize => {
-                premiumize::transfer_status(&self.http, &self.token(false).await?, id).await
+                premiumize::transfer_status(&self.http, &self.token(None).await?, id).await
+            }
+            ServiceKind::TorBox => {
+                let (kind, n) = (torbox::Kind::Torrent, torbox::torrent_id(id)?);
+                let key = self.token(None).await?;
+                let i = torbox::item(&self.http, &key, kind, n).await?;
+                match torbox::state(&i) {
+                    Some(s) => Ok(s),
+                    None => Ok(Status::Ready {
+                        files: torbox::files(&self.http, &key, kind, n, &i).await?,
+                        name: i.name,
+                    }),
+                }
             }
         }
     }
@@ -99,26 +125,39 @@ impl Session {
                 .await
             }
             ServiceKind::AllDebrid => {
-                alldebrid::magnet_delete(&self.http, &self.token(false).await?, id).await
+                alldebrid::magnet_delete(&self.http, &self.token(None).await?, id).await
             }
+            // Never asked: `torrent_account` skips it.
+            ServiceKind::MegaDebrid => Err(Fault::Unsupported),
             ServiceKind::Premiumize => {
-                premiumize::transfer_delete(&self.http, &self.token(false).await?, id).await
+                premiumize::transfer_delete(&self.http, &self.token(None).await?, id).await
+            }
+            ServiceKind::TorBox => {
+                let n = torbox::torrent_id(id)?;
+                torbox::delete(
+                    &self.http,
+                    &self.token(None).await?,
+                    torbox::Kind::Torrent,
+                    n,
+                )
+                .await
             }
         }
     }
 }
 
 impl Debrid {
-    /// The account torrents go to: the first one (every service takes magnets).
+    /// The account torrents go to: the first one whose service takes magnets.
     pub fn torrent_account(&self) -> Option<(u64, ServiceKind)> {
         self.sessions
             .read()
             .unwrap()
-            .first()
+            .iter()
+            .find(|s| s.account.service.takes_magnets())
             .map(|s| (s.account.id, s.account.service))
     }
 
-    fn session(&self, id: u64) -> Option<Arc<Session>> {
+    pub(crate) fn session(&self, id: u64) -> Option<Arc<Session>> {
         self.sessions
             .read()
             .unwrap()
@@ -271,7 +310,11 @@ impl RemoteTorrent {
         // percentage (by tens) changes.
         let mut said = String::new();
         let (name, files) = loop {
-            match s.torrent_status(&id).await? {
+            let status = tokio::select! {
+                _ = self.cancel.cancelled() => return Err(cancelled()),
+                result = s.torrent_status(&id) => result?,
+            };
+            match status {
                 Status::Ready { name, files } => break (name, files),
                 Status::Failed(f) => return Err(Fault::Service(f)),
                 Status::Working { progress, what } => {
@@ -299,12 +342,15 @@ impl RemoteTorrent {
             "{service} has the torrent: {} file(s), downloading them",
             files.len()
         ));
-        let total: u64 = files.iter().map(|f| f.size).sum();
+        let total = files
+            .iter()
+            .try_fold(0_u64, |total, f| total.checked_add(f.size))
+            .ok_or(Fault::Service(ServiceFault::LimitReached))?;
         self.shared.lock().unwrap().total = (total > 0).then_some(total);
         // Real-Debrid's and AllDebrid's links are their hoster links: unlocked through the
-        // account, as any. Premiumize's are direct.
+        // account, as any. Premiumize's and TorBox's are direct.
         let unlocker = match s.account.service {
-            ServiceKind::Premiumize => None,
+            ServiceKind::Premiumize | ServiceKind::TorBox => None,
             _ => Some(Arc::new(crate::AccountUnlocker { session: s.clone() })
                 as Arc<dyn sdl_engine::Unlocker>),
         };
@@ -351,6 +397,16 @@ impl RemoteTorrent {
                 && dest.is_file()
                 && !sdl_engine::state::state_path(&dest).exists()
             {
+                if s.account.service == ServiceKind::TorBox
+                    && (order.transfer.is_none()
+                        || f.size == 0
+                        || !std::fs::symlink_metadata(&dest)
+                            .is_ok_and(|m| m.is_file() && m.len() == f.size))
+                {
+                    return Err(Fault::Service(ServiceFault::Other(
+                        "An existing file conflicts with this TorBox download".into(),
+                    )));
+                }
                 // Done in an earlier run.
                 let mut sh = self.shared.lock().unwrap();
                 sh.done += f.size;

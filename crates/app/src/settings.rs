@@ -151,6 +151,7 @@ pub struct Settings {
     /// Beyond IDM (issue #12): "Allow more than 32 connections" raises the ceiling of that
     /// number and of the exceptions from `MAX_CONNECTIONS` to `MAX_CONNECTIONS_UNLOCKED`.
     pub many_connections: bool,
+    pub balance_by_speed: bool,
     /// Show the "Download complete" dialog (Options → Downloads).
     pub show_complete: bool,
     /// List right-click → On Double click: Open (true) or Properties (IDM default).
@@ -492,6 +493,7 @@ impl Default for Settings {
             global_only_active: false,
             max_connections: 8,
             many_connections: false,
+            balance_by_speed: true,
             show_complete: true,
             double_click_open: false,
             confirm_delete: true,
@@ -785,6 +787,7 @@ impl Settings {
     ) {
         use sdl_engine::Proxy;
         let profile = self.host_profile(url);
+        opts.balance_by_speed = self.balance_by_speed;
         opts.max_connections = self.connections_for(url);
         opts.priority = None;
         if self.bandwidth_down_mbps != 0

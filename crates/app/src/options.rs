@@ -1932,6 +1932,13 @@ impl OptionsDialog {
             crate::i18n::t("Allow more than {n} connections"),
             &[("n", &crate::i18n::integer(locked as u64))],
         );
+        winui::checkbox_light(
+            ui,
+            settings_form_pos(o, 239.0, 142.0),
+            &mut self.s.balance_by_speed,
+            crate::i18n::t("Balance by speed"),
+            true,
+        );
         let was = self.s.many_connections;
         winui::checkbox_light(
             ui,
@@ -2206,6 +2213,13 @@ impl OptionsDialog {
         let line = crate::i18n::fmt(
             crate::i18n::t("Allow more than {n} connections"),
             &[("n", &crate::i18n::integer(locked as u64))],
+        );
+        winui::checkbox_light(
+            ui,
+            o + vec2(216.0, 219.0),
+            &mut self.s.balance_by_speed,
+            crate::i18n::t("Balance by speed"),
+            true,
         );
         let was = self.s.many_connections;
         winui::checkbox_light(

@@ -1,4 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Add Mega-Debrid and TorBox providers.
+TOPIC:read upstream-code-reuse.md and work on Reduce the wait for the slowest connection. Split the segment expected to finish last and give the faster connection more work.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 
 TOKEN RULES (follow strictly)

@@ -233,6 +233,22 @@ async fn fetch(s: &LabServer, path: &str, seed: u64, opts: Options) -> (Vec<LogE
     (s.log(), out.size)
 }
 
+#[tokio::test]
+async fn speed_balancing_preserves_file_with_unequal_connections() {
+    for balance_by_speed in [true, false] {
+        let s = server("rate=4M&slow_every=2&slow_rate=1M").await;
+        let opts = Options {
+            max_connections: 2,
+            balance_by_speed,
+            ..fast_opts()
+        };
+        let (log, size) = fetch(&s, "/gen/8M/balance.bin?seed=71", 71, opts).await;
+        assert_eq!(size, 8 << 20);
+        assert!(log.iter().any(|r| r.rate == Some(1 << 20)));
+        assert!(log.iter().filter(|r| r.range.is_some()).count() >= 2);
+    }
+}
+
 fn max_concurrent(log: &[LogEntry]) -> usize {
     let mut edges: Vec<(u64, i32)> = log
         .iter()

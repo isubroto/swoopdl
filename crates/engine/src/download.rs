@@ -84,6 +84,8 @@ pub struct Options {
     pub priority: Option<DownloadPriority>,
     /// Smallest half a split may leave. IDM split pieces down to ≤ 12.6 KB (lab S4, D-007).
     pub min_split: u64,
+    /// Share remaining ranges in proportion to observed connection speeds.
+    pub balance_by_speed: bool,
     pub connect_timeout: Duration,
     /// Max silence on a connection before it is considered dead.
     pub read_timeout: Duration,
@@ -269,6 +271,7 @@ impl Default for Options {
             max_connections: 8,
             priority: None,
             min_split: 12 * 1024,
+            balance_by_speed: true,
             connect_timeout: Duration::from_secs(30),
             read_timeout: Duration::from_secs(30),
             max_retries: 5,
@@ -2014,6 +2017,7 @@ async fn run_fresh(
     // requests or a resume file. Missing Accept-Ranges still leaves range support unknown.
     let size = if let Some(size) = size.filter(|_| ranges != RANGES_NO) {
         let mut planner = Planner::new(size, opts.min_split);
+        planner.balance_by_speed = opts.balance_by_speed;
         planner.set_preempt_after(preempt_after);
         *shared.planner.lock().unwrap() = Some(planner);
         let mut saved = ResumeState::new(
@@ -2224,6 +2228,7 @@ async fn run_fresh_ftp(
     let first = Body::Ftp(first);
     let size = if let Some(size) = size {
         let mut planner = Planner::new(size, opts.min_split);
+        planner.balance_by_speed = opts.balance_by_speed;
         planner.set_preempt_after(preempt_after);
         *shared.planner.lock().unwrap() = Some(planner);
         // No password on disk: whoever resumes gives the login again.
@@ -2409,6 +2414,7 @@ async fn run_resume(
     ));
     let mut planner = Planner::resume(saved.size, opts.min_split, &saved.segments)
         .map_err(|_| bad("segments do not cover the file"))?;
+    planner.balance_by_speed = opts.balance_by_speed;
     planner.set_preempt_after(PREEMPT_MIN);
     *shared.planner.lock().unwrap() = Some(planner);
     {

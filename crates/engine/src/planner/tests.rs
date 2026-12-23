@@ -437,3 +437,96 @@ proptest! {
         world.finish();
     }
 }
+
+#[test]
+fn a_free_connection_helps_the_slowest_part_by_its_speed() {
+    let mut p = Planner::new(80 * MB, 16 * 1024);
+    p.assign(0, None).unwrap();
+    p.assign(1, None).unwrap();
+    // Over the last second: worker 0 brought 10 MB (30 left, 3 s), worker 1 1 MB (39 left,
+    // then 19 once shortened to 60 MB, 19 s).
+    let ago = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    for (w, got) in [(0, 10 * MB), (1, MB)] {
+        let from = p.segs[w].start;
+        assert_eq!(p.claim(w as WorkerId, from, got), Claim::Granted(got));
+        p.segs[w].since = Some(ago);
+    }
+    p.segs[1].end = 60 * MB;
+    p.size = 60 * MB;
+    p.speeds.insert(2, 9.0 * MB as f64);
+    let a = p.assign(2, None).unwrap();
+    assert_eq!(
+        a.to,
+        60 * MB,
+        "the slow one's part, though worker 0 has more left"
+    );
+    let share = (a.to - a.from) as f64 / (19 * MB) as f64;
+    assert!((0.85..0.95).contains(&share), "nine times as fast: {share}");
+    check_invariants(&p);
+}
+
+/// A part that has shown no speed yet counts as fast as the others, also before any connection
+/// has finished one (no `pace`): worker 1 has just begun the smaller part, worker 0's is helped.
+#[test]
+fn a_part_with_no_speed_yet_is_not_taken_for_the_slowest() {
+    let mut p = Planner::new(80 * MB, 16 * 1024);
+    p.assign(0, None).unwrap();
+    p.assign(1, None).unwrap();
+    // Worker 0 brought 10 MB over the last second (30 left); worker 1's 10 MB part is new.
+    assert_eq!(p.claim(0, 0, 10 * MB), Claim::Granted(10 * MB));
+    p.segs[0].since = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    p.segs[1].end = 50 * MB;
+    p.size = 50 * MB;
+    let a = p.assign(2, None).unwrap();
+    assert_eq!((a.from, a.to), (25 * MB, 40 * MB), "half of the 30 MB left");
+    check_invariants(&p);
+}
+
+#[test]
+fn weighted_split_uses_completed_claims_and_preserves_large_offsets() {
+    let base = u64::MAX - 50 * MB;
+    let mut p = Planner::resume(
+        u64::MAX,
+        MB,
+        &[
+            SavedSegment {
+                start: 0,
+                cursor: base,
+                end: base + 40 * MB,
+            },
+            SavedSegment {
+                start: base + 40 * MB,
+                cursor: base + 41 * MB,
+                end: u64::MAX,
+            },
+        ],
+    )
+    .unwrap();
+    p.assign(0, None).unwrap();
+    p.assign(1, None).unwrap();
+    let ago = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    for (i, from, n) in [(0, base, MB), (1, base + 41 * MB, 9 * MB)] {
+        assert_eq!(p.claim(i, from, n), Claim::Granted(n));
+        p.segs[i as usize].since = Some(ago);
+    }
+    assert_eq!(p.commit(1, u64::MAX), Some(u64::MAX));
+    let a = p.assign(1, Some(u64::MAX)).unwrap();
+    assert!((base + 4 * MB..base + 6 * MB).contains(&a.from));
+    assert_eq!(a.to, base + 40 * MB);
+    p.release(0);
+    let saved = p.save();
+    let mut resumed = Planner::resume(u64::MAX, MB, &saved).unwrap();
+    assert_eq!(resumed.assign(0, None).unwrap().from, base);
+    assert!(resumed.speeds.is_empty());
+    check_invariants(&resumed);
+}
+
+#[test]
+fn disabling_speed_balancing_keeps_equal_splits() {
+    let mut p = Planner::new(40 * MB, MB);
+    p.balance_by_speed = false;
+    p.assign(0, None).unwrap();
+    assert_eq!(p.claim(0, 0, 2 * MB), Claim::Granted(2 * MB));
+    assert!(p.segs[0].since.is_none());
+    assert_eq!(p.assign(1, None).unwrap().from, 21 * MB);
+}

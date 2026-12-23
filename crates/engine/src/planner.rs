@@ -5,8 +5,8 @@
 //! 2. else takes over the segment right after the one it just finished, if that segment's
 //!    connection has not started receiving yet and has waited at least `preempt_after` (ours:
 //!    a request still on its way would be sent twice) — that connection is preempted;
-//! 3. else splits the largest remaining segment in half and takes the upper half,
-//!    unless each half would be smaller than `min_split`.
+//! 3. else splits the range expected to finish last in proportion to connection speeds,
+//!    keeping at least `min_split` bytes on each side.
 //!
 //! Workers must [`claim`](Planner::claim) bytes before writing them and
 //! [`commit`](Planner::commit) after. Splits are measured from the claimed position, so a
@@ -35,6 +35,10 @@ pub struct Segment {
     pub receiving: bool,
     /// When the current worker got it.
     pub given_at: Option<std::time::Instant>,
+    // Only bytes received on this assignment count, including outstanding claims.
+    since: Option<std::time::Instant>,
+    last: Option<std::time::Instant>,
+    got: u64,
 }
 
 impl Segment {
@@ -83,6 +87,20 @@ pub struct Planner {
     preempt_after: std::time::Duration,
     /// Sorted by `start`, contiguous, covering `[0, size)`.
     segs: Vec<Segment>,
+    pub(crate) balance_by_speed: bool,
+    pace: Option<f64>,
+    speeds: std::collections::HashMap<WorkerId, f64>,
+}
+
+// Adapted from upstream planner.rs (06d7ec4, GPL-3.0-or-later).
+/// An assignment shows its connection's speed once it has received this much over this long.
+const SHOWN: u64 = 64 * 1024;
+const SHOWN_IN: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn shown_speed(s: &Segment, now: std::time::Instant) -> Option<f64> {
+    let since = s.since.filter(|_| s.worker.is_some() && s.got >= SHOWN)?;
+    let took = now.saturating_duration_since(since);
+    (took >= SHOWN_IN).then(|| s.got as f64 / took.as_secs_f64())
 }
 
 impl Planner {
@@ -98,6 +116,9 @@ impl Planner {
             min_split: min_split.max(1),
             preempt_after: std::time::Duration::ZERO,
             segs,
+            balance_by_speed: true,
+            pace: None,
+            speeds: Default::default(),
         }
     }
 
@@ -129,6 +150,9 @@ impl Planner {
                 worker: None,
                 receiving: false,
                 given_at: None,
+                since: None,
+                last: None,
+                got: 0,
             })
             .collect();
         Ok(Planner {
@@ -136,6 +160,9 @@ impl Planner {
             min_split: min_split.max(1),
             preempt_after: std::time::Duration::ZERO,
             segs,
+            balance_by_speed: true,
+            pace: None,
+            speeds: Default::default(),
         })
     }
 
@@ -214,17 +241,32 @@ impl Planner {
             return Some(self.give(i, w, pre));
         }
 
-        // 3. Split the largest remaining segment in half.
+        // 3. Unknown speeds reduce to largest remaining range, split in half.
+        let now = std::time::Instant::now();
+        let usual = self.pace.or_else(|| {
+            // Nothing finished yet: the average of the speeds shown so far.
+            let shown: Vec<f64> = (self.segs.iter())
+                .filter_map(|s| shown_speed(s, now))
+                .collect();
+            (!shown.is_empty()).then(|| shown.iter().sum::<f64>() / shown.len() as f64)
+        });
+        let speed_of = |s: &Segment| shown_speed(s, now).or(usual).filter(|v| *v > 0.0);
+        let time_left = |s: &Segment| s.unclaimed() as f64 / speed_of(s).unwrap_or(1.0);
         let (i, seg) = self
             .segs
             .iter()
             .enumerate()
-            .max_by_key(|(i, s)| (s.unclaimed(), std::cmp::Reverse(*i)))?;
-        let half = seg.unclaimed() / 2;
-        if half < self.min_split {
-            return None;
-        }
-        let mut mid = seg.reserved + half;
+            .filter(|(_, s)| s.unclaimed() / 2 >= self.min_split)
+            .max_by(|(i, a), (j, b)| time_left(a).total_cmp(&time_left(b)).then(j.cmp(i)))?;
+        let left = seg.unclaimed();
+        let mine = self.speeds.get(&w).copied().or(self.pace);
+        let keep = match (speed_of(seg), mine) {
+            // Both done at once.
+            (Some(theirs), Some(mine)) => (left as f64 * theirs / (theirs + mine)) as u64,
+            _ => left / 2,
+        };
+        let keep = keep.clamp(self.min_split, left - self.min_split);
+        let mut mid = seg.reserved + keep;
         let aligned = mid - mid % ALIGN;
         if aligned >= seg.reserved + self.min_split {
             mid = aligned;
@@ -258,6 +300,12 @@ impl Planner {
         let n = len.min(s.unclaimed());
         s.reserved += n;
         if n > 0 {
+            if self.balance_by_speed {
+                let now = std::time::Instant::now();
+                s.since.get_or_insert(now);
+                s.last = Some(now);
+                s.got += n;
+            }
             s.receiving = true;
         }
         Claim::Granted(n)
@@ -269,12 +317,25 @@ impl Planner {
     pub fn commit(&mut self, w: WorkerId, upto: u64) -> Option<u64> {
         let s = self.segs.iter_mut().find(|s| s.worker == Some(w))?;
         s.cursor = upto.clamp(s.cursor, s.reserved);
-        if s.cursor == s.end {
-            s.worker = None;
-            s.receiving = false;
-            return Some(s.end);
+        if s.cursor < s.end {
+            return None;
         }
-        None
+        // Its connection's speed, from its first bytes to its last: a part done in a fraction
+        // of a second still tells (not as `shown_speed`, which waits for a steadier figure).
+        let speed = s
+            .since
+            .zip(s.last)
+            .map(|(first, last)| last.saturating_duration_since(first))
+            .filter(|took| s.got >= SHOWN && *took >= std::time::Duration::from_millis(50))
+            .map(|took| s.got as f64 / took.as_secs_f64());
+        s.worker = None;
+        s.receiving = false;
+        let end = s.end;
+        if let Some(v) = speed {
+            self.pace = Some(self.pace.map_or(v, |p| p * 0.7 + v * 0.3));
+            self.speeds.insert(w, v);
+        }
+        Some(end)
     }
 
     /// Worker `w` failed or stopped: its segment becomes unassigned and uncommitted claims are
@@ -333,6 +394,9 @@ impl Planner {
         let s = &mut self.segs[i];
         s.worker = Some(w);
         s.receiving = false;
+        s.since = None;
+        s.last = None;
+        s.got = 0;
         s.given_at = Some(std::time::Instant::now());
         s.reserved = s.cursor;
         Assignment {
@@ -352,6 +416,9 @@ fn fresh(start: u64, end: u64, worker: Option<WorkerId>) -> Segment {
         end,
         worker,
         receiving: false,
+        since: None,
+        last: None,
+        got: 0,
         given_at: worker.map(|_| std::time::Instant::now()),
     }
 }

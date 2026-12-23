@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "Csak feliratok"
+  },
   "name": {
     "message": "Swoopdl"
   },

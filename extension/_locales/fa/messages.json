@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "فقط زیرنویس‌ها"
+  },
   "name": {
     "message": "Swoopdl"
   },

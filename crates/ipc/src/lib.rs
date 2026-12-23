@@ -114,6 +114,9 @@ pub struct Command {
     /// From the browser's download button over a video: open the Download video window for this
     /// page (its address; an embedded player's own).
     pub video_page: Option<String>,
+    // Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub subs_only: bool,
     /// The title of the page the button was clicked on: a video yt-dlp knows only by its address
     /// is named by it.
     pub video_title: Option<String>,

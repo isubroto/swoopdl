@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "자막만 다운로드"
+  },
   "name": {
     "message": "Swoopdl"
   },

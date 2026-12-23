@@ -540,6 +540,9 @@
           "description": "`/startup` (beyond IDM): started with the session (Options → General → Launch on\nstartup, or the installer's \"Start when Windows starts\", #226): SDL starts in the\nnotification area, its window hidden. Changes nothing in a running app.",
           "type": "boolean"
         },
+        "subs_only": {
+          "type": "boolean"
+        },
         "token": {
           "description": "The `token` from ipc.json (it changes at every start of the app).",
           "type": "string"

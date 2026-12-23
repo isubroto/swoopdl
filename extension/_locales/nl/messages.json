@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "Alleen ondertiteling"
+  },
   "name": {
     "message": "Swoopdl"
   },

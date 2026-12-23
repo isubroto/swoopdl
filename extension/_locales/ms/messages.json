@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "Sari kata sahaja"
+  },
   "name": {
     "message": "Swoopdl"
   },

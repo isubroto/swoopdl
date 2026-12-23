@@ -15,6 +15,8 @@ mod adaptive;
 mod live;
 mod native;
 mod smooth;
+// Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
+mod subtitles;
 
 pub use live::RecordingOptions;
 
@@ -1105,7 +1107,24 @@ impl VideoJob {
                 message: "Saving the selected audio tracks requires ffmpeg".into(),
             });
         }
-        let video = convert.is_none() && selector != "ba";
+        let alone = crate::resolve::subtitles_only(selector);
+        let video = !alone && convert.is_none() && selector != "ba";
+        if alone
+            && (subs.langs.is_empty()
+                || subs.embed
+                || subs.langs.iter().any(|s| {
+                    s != ALL_UPLOADERS
+                        && (s.is_empty()
+                            || !s
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+                }))
+        {
+            return Err(ProcError::Failed {
+                tool: "Subtitles".into(),
+                message: "Choose a valid subtitle language".into(),
+            });
+        }
         let cuts_timeline = chapters.section.is_some() || chapters.remove_sponsors;
         if cuts_timeline && (!video || ffmpeg.is_none()) {
             return Err(ProcError::Failed {
@@ -1152,24 +1171,33 @@ impl VideoJob {
                 && browser.jar.is_empty()
                 && proc::browser_cookies().is_none()
         });
-        let mut ours: Vec<String> = vec![
-            "-f".into(),
-            format.into(),
-            "-o".into(),
-            output.to_string_lossy().into_owned(),
-            "--no-playlist".into(),
-            "--newline".into(),
-            // `--print` makes yt-dlp quiet; this keeps the progress lines.
-            "--progress".into(),
-            "--continue".into(),
-            "--no-mtime".into(),
-            "--progress-template".into(),
-            PROGRESS.into(),
-            "--print".into(),
-            FINAL.into(),
-            "--print".into(),
-            QUALITY.into(),
-        ];
+        let mut ours: Vec<String> = if alone {
+            vec![
+                "--skip-download".into(),
+                "--ignore-no-formats-error".into(),
+                "--no-playlist".into(),
+                "--no-overwrites".into(),
+            ]
+        } else {
+            vec![
+                "-f".into(),
+                format.into(),
+                "-o".into(),
+                output.to_string_lossy().into_owned(),
+                "--no-playlist".into(),
+                "--newline".into(),
+                // `--print` makes yt-dlp quiet; this keeps the progress lines.
+                "--progress".into(),
+                "--continue".into(),
+                "--no-mtime".into(),
+                "--progress-template".into(),
+                PROGRESS.into(),
+                "--print".into(),
+                FINAL.into(),
+                "--print".into(),
+                QUALITY.into(),
+            ]
+        };
         if let Some(r) = rate {
             ours.extend(["--limit-rate".into(), r.to_string()]);
         }
@@ -1256,6 +1284,10 @@ impl VideoJob {
                 let _cookies = cookies;
                 // A panic in here must not leave the download "running" forever.
                 let run = std::panic::AssertUnwindSafe(|| {
+                    if alone {
+                        subtitles::save(&exe, &url, &dir, &stem, &theirs, &ours, &progress, &child);
+                        return;
+                    }
                     let mut selected = None;
                     let mut media_cache = None;
                     if let Some((rt, options)) = native
@@ -1339,7 +1371,13 @@ impl VideoJob {
             recording.stop();
             return;
         }
-        self.progress.lock().unwrap().state = State::Stopped;
+        {
+            let mut progress = self.progress.lock().unwrap();
+            if progress.state != State::Running {
+                return;
+            }
+            progress.state = State::Stopped;
+        }
         if let Some(s) = self.child.lock().unwrap().as_mut() {
             s.kill();
         }

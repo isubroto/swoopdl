@@ -37,6 +37,8 @@
     video_drm: "Protected video: it can't be saved",
     video_unnamed: "Can't tell which video this is: open its own page and try there",
     video_drag: "Drag to move it along the video's edge",
+    // Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
+    video_subs_only: "Subtitles only",
     video_open_picker: "Choose quality in Swoopdl…",
     video_media_loading: "Finding media…",
     video_media_gone: "Media changed. Open the menu again.",
@@ -353,6 +355,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 <span class="status" role="status"></span>
 <div class="menu" role="menu">
   <button role="menuitem" data-act="download"></button>
+      <button role="menuitem" data-act="subs"></button>
   <hr>
   <div class="media" role="group">
     <p class="media-heading" aria-hidden="true"></p>
@@ -385,6 +388,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   go.setAttribute("aria-label", idleLabel);
   more.title = t("video_more");
   more.setAttribute("aria-label", t("video_more"));
+  item("subs").textContent = t("video_subs_only");
   item("download").textContent = t("video_open_picker");
   mediaGroup.setAttribute("aria-label", t("popup_media"));
   shadow.querySelector(".media-heading").textContent = t("popup_media");
@@ -708,7 +712,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   }
 
   // ---- acting ---------------------------------------------------------------------------------
-  async function download() {
+  async function download(subsOnly = false) {
     if (busy || !video) return;
     busy = true;
     try {
@@ -721,7 +725,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
       // A page that moved in place keeps its first page's og:title; its document title follows.
       const og = location.href === landedAt ? document.querySelector('meta[property="og:title"]')?.content : "";
       const title = (og || document.title || "").trim();
-      const r = await send({ type: "video", src, title, url, at });
+      const r = await send({ type: "video", src, title, url, at, ...(subsOnly === true ? { subsOnly: true } : {}) });
       if (r.gone) return;
       const error = { drm: "video_drm", options: "video_off", unnamed: "video_unnamed" };
       flash(r.ok ? "ok" : "err", t(r.ok ? "video_sent" : error[r.why] || "video_failed"));
@@ -862,6 +866,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   });
 
   async function run(act) {
+    if (act === "subs") return download(true);
     if (act === "download") return download();
     closeMenu();
     if (act === "hide") {

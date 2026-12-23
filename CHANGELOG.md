@@ -4,6 +4,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+- Choose **Subtitles only** in Download video or the browser video menu to save captions without downloading the video. Pick a language or let Swoopdl use your existing subtitle choice, then the app language, the video's language, or the first available track.
+
 - Before starting or resuming a download of known size, Swoopdl checks how much space active downloads still need on the same drive. The disk space warning includes those bytes and a single 128 MiB safety margin.
 
 - Right-click a torrent and choose **Torrent → Share limits** to set its own ratio, sharing time or idle time. The first limit reached stops sharing, removes the entry, or removes the entry and verified files created by SwoopDL. File removal requires confirmation when you select it.

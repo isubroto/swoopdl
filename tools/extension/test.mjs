@@ -672,6 +672,11 @@ const ok = (what) => {
   // video. The tab stays the referrer, and its cookies are read for that address.
   assert.equal((await ask({ type: "video", url: "https://tube.test/watch?v=abc123" })).ok, true);
   const own = natives(calls).filter((m) => m.video).at(-1);
+  // Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
+  await ask({ type: "video", subsOnly: true, src: "https://cdn.test/media.mp4" });
+  const subs = natives(calls).filter((m) => m.video).at(-1);
+  assert.equal(subs.subsOnly, true);
+  assert.equal(subs.src, undefined);
   assert.equal(own.url, "https://tube.test/watch?v=abc123", "the video's own page");
   assert.equal(own.referrer, "https://blog.test/post");
   assert.equal(own.cookies, "sid=1");

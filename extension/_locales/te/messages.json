@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "ఉపశీర్షికలు మాత్రమే"
+  },
   "name": {
     "message": "Swoopdl"
   },

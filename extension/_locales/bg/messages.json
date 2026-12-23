@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "Само субтитри"
+  },
   "name": {
     "message": "Swoopdl"
   },

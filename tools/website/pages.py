@@ -88,6 +88,7 @@ GUIDES = {
         ('Pause before unplugging', 'Stop active transfers and quit Swoopdl before safely ejecting a removable drive.')]),
     'guide-video-from-page': ('Save a supported video.', 'Choose an available format from the original page.', [
         ('Paste a page link', 'Copy the address of a supported video page and add it in Swoopdl. Only download content you are allowed to save.'),
+        ('Save subtitles only', 'In the development build, select Subtitles only in Download video. You can also open the picker from the browser video menu. Review the suggested language and choose Download Now. Swoopdl saves the subtitle file without downloading the video.'),
         ('Choose a format', 'Review the formats and quality levels that the source makes available. Video support uses yt-dlp, with FFmpeg for supported merging tasks.'),
         ('Let the tools finish', 'Helper tools may need to be downloaded on first use. Keep enough space for video, audio, and their merged output.')]),
     'keyboard-shortcuts': ('Keep your hands on the keys.', 'Move through the application with the keyboard.', [

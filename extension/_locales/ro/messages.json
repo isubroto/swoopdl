@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "Doar subtitrări"
+  },
   "name": {
     "message": "Swoopdl"
   },

@@ -540,7 +540,75 @@ pub fn sub_choices(v: &Video, wanted: &str) -> Vec<SubChoice> {
             automatic: true,
         });
     }
+    if out.is_empty()
+        && let Some(t) = v.automatic.first()
+    {
+        out.push(SubChoice {
+            code: t.code.clone(),
+            name: t.name.clone(),
+            automatic: true,
+        });
+    }
     out
+}
+
+// Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
+/// The subtitles "Subtitles only" saves when none are chosen yet (#2731), of those offered
+/// (`subs`, in [`sub_choices`]' order): the interface's language `wanted` when the video has it
+/// (the uploader's own before the automatic captions; the exact code before a variant of it,
+/// `pt-PT` for `pt`), else the video's own language (`spoken`, yt-dlp's `language`), else the
+/// first one listed. None when none are offered. The Download video window and the browser's
+/// video button both pick with it.
+pub fn subs_only_pick<'a>(
+    subs: &'a [SubChoice],
+    wanted: &str,
+    spoken: Option<&str>,
+) -> Option<&'a SubChoice> {
+    let base = |c: &str| c.split(['-', '_']).next().unwrap_or(c).to_ascii_lowercase();
+    let find = |lang: &str| {
+        let exact = |automatic: bool| {
+            subs.iter()
+                .find(|s| s.automatic == automatic && s.code.eq_ignore_ascii_case(lang))
+        };
+        let near = |automatic: bool| {
+            subs.iter()
+                .find(|s| s.automatic == automatic && base(&s.code) == base(lang))
+        };
+        exact(false)
+            .or_else(|| near(false))
+            .or_else(|| exact(true))
+            .or_else(|| near(true))
+    };
+    let named = |lang: &&str| !lang.trim().is_empty();
+    Some(wanted)
+        .filter(named)
+        .and_then(find)
+        .or_else(|| spoken.filter(named).and_then(find))
+        .or_else(|| subs.first())
+}
+/// The selector of Download video's "Subtitles only" choice (#2542): the subtitles chosen are
+/// saved as files (`<name>.<language>.srt`, as beside a video), and no video or sound is
+/// downloaded.
+pub const SUBS_ONLY: &str = "subs:";
+/// That choice's label (the app translates it).
+pub const SUBS_ONLY_LABEL: &str = "Subtitles only";
+
+/// A selector that saves only the subtitles ([`SUBS_ONLY`]).
+pub fn subtitles_only(selector: &str) -> bool {
+    selector == SUBS_ONLY
+}
+
+pub fn with_subtitles_only(mut choices: Vec<Choice>, v: &Video) -> Vec<Choice> {
+    if !v.subtitles.is_empty() || !v.automatic.is_empty() {
+        choices.push(Choice {
+            label: SUBS_ONLY_LABEL.into(),
+            selector: SUBS_ONLY.into(),
+            ext: "srt".into(),
+            size: None,
+            manifest_audio: None,
+        });
+    }
+    choices
 }
 
 /// A page that lists videos (#69): a playlist, a channel, an album; what one look-up says of
@@ -954,6 +1022,53 @@ pub fn choices(v: &Video, can_merge: bool) -> Vec<Choice> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn subtitles_only_picks_a_language_at_once() {
+        let json = r#"{"title": "T", "language": "en", "formats": [],
+            "subtitles": {"fr": [{"name": "French"}], "pt-BR": [{"name": "Portuguese"}]},
+            "automatic_captions": {"en-orig": [{"name": "English (Original)"}],
+                "en": [{"name": "English"}], "fr": [{"name": "French"}],
+                "de": [{"name": "German"}]}}"#;
+        let v = parse(json.as_bytes()).unwrap();
+        let picked = |wanted: &str, spoken: Option<&str>| {
+            let subs = sub_choices(&v, wanted);
+            subs_only_pick(&subs, wanted, spoken).map(|s| (s.code.clone(), s.automatic))
+        };
+        let lang = |c: &str, a: bool| Some((c.to_owned(), a));
+        assert_eq!(
+            picked("fr", Some("en")),
+            lang("fr", false),
+            "the uploader's first"
+        );
+        assert_eq!(
+            picked("pt", Some("en")),
+            lang("pt-BR", false),
+            "a variant of it"
+        );
+        assert_eq!(
+            picked("de", Some("en")),
+            lang("de", true),
+            "else the automatic one"
+        );
+        assert_eq!(
+            picked("en", Some("en")),
+            lang("en", true),
+            "the exact code first"
+        );
+        assert_eq!(
+            picked("ja", Some("en")),
+            lang("en", true),
+            "else the video's own"
+        );
+        assert_eq!(
+            picked("ja", None),
+            lang("fr", false),
+            "else the first listed"
+        );
+        assert_eq!(picked("", Some("")), lang("fr", false), "nothing named");
+        assert_eq!(subs_only_pick(&[], "en", Some("en")), None, "none offered");
+    }
+
     #[test]
     fn a_title_that_is_only_the_address() {
         let hash = "SFp1NUcrZFRkRUVrUWlqM3paMitkakJIUW9JSFhOeEZkd0ZMNEc5UHpnZm5hRkY4Vis5MjlJU00xdDVqTk1vaw";

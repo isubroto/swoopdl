@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "Mga subtitle lang"
+  },
   "name": {
     "message": "Swoopdl"
   },

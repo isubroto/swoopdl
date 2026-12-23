@@ -126,7 +126,12 @@ fn fake_ytdlp() -> ExitCode {
     }
     let template = after("-o").expect("-o");
     let dir = Path::new(&template).parent().expect("a folder").to_owned();
-    let mode = mode(&dir);
+    // Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
+    let mode = if has("--skip-download") && dir.join("info.json").exists() {
+        mode(dir.parent().unwrap())
+    } else {
+        mode(&dir)
+    };
     let tries = dir.join("tries.txt");
     let tried = std::fs::read_to_string(&tries)
         .ok()
@@ -339,6 +344,9 @@ fn download_as(
     let tools = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     std::fs::write(out.path().join("mode.txt"), mode).unwrap();
+    if mode == "collision" {
+        std::fs::write(out.path().join("Talk.fr.srt"), "original").unwrap();
+    }
     let exe = fake_in(me, tools.path());
     let job = VideoJob::start(
         &exe,
@@ -358,6 +366,13 @@ fn download_as(
         let p = job.progress();
         if p.state != State::Running {
             break p;
+        }
+        if mode == "cancel-subtitles"
+            && p.events
+                .iter()
+                .any(|(_, s)| s.contains("Retrying subtitle"))
+        {
+            job.stop();
         }
         assert!(Instant::now() < end, "still running: {p:?}");
         std::thread::sleep(Duration::from_millis(100));
@@ -617,6 +632,30 @@ fn checks(me: &Path) {
     };
 
     // English refused every time: the video and the Russian ones are saved, English is told.
+    let only = sdl_tools::resolve::SUBS_ONLY;
+    let (p, _, out) = download_as(me, "collision", &subs(&["fr"], false), only, "Talk");
+    assert!(matches!(p.state, State::Failed(_)), "{p:?}");
+    assert_eq!(
+        std::fs::read_to_string(out.path().join("Talk.fr.srt")).unwrap(),
+        "original"
+    );
+    let (p, _, _) = download_as(me, "cancel-subtitles", &subs(&["en"], false), only, "Talk");
+    assert_eq!(p.state, State::Stopped);
+    let (p, files, _) = download_as(me, "multiple", &subs(&["fr", "de"], false), only, "Talk");
+    assert!(matches!(p.state, State::Done(_)), "{p:?}");
+    assert_eq!(files, ["Talk.de.srt", "Talk.fr.srt"]);
+    assert_eq!(p.side_files.len(), 1);
+    let (p, files, out) = download_as(me, "refuse-once", &subs(&["en"], false), only, "Talk");
+    assert!(matches!(p.state, State::Done(_)), "{p:?}");
+    assert_eq!(files, ["Talk.en.srt"]);
+    assert!(
+        std::fs::read_to_string(out.path().join("Talk.en.srt"))
+            .unwrap()
+            .contains("Hello")
+    );
+    let (p, files, _) = download_as(me, "refuse-always", &subs(&["en"], false), only, "Talk");
+    assert!(matches!(p.state, State::Failed(_)), "{p:?}");
+    assert!(files.is_empty());
     let (p, files) = download(me, "refuse-always", &subs(&["en", "ru"], false));
     assert!(matches!(p.state, State::Done(_)), "{:?}", p.state);
     assert_eq!(files, ["Talk.mp4", "Talk.ru.srt"]);

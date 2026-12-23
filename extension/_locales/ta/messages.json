@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "துணைத்தலைப்புகள் மட்டும்"
+  },
   "name": {
     "message": "Swoopdl"
   },

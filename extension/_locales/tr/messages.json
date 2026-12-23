@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "Yalnızca altyazılar"
+  },
   "name": {
     "message": "Swoopdl"
   },

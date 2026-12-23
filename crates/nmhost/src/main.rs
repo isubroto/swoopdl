@@ -103,6 +103,8 @@ struct Message {
     /// manifest of the stream its player loaded. With `explicit`, the toolbar button's list of
     /// the tab's media asked for it (#38).
     video: bool,
+    // Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
+    subs_only: bool,
     src: Option<String>,
     /// The page's title (`video`).
     title: Option<String>,
@@ -431,6 +433,7 @@ fn video_command(
         None => m.referrer.clone().filter(|r| !r.is_empty()),
     };
     Ok(sdl_ipc::Command {
+        subs_only: m.subs_only,
         video_page: Some(src.unwrap_or_else(|| m.url.clone())),
         video_title: m.title.clone().filter(|t| !t.trim().is_empty()),
         referer,
@@ -1280,6 +1283,27 @@ mod tests {
             user_agent: Some(ua.into()),
             ..Default::default()
         };
+        let sub_rules = sdl_ipc::capture::CaptureRules {
+            video_panel_sites: "*.quiet.test".into(),
+            ..Default::default()
+        };
+        let sub: Message = serde_json::from_value(serde_json::json!({
+            "url": "https://videos.test/watch", "video": true, "subsOnly": true
+        }))
+        .unwrap();
+        assert!(
+            video_command(&sub, &sub_rules, "Google Chrome")
+                .unwrap()
+                .subs_only
+        );
+        let blocked = Message {
+            url: "https://www.quiet.test/watch".into(),
+            ..sub
+        };
+        assert!(matches!(
+            video_command(&blocked, &sub_rules, "Google Chrome"),
+            Err(("options", _))
+        ));
         let cmd = video_command(&listed, &rules, browser(&listed)).unwrap();
         assert_eq!(
             cmd.video_page.as_deref(),

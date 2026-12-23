@@ -49,6 +49,9 @@
     "message": "Media changed. Open the menu again.",
     "description": "status when a detected video file or stream is no longer available"
   },
+  "video_subs_only": {
+    "message": "Subtitles only"
+  },
   "video_open_picker": {
     "message": "Choose quality in Swoopdl…",
     "description": "opens the desktop quality picker for the video under the download button"

@@ -119,6 +119,8 @@ pub struct VideoDialog {
     /// (0: none, then "All the uploader's" when offered, then `subs` in order).
     subs: Vec<SubChoice>,
     sub_pick: usize,
+    // Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
+    before_only: Option<usize>,
     /// Put the subtitles into the video rather than beside it.
     embed: bool,
     save_danmaku: bool,
@@ -210,6 +212,7 @@ impl VideoDialog {
             helpers: None,
             subs: Vec::new(),
             sub_pick: 0,
+            before_only: None,
             embed: false,
             save_danmaku: false,
             chapters: Default::default(),
@@ -278,6 +281,16 @@ impl VideoDialog {
         };
         self.recording_choices = choices.len();
         choices.extend(sdl_tools::resolve::choices(&v, merge));
+        let mut choices = sdl_tools::resolve::with_subtitles_only(choices, &v);
+        if self.context.subs_only {
+            choices.retain(|c| sdl_tools::resolve::subtitles_only(&c.selector));
+            if choices.is_empty() {
+                self.error = Some("No subtitles available on this page".into());
+                self.video = None;
+                return;
+            }
+        }
+        self.before_only = None;
         self.chosen = 0;
         self.audio_pick = AudioPick::default();
         self.save_danmaku = false;
@@ -288,7 +301,37 @@ impl VideoDialog {
         self.subs = sdl_tools::resolve::sub_choices(&v, crate::i18n::code());
         self.sub_pick = pick_for(&self.subs, &self.pref);
         self.video = Some((v, choices));
+        self.follow_subtitles_only();
         self.name_from_choice();
+    }
+
+    fn subtitles_only(&self) -> bool {
+        self.chosen_quality()
+            .is_some_and(|c| sdl_tools::resolve::subtitles_only(&c.selector))
+    }
+
+    fn follow_subtitles_only(&mut self) {
+        if !self.subtitles_only() {
+            if let Some(old) = self.before_only.take() {
+                self.sub_pick = old;
+            }
+        } else if self.before_only.is_none() {
+            self.before_only = Some(self.sub_pick);
+            if self.sub_pick == 0 {
+                let spoken = self.video.as_ref().and_then(|(v, _)| v.language.as_deref());
+                if let Some(track) =
+                    sdl_tools::resolve::subs_only_pick(&self.subs, crate::i18n::code(), spoken)
+                {
+                    self.sub_pick = 1
+                        + usize::from(all_offered(&self.subs))
+                        + self
+                            .subs
+                            .iter()
+                            .position(|s| s == track)
+                            .unwrap_or_default();
+                }
+            }
+        }
     }
 
     fn recording_selected(&self) -> bool {
@@ -435,6 +478,9 @@ impl VideoDialog {
             self.lookup = None;
             match res {
                 Ok(Looked::Video(v)) => self.set_video(v),
+                Ok(Looked::List(_)) if self.context.subs_only => {
+                    self.error = Some("Open a single video to save subtitles".into());
+                }
                 Ok(Looked::List(l)) => {
                     if let Some((exe, browser)) = self.looking.take() {
                         self.list = Some(crate::playlistdlg::PlaylistView::start(
@@ -547,6 +593,9 @@ impl VideoDialog {
                     .choice(&choices[self.chosen.min(choices.len() - 1)]);
                 let name = sdl_engine::naming::sanitize(self.name.trim());
                 let chosen = self.chosen_subs();
+                if self.subtitles_only() && chosen.langs.is_empty() {
+                    return Outcome::Open;
+                }
                 let recording = if self.recording_selected() {
                     let Some(options) = self.recording_options() else {
                         return Outcome::Open;
@@ -568,6 +617,7 @@ impl VideoDialog {
                 chapters.remove_sponsors &=
                     self.tools.as_ref().is_some_and(|tools| tools.has_probe);
                 if recording.is_none()
+                    && !self.subtitles_only()
                     && self.section_enabled
                     && ffmpeg
                     && !sdl_tools::resolve::is_audio(c)
@@ -601,6 +651,7 @@ impl VideoDialog {
                     },
                     danmaku: video.danmaku.clone().filter(|_| {
                         self.save_danmaku
+                            && !self.subtitles_only()
                             && recording.is_none()
                             && !video.live
                             && !cuts_timeline
@@ -608,8 +659,11 @@ impl VideoDialog {
                     }),
                     chapters,
                     recording,
-                    remember: (recording.is_none() && !cuts_timeline && !self.subs.is_empty())
-                        .then_some(chosen),
+                    remember: (!self.subtitles_only()
+                        && recording.is_none()
+                        && !cuts_timeline
+                        && !self.subs.is_empty())
+                    .then_some(chosen),
                 })))
             }
         }
@@ -621,6 +675,7 @@ impl VideoDialog {
     }
 
     fn name_from_choice(&mut self) {
+        self.follow_subtitles_only();
         if let Some((v, choices)) = &self.video
             && let Some(c) = choices.get(self.chosen)
         {
@@ -1081,9 +1136,10 @@ impl VideoDialog {
             invalid_section = self.recording_controls(ui, o);
         } else if self.list.is_none() {
             let choice = self.chosen_quality();
-            let has_picture = choice
-                .as_deref()
-                .is_some_and(|choice| !sdl_tools::resolve::is_audio(choice));
+            let has_picture = choice.as_deref().is_some_and(|choice| {
+                !sdl_tools::resolve::is_audio(choice)
+                    && !sdl_tools::resolve::subtitles_only(&choice.selector)
+            });
             let sections_available = ffmpeg.is_some() && has_picture;
             let chapters_available = ffmpeg.is_some()
                 && choice
@@ -1217,6 +1273,7 @@ impl VideoDialog {
                     "sponsor-removal-help",
                 );
             } else if !live
+                && !self.subtitles_only()
                 && self
                     .video
                     .as_ref()
@@ -1260,7 +1317,11 @@ impl VideoDialog {
                     && !self.name.trim().is_empty()
             }
         };
-        let ready = chosen && !busy && !stale && !invalid_section;
+        let ready = chosen
+            && (!self.subtitles_only() || self.sub_pick > 0)
+            && !busy
+            && !stale
+            && !invalid_section;
         let now_label = if recording {
             crate::i18n::mark("Record now")
         } else {
@@ -1728,6 +1789,9 @@ fn lookup_error(e: &str, sent: bool, store: Option<&sdl_tools::proc::BrowserCook
 /// A choice's label in the user's language: the audio choice's words translated, the rest (a
 /// resolution, a type) as they are, kept left to right.
 pub(crate) fn choice_label(label: &str) -> String {
+    if label == sdl_tools::resolve::SUBS_ONLY_LABEL {
+        return crate::i18n::t("Subtitles only").into();
+    }
     if let Some(kind) = label.strip_prefix(sdl_tools::resolve::VIDEO_ONLY) {
         return crate::i18n::fmt(
             crate::i18n::t("Video only {type}"),
@@ -1913,6 +1977,27 @@ mod tests {
 
     /// The Subtitles list (#68): None, All the uploader's when they gave two or more, then each
     /// language, the automatic ones marked.
+    #[test]
+    fn subtitles_only_desktop_and_browser() {
+        let mut d = VideoDialog::new(PathBuf::from("v"));
+        d.show_sample();
+        d.pick("subtitles only");
+        assert!(d.subtitles_only());
+        assert!(!d.chosen_subs().langs.is_empty());
+        d.pick("audio only");
+        assert!(!d.subtitles_only());
+        assert!(d.chosen_subs().langs.is_empty());
+        d.context.subs_only = true;
+        d.show_sample();
+        assert!(d.subtitles_only());
+        assert_eq!(d.video.as_ref().unwrap().1.len(), 1);
+        let mut v = d.video.take().unwrap().0;
+        v.subtitles.clear();
+        v.automatic.clear();
+        d.set_video(v);
+        assert!(d.video.is_none() && d.error.is_some());
+    }
+
     #[test]
     fn subtitle_list_entries() {
         let subs = [sub("de", false), sub("fr", false), sub("en", true)];

@@ -1,6 +1,7 @@
 //! The MCP server end to end: the real program over stdio, as an assistant starts it, against a
 //! stand-in for the app that listens and answers as the app's channel does (sdl_ipc).
 
+// Swoopdl, modified 2026-12-23. Adapted from MDM (GPL-3.0-or-later).
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -19,6 +20,7 @@ fn fake_app(dir: &std::path::Path, api_on: bool) -> Arc<Mutex<Vec<Value>>> {
     .unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
+    let mut interrupted = false;
     std::thread::spawn(move || {
         for conn in listener.incoming().flatten() {
             let mut line = String::new();
@@ -28,6 +30,18 @@ fn fake_app(dir: &std::path::Path, api_on: bool) -> Arc<Mutex<Vec<Value>>> {
                 "denied".to_owned()
             } else if !api_on && (req["query"].is_string() || req["action"].is_string()) {
                 json!({ "error": "the automation API is off", "code": "api-off" }).to_string()
+            } else if req["video_page_answer"] == true {
+                match req["video_page"].as_str() {
+                    Some("https://example.org/headless") => {
+                        json!({"error":"No window"}).to_string()
+                    }
+                    Some("https://example.org/interrupted") if !interrupted => {
+                        interrupted = true;
+                        continue;
+                    }
+                    Some("https://example.org/legacy") => "ok".to_owned(),
+                    _ => "video-opened".to_owned(),
+                }
             } else if req["query"] == "list" {
                 json!({ "downloads": [
                     { "id": 1, "file": "old.zip", "url": "https://example.com/old.zip", "status": "Complete", "path": "/downloads/f", "size": 100, "downloaded": 50, "speed": 0, "added": null },
@@ -139,6 +153,7 @@ fn an_assistant_lists_adds_and_acts_through_the_app() {
         names,
         [
             "add_download",
+            "download_video",
             "list_downloads",
             "pause_downloads",
             "remove_downloads",
@@ -171,8 +186,22 @@ fn an_assistant_lists_adds_and_acts_through_the_app() {
     let (_, err) = mcp.call("start_queue", json!({}));
     assert!(!err);
 
+    for url in ["ftp://example.com/v", "file:///tmp/a", "https://", ""] {
+        let (text, err) = mcp.call("download_video", json!({"url":url}));
+        assert!(err && text.contains("HTTP"), "{text}");
+    }
+    let page = "https://example.org/course?lesson=2#part";
+    let (text, err) = mcp.call("download_video", json!({"url":format!(" {page} ")}));
+    assert!(!err && text.contains("Download video window"), "{text}");
+
     // What reached the app: the fields its channel reads (sdl_ipc::Command), with the token.
     let seen = seen.lock().unwrap();
+    let mut videos = seen.iter().filter(|r| r["video_page"].is_string());
+    let video = videos.next().unwrap();
+    assert_eq!(video["video_page"], page);
+    assert_eq!(video["video_page_answer"], true);
+    assert!(video["url"].is_null());
+    assert!(videos.next().is_none());
     let add = seen.iter().find(|r| r["url"].is_string()).unwrap();
     assert_eq!(add["url"], "https://example.com/a.zip");
     assert_eq!(add["dir"], "D:\\Files");
@@ -200,8 +229,30 @@ fn says_when_the_api_is_off_or_the_app_is_not_running() {
     let (text, err) = mcp.call("list_downloads", json!({}));
     assert!(err && text.contains("api on"), "{text}");
 
+    let (text, err) = mcp.call(
+        "download_video",
+        json!({"url":"https://example.org/headless"}),
+    );
+    assert!(err && text.contains("No window"), "{text}");
+    let (text, err) = mcp.call(
+        "download_video",
+        json!({"url":"https://example.org/legacy"}),
+    );
+    assert!(err && text.contains("did not confirm"), "{text}");
+
+    let args = json!({"url":"https://example.org/interrupted"});
+    let (_, err) = mcp.call("download_video", args.clone());
+    assert!(err);
+    let (text, err) = mcp.call("download_video", args);
+    assert!(!err && text.contains("Download video window"), "{text}");
+
     let empty = tempfile::tempdir().unwrap();
     let mut mcp = Mcp::start(empty.path());
+    let (text, err) = mcp.call(
+        "download_video",
+        json!({"url":"https://example.org/lesson"}),
+    );
+    assert!(err && text.contains("isn't running"), "{text}");
     let (text, err) = mcp.call("pause_downloads", json!({ "ids": [1] }));
     assert!(err && text.contains("isn't running"), "{text}");
 }

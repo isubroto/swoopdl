@@ -1270,7 +1270,14 @@ impl App {
             adapter_paused: Vec::new(),
             find: None,
             last_find: None,
-            notice: None,
+            notice: (loaded.recovered > 0).then(|| (
+                crate::i18n::mark("Download list recovered"),
+                format!(
+                    "An older version replaced the download list. Restored {} {} and kept downloads added in that version.",
+                    loaded.recovered,
+                    if loaded.recovered == 1 { "download" } else { "downloads" }
+                ),
+            )),
             save_failed: None,
             moving: Vec::new(),
             turn_off: None,
@@ -1306,7 +1313,7 @@ impl App {
             duplicates_waiting: Default::default(),
             duplicate_cleared: false,
             downloads,
-            dirty: theme_migrated,
+            dirty: theme_migrated || loaded.recovered > 0,
             secrets_confirmed: 0,
             last_save: Instant::now(),
             statistics: loaded.statistics,
@@ -2707,6 +2714,16 @@ impl App {
     }
 
     /// A command from the command line, a second launch, or the browser (ipc.rs).
+    fn open_video_picker(&mut self, page: String, cmd: ipc::Command, ctx: &egui::Context) {
+        self.show_window(ctx);
+        let dir = self.settings.category_dir(Category::Video, &self.downloads);
+        crate::videodlg::refresh_ytdlp(&self.rt);
+        self.video_dlg = Some(
+            crate::videodlg::VideoDialog::for_page(dir, &page, cmd)
+                .with_subs(self.settings.video_subs.clone()),
+        );
+    }
+
     fn handle_command(&mut self, cmd: ipc::Command, ctx: &egui::Context) {
         if cmd.exit {
             self.run(Cmd::Exit, None, ctx);
@@ -2747,14 +2764,7 @@ impl App {
         // The browser's download button over a video: the Download video window, looking the
         // page up at once.
         if let Some(page) = cmd.video_page.as_deref() {
-            self.show_window(ctx);
-            let dir = self.settings.category_dir(Category::Video, &self.downloads);
-            crate::videodlg::refresh_ytdlp(&self.rt);
-            let page = page.to_owned();
-            self.video_dlg = Some(
-                crate::videodlg::VideoDialog::for_page(dir, &page, cmd)
-                    .with_subs(self.settings.video_subs.clone()),
-            );
+            self.open_video_picker(page.to_owned(), cmd, ctx);
             return;
         }
         // Its menu: never on this site.
@@ -11493,6 +11503,24 @@ impl App {
         while let Ok(inc) = self.commands.try_recv() {
             handled = true;
             match inc.reply {
+                Some(reply) if inc.cmd.video_page_answer => {
+                    // Swoopdl, modified 2026-12-23. Confirm MCP video requests on the UI thread.
+                    let answer = if self.headless {
+                        r#"{"error":"Swoopdl runs without a window. Start the desktop app."}"#
+                    } else if self.video_dlg.is_some() {
+                        self.show_window(ctx);
+                        r#"{"error":"Finish or close the open video picker before trying again."}"#
+                    } else if let Some(page) = inc.cmd.video_page.as_deref().filter(|page| {
+                        url::Url::parse(page)
+                            .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+                    }) {
+                        self.open_video_picker(page.to_owned(), Default::default(), ctx);
+                        "video-opened"
+                    } else {
+                        r#"{"error":"Expected an HTTP or HTTPS video page."}"#
+                    };
+                    let _ = reply.send(answer.into());
+                }
                 Some(reply) => {
                     let _ = reply.send(self.answer(&inc.cmd));
                 }

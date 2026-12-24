@@ -17,6 +17,7 @@ The assistant starts the server itself; you only tell the assistant where it is,
 |---|---|
 | `list_downloads` | Lists your downloads, newest first: file, address, folder, status, size, how much is done, speed. It can list only one status (Queued, Downloading, Stopped, Complete, Error) or only names and addresses that contain some text. |
 | `add_download` | Adds an http, https, ftp or ftps address and starts it, or only queues it. It can say which folder and file name to use. A magnet link opens **Add torrent** in SDL, for you to choose the files. |
+| `download_video` | Opens **Download video** for any HTTP or HTTPS page. Pass the page address as `url`. Choose a quality and start or cancel in the desktop app. Close any existing picker first. |
 | `pause_downloads` | Pauses running downloads. |
 | `resume_downloads` | Starts or resumes stopped, queued or failed downloads. |
 | `remove_downloads` | Removes downloads from the list and keeps their files, or deletes the files too when asked. A running download must be paused first. |
@@ -34,7 +35,7 @@ Listing and acting on downloads needs SDL's automation API, which is off until y
 swoopdl-cli api on
 ```
 
-`swoopdl-cli api off` turns it off again. Without the API, the assistant can still add downloads, the same as SDL's [command line](command-line.md#the-apps-command-line).
+`swoopdl-cli api off` turns it off again. Without the API, the assistant can still open the video picker and add downloads, the same as SDL's [command line](command-line.md#the-apps-command-line).
 
 ### 2. Find the server
 

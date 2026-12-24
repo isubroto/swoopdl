@@ -22,6 +22,8 @@ use crate::statistics::Statistics;
 
 #[derive(Deserialize, Default)]
 struct ListFile {
+    #[serde(default)]
+    saved_by: Option<String>,
     next_id: u64,
     items: Vec<Item>,
     #[serde(default)]
@@ -40,7 +42,10 @@ struct ListFile {
 /// The list format written now.
 const VERSION: u32 = 2;
 
+mod recovery;
+
 pub struct Loaded {
+    pub recovered: usize,
     pub guarded_error: Option<String>,
     pub next_id: u64,
     pub items: Vec<Item>,
@@ -57,6 +62,7 @@ pub fn path() -> Option<PathBuf> {
 /// Load the list; a missing file gives an empty list, a damaged one is kept aside.
 pub fn load() -> Loaded {
     let empty = Loaded {
+        recovered: 0,
         guarded_error: None,
         next_id: 1,
         items: Vec::new(),
@@ -66,8 +72,9 @@ pub fn load() -> Loaded {
         statistics: Statistics::default(),
     };
     let Some(p) = path() else { return empty };
-    let mut loaded = load_from(&p, empty);
-    match crate::site_grabber_jobs::next_id() {
+    let guarded = crate::site_grabber_jobs::next_id();
+    let mut loaded = load_with_floor(&p, empty, guarded.as_ref().copied().unwrap_or(1));
+    match guarded {
         Ok(next) => loaded.next_id = loaded.next_id.max(next),
         Err(e) => loaded.guarded_error = Some(e.to_string()),
     }
@@ -123,17 +130,29 @@ fn blocked() -> &'static Mutex<HashSet<PathBuf>> {
     BLOCKED.get_or_init(Default::default)
 }
 
+#[cfg(test)]
 fn load_from(p: &Path, empty: Loaded) -> Loaded {
+    load_with_floor(p, empty, 1)
+}
+
+fn load_with_floor(p: &Path, empty: Loaded, floor: u64) -> Loaded {
+    let mut recovered = 0;
     let p = p.to_owned();
     let parsed = match std::fs::read(&p) {
-        Ok(bytes) => parse_bytes(&bytes).or_else(|| {
-            // Damaged: keep it aside (never overwrite an earlier one) and use a generation.
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
-            let _ = std::fs::rename(&p, p.with_extension(format!("json.corrupt-{stamp}.bak")));
-            newest_generation(&p)
-        }),
+        Ok(bytes) => parse_bytes(&bytes)
+            .map(|list| {
+                let (list, count) = recovery::restore(&p, list, floor);
+                recovered = count;
+                list
+            })
+            .or_else(|| {
+                // Damaged: keep it aside (never overwrite an earlier one) and use a generation.
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                let _ = std::fs::rename(&p, p.with_extension(format!("json.corrupt-{stamp}.bak")));
+                newest_generation(&p)
+            }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => newest_generation(&p),
         // There but unreadable: work from a generation, and don't save over the real list.
         Err(_) => {
@@ -180,6 +199,7 @@ fn load_from(p: &Path, empty: Loaded) -> Loaded {
                 settings.auto_types = types.into();
             }
             Loaded {
+                recovered,
                 guarded_error: None,
                 next_id: f.next_id.max(1),
                 items: f.items,
@@ -293,6 +313,7 @@ fn encode(
     }
     #[derive(Serialize)]
     struct ListRef<'a> {
+        saved_by: &'static str,
         version: u32,
         next_id: u64,
         items: Vec<&'a Item>,
@@ -305,6 +326,7 @@ fn encode(
     let settings = &settings.for_disk();
     crate::secrets::prepared(|| {
         serde_json::to_vec_pretty(&ListRef {
+            saved_by: env!("CARGO_PKG_VERSION"),
             version: VERSION,
             next_id,
             // A private window's downloads live in memory only, as the browser keeps them.
@@ -327,6 +349,7 @@ fn write(p: &Path, json: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = p.parent() {
         sdl_ipc::private_dir(dir)?;
     }
+    recovery::before_save(p, json)?;
     keep_generations(p);
     // The list holds the saved logins: its owner's only (the folder too).
     sdl_ipc::private_write(p, json)?;
@@ -536,6 +559,7 @@ mod tests {
 
     fn empty() -> Loaded {
         Loaded {
+            recovered: 0,
             guarded_error: None,
             next_id: 1,
             items: Vec::new(),
@@ -761,6 +785,123 @@ mod tests {
             json.len() / 1024
         );
         assert!(encoded < Duration::from_secs(3), "{encoded:?}");
+    }
+
+    fn downloads(dir: &Path, names: &[&str]) -> Vec<Item> {
+        names
+            .iter()
+            .enumerate()
+            .map(|(n, name)| {
+                Item::new(
+                    n as u64 + 1,
+                    url::Url::parse(&format!("https://example.org/{name}")).unwrap(),
+                    dir.join(name),
+                    crate::model::Category::Video,
+                )
+            })
+            .collect()
+    }
+
+    fn older_list(p: &Path, items: &[Item], next: u64, queues: &[Queue]) {
+        let json =
+            serde_json::json!({ "next_id": next, "version": 2, "items": items, "queues": queues });
+        std::fs::write(p, serde_json::to_vec_pretty(&json).unwrap()).unwrap();
+    }
+
+    fn snapshot(p: &Path, items: &[Item], next: u64, queues: &[Queue]) {
+        save_to(
+            p,
+            next,
+            items,
+            &crate::list::ListState::default().layout(),
+            &Settings::default(),
+            queues,
+            &Statistics::default(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn downgrade_reset_restores_without_rotating_backups_and_respects_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("downloads.json");
+        let items = downloads(dir.path(), &["a", "b"]);
+        snapshot(&p, &items, 3, &[]);
+        older_list(&p, &[], 1, &[]);
+        let back = load_from(&p, empty());
+        assert_eq!((back.recovered, back.items.len(), back.next_id), (2, 2, 3));
+        older_list(&p, &[], 3, &[]);
+        assert!(load_from(&p, empty()).items.is_empty());
+        older_list(&p, &items[..1], 3, &[]);
+        assert_eq!(load_from(&p, empty()).items.len(), 1);
+        snapshot(&p, &[], 3, &[]);
+        assert!(load_from(&p, empty()).items.is_empty());
+    }
+
+    #[test]
+    fn downgrade_merge_retries_interrupted_save_and_remaps_queues() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("downloads.json");
+        let mut q = Queue::new("Work", false);
+        q.items.push(1);
+        let items = downloads(dir.path(), &["a", "b"]);
+        snapshot(&p, &items, 3, std::slice::from_ref(&q));
+        let mut added = downloads(dir.path(), &["c", "d", "e"]);
+        added[0].status = Status::Downloading;
+        older_list(&p, &added, 4, &[q]);
+        let original = std::fs::read(&p).unwrap();
+        let back = load_with_floor(&p, empty(), 10);
+        assert_eq!(back.recovered, 2);
+        assert_eq!(
+            back.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            [1, 2, 10, 11, 3]
+        );
+        assert_eq!(back.queues[0].items, [10, 1]);
+        assert!(back.items[2].status == Status::Stopped);
+        assert_eq!(back.next_id, 12);
+        let backup = p.with_extension("json.older.bak");
+        std::fs::create_dir(&backup).unwrap();
+        assert!(
+            save_to(
+                &p,
+                back.next_id,
+                &back.items,
+                &crate::list::ListState::default().layout(),
+                &Settings::default(),
+                &back.queues,
+                &Statistics::default()
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&p).unwrap(), original);
+        std::fs::remove_dir(&backup).unwrap();
+        snapshot(&p, &back.items, back.next_id, &back.queues);
+        assert_eq!(std::fs::read(&backup).unwrap(), original);
+        // Simulate interruption after the recovery copy landed, before the main rename.
+        std::fs::write(&p, original).unwrap();
+        let retry = load_with_floor(&p, empty(), 10);
+        assert_eq!(retry.items.len(), 5);
+        assert_eq!(retry.queues[0].items.len(), 2);
+        snapshot(&p, &retry.items, retry.next_id, &retry.queues);
+        let reopened = load_from(&p, empty());
+        assert_eq!((reopened.recovered, reopened.items.len()), (0, 5));
+    }
+
+    #[test]
+    fn downgrade_recent_legacy_aside_and_future_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("downloads.json");
+        let stamp = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+        let aside = p.with_extension(format!("json.corrupt-{stamp}.bak"));
+        older_list(&aside, &downloads(dir.path(), &["a"]), 2, &[]);
+        older_list(&p, &[], 1, &[]);
+        assert_eq!(load_from(&p, empty()).recovered, 1);
+        let newest = p.with_extension("json.newest.bak");
+        let future = br#"{"saved_by":"99.0.0","items":"future format"}"#;
+        std::fs::write(&newest, future).unwrap();
+        assert_eq!(load_from(&p, empty()).recovered, 0);
+        snapshot(&p, &[], 1, &[]);
+        assert_eq!(std::fs::read(newest).unwrap(), future);
     }
 
     fn save_n(p: &Path, n: u64) {

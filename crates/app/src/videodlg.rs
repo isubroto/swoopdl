@@ -1852,6 +1852,15 @@ mod tests {
     /// #359: a Dailymotion player embedded in another site is looked up at the video's own page,
     /// without that site as its Referer (Dailymotion answers 403); any other page keeps it.
     #[test]
+    fn arbitrary_video_page_starts_lookup_and_preserves_the_address() {
+        let page = "https://example.org/course?lesson=2#part";
+        let picker = VideoDialog::for_page(PathBuf::from("v"), page, Default::default());
+        assert_eq!(picker.page, page);
+        assert!(picker.auto_look);
+        assert!(picker.context.url.is_none());
+    }
+
+    #[test]
     fn an_embedded_player_taken_to_its_page_drops_the_embedding_sites_referer() {
         let from = |page: &str| {
             let context = sdl_ipc::Command {

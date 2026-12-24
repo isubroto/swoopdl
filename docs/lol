@@ -1,4 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Open the video quality picker from MCP for an arbitrary page with download_video. Recognize TikTok short links and Facebook shared reels automatically.
+TOPIC:read upstream-code-reuse.md and work on Recover downloads after an older version replaces the list with a valid but empty one. Keep entries added during the downgrade.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 
 TOKEN RULES (follow strictly)

@@ -114,6 +114,9 @@ pub struct Command {
     /// From the browser's download button over a video: open the Download video window for this
     /// page (its address; an embedded player's own).
     pub video_page: Option<String>,
+    /// Ask the desktop to confirm the picker opened before reporting success to MCP.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub video_page_answer: bool,
     // Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub subs_only: bool,
@@ -155,7 +158,11 @@ pub struct BrowserCookie {
 impl Command {
     /// Asks for an answer (a JSON line) rather than "ok".
     pub fn wants_reply(&self) -> bool {
-        self.query.is_some() || self.api.is_some() || self.action.is_some() || self.pair
+        self.query.is_some()
+            || self.api.is_some()
+            || self.action.is_some()
+            || self.pair
+            || self.video_page_answer
     }
 }
 
@@ -776,6 +783,22 @@ mod tests {
         });
         let line = b"{\"token\":\"secret\",\"query\":\"list\"}\n";
         assert_eq!(exchange(port, line), "{\"downloads\":[]}\n");
+    }
+
+    #[test]
+    fn video_picker_waits_for_the_desktop() {
+        let (port, rx) = test_server("secret");
+        std::thread::spawn(move || {
+            let inc = rx.recv().unwrap();
+            assert_eq!(
+                inc.cmd.video_page.as_deref(),
+                Some("https://example.org/course")
+            );
+            assert!(inc.cmd.url.is_none());
+            inc.reply.unwrap().send("video-opened".into()).unwrap();
+        });
+        let line = b"{\"token\":\"secret\",\"video_page\":\"https://example.org/course\",\"video_page_answer\":true}\n";
+        assert_eq!(exchange(port, line), "video-opened\n");
     }
 
     #[test]

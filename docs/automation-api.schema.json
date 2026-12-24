@@ -570,6 +570,10 @@
             "null"
           ]
         },
+        "video_page_answer": {
+          "description": "Ask the desktop to confirm the picker opened before reporting success to MCP.",
+          "type": "boolean"
+        },
         "video_title": {
           "default": null,
           "description": "The title of the page the button was clicked on: a video yt-dlp knows only by its address\nis named by it.",

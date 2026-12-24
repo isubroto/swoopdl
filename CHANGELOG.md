@@ -4,6 +4,9 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+- MCP assistants can open **Download video** for any HTTP or HTTPS page with `download_video`. Choose quality in the desktop app.
+- Add URL recognizes TikTok short links and Facebook shared reels and videos.
+
 - Choose **Subtitles only** in Download video or the browser video menu to save captions without downloading the video. Pick a language or let Swoopdl use your existing subtitle choice, then the app language, the video's language, or the first available track.
 
 - Before starting or resuming a download of known size, Swoopdl checks how much space active downloads still need on the same drive. The disk space warning includes those bytes and a single 128 MiB safety margin.
@@ -53,6 +56,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 - Send supported MSS streams from the browser extension's media list or player menu. The media list shows available video heights, duration, and live or protected status.
 
 ### Fixed
+
+- Swoopdl restores downloads when an older version resets the list, keeps downloads added during the downgrade, and reports how many entries returned. Recovery uses a local snapshot or a recent list set aside by the older version.
 
 - Resuming an adaptive download reuses completed fragments when yt-dlp rotates its default user agent.
 

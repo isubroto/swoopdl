@@ -582,6 +582,37 @@ fn id(hash: &str) -> Result<TorrentIdOrHash, TorrentError> {
 }
 
 impl Torrents {
+    /// Restore only eligible downloads. Completed rows must pass a fresh check
+    /// before the engine can open their files or contact peers.
+    pub async fn start_filtered(
+        cfg: Config,
+        known: &HashSet<String>,
+    ) -> Result<Torrents, TorrentError> {
+        let db = cfg.state_dir.join("session/session.json");
+        match std::fs::read(&db) {
+            Ok(bytes) => {
+                let mut doc: serde_json::Value = serde_json::from_slice(&bytes).map_err(engine)?;
+                if let Some(rows) = doc.get_mut("torrents").and_then(|v| v.as_object_mut()) {
+                    let before = rows.len();
+                    rows.retain(|_, row| {
+                        row["info_hash"]
+                            .as_str()
+                            .is_some_and(|h| known.contains(&h.to_ascii_lowercase()))
+                    });
+                    if rows.len() != before {
+                        let tmp = db.with_extension("json.filter-tmp");
+                        std::fs::write(&tmp, serde_json::to_vec(&doc).map_err(engine)?)
+                            .map_err(engine)?;
+                        std::fs::rename(tmp, db).map_err(engine)?;
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(engine(e)),
+        }
+        Self::start(cfg).await
+    }
+
     pub async fn start(cfg: Config) -> Result<Torrents, TorrentError> {
         std::fs::create_dir_all(&cfg.state_dir).map_err(engine)?;
         let proxied = cfg.proxy.is_some();
@@ -990,6 +1021,66 @@ impl Torrents {
             *seen = (checked, now);
         }
         now.duration_since(seen.1) >= CHECK_HALTED_AFTER
+    }
+
+    /// Check selected files while paused. Never use a sampled fast-resume map
+    /// as proof that a finished torrent is safe to share.
+    pub async fn check_for_sharing(
+        &self,
+        hash: &str,
+        bytes: &[u8],
+        folder: &Path,
+        files: Option<Vec<usize>>,
+    ) -> Result<bool, TorrentError> {
+        let meta = librqbit::torrent_from_bytes(bytes).map_err(|_| TorrentError::NotATorrent)?;
+        if meta.info_hash.as_string() != hash {
+            return Err(engine("Saved torrent hash changed"));
+        }
+        let entries = files_from_bytes(bytes)?;
+        let selected = files
+            .as_ref()
+            .map(|v| v.iter().copied().collect::<HashSet<_>>());
+        for (index, file) in entries.iter().enumerate() {
+            if file.padding || selected.as_ref().is_some_and(|s| !s.contains(&index)) {
+                continue;
+            }
+            let path = folder.join(&file.path);
+            if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == file.size) {
+                return Ok(false);
+            }
+        }
+        if self.has(hash) {
+            if self.stats(hash)?.phase == Phase::Finished {
+                return Ok(true);
+            }
+            self.pause(hash).await?;
+            self.remove(hash, false).await?;
+        }
+        let map = self.session_dir.join(format!("{hash}.bitv"));
+        match std::fs::remove_file(map) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(engine(e)),
+            _ => {}
+        }
+        self.add(bytes, folder, files, Vec::new(), true).await?;
+        let h = self.session.get(id(hash)?).ok_or(TorrentError::Unknown)?;
+        h.wait_until_initialized().await.map_err(engine)?;
+        let st = h.stats();
+        Ok(matches!(st.state, TorrentStatsState::Paused) && st.finished)
+    }
+
+    /// Only unpause the handle whose selected pieces are complete.
+    pub async fn share_if_complete(&self, hash: &str) -> Result<bool, TorrentError> {
+        let h = self.session.get(id(hash)?).ok_or(TorrentError::Unknown)?;
+        let st = h.stats();
+        if !st.finished {
+            return Ok(false);
+        }
+        match st.state {
+            TorrentStatsState::Paused => self.session.unpause(&h).await.map_err(engine)?,
+            TorrentStatsState::Live => {}
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 
     /// Start it again. One still checking its files (added paused, or restored at start) is
@@ -2068,6 +2159,115 @@ mod tests {
     /// The app's Recheck of a finished torrent that left the session: added again paused, it
     /// checks every piece and ends Paused and whole. Also after a restart of the session.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn automatic_sharing_requires_intact_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("files");
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("big.bin");
+        let original = vec![9; 3 << 20];
+        std::fs::write(&path, &original).unwrap();
+        let bytes = make_torrent(&folder).await;
+        let state = tmp.path().join("state");
+        let t = Torrents::start(offline(&state)).await.unwrap();
+        let hash = t.add(&bytes, &folder, None, vec![], true).await.unwrap();
+        t.resume(&hash).await.unwrap();
+        assert_eq!(t.stats(&hash).unwrap().phase, Phase::Finished);
+        t.stop().await;
+        drop(t);
+        std::fs::remove_file(&path).unwrap();
+        let t = Torrents::start_filtered(offline(&state), &HashSet::new())
+            .await
+            .unwrap();
+        assert!(!t.has(&hash));
+        assert!(
+            !t.check_for_sharing(&hash, &bytes, &folder, None)
+                .await
+                .unwrap()
+        );
+        assert!(!path.exists());
+        std::fs::write(&path, &original).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(1 << 20)
+            .unwrap();
+        assert!(
+            !t.check_for_sharing(&hash, &bytes, &folder, None)
+                .await
+                .unwrap()
+        );
+        assert_eq!(path.metadata().unwrap().len(), 1 << 20);
+        let mut damaged = original.clone();
+        damaged[1234567] ^= 1;
+        std::fs::write(&path, &damaged).unwrap();
+        assert!(
+            !t.check_for_sharing(&hash, &bytes, &folder, None)
+                .await
+                .unwrap()
+        );
+        let st = t.stats(&hash).unwrap();
+        assert_eq!(st.phase, Phase::Paused);
+        assert!(st.done < st.total);
+        assert_eq!(st.fetched, 0);
+        assert_eq!(std::fs::read(&path).unwrap(), damaged);
+        assert!(!t.share_if_complete(&hash).await.unwrap());
+        assert_eq!(t.stats(&hash).unwrap().phase, Phase::Paused);
+        t.resume(&hash).await.unwrap();
+        assert_eq!(t.stats(&hash).unwrap().phase, Phase::Downloading);
+        t.remove(&hash, false).await.unwrap();
+        std::fs::write(&path, original).unwrap();
+        assert!(
+            t.check_for_sharing(&hash, &bytes, &folder, None)
+                .await
+                .unwrap()
+        );
+        assert!(t.share_if_complete(&hash).await.unwrap());
+        assert_eq!(t.stats(&hash).unwrap().phase, Phase::Finished);
+        t.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn automatic_sharing_interrupted_check_stays_paused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("files");
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("large.bin");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(32 << 20)
+            .unwrap();
+        let bytes = make_torrent(&folder).await;
+        let t = Torrents::start(offline(&tmp.path().join("state")))
+            .await
+            .unwrap();
+        let hash = librqbit::torrent_from_bytes(&bytes)
+            .unwrap()
+            .info_hash
+            .as_string();
+        assert!(
+            t.check_for_sharing(&hash, b"broken", &folder, None)
+                .await
+                .is_err()
+        );
+        assert!(!t.has(&hash));
+        {
+            let check = t.check_for_sharing(&hash, &bytes, &folder, None);
+            tokio::pin!(check);
+            tokio::select! {
+                _ = &mut check => panic!("check completed before interruption"),
+                _ = async { while !t.has(&hash) { tokio::task::yield_now().await; } } => {}
+            }
+        }
+        wait_for(&t, &hash, "paused after cancellation", 20, |s| {
+            s.phase == Phase::Paused
+        })
+        .await;
+        assert_eq!(t.stats(&hash).unwrap().fetched, 0);
+        t.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn recheck_of_a_released_torrent_checks_it_all() {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("seed");

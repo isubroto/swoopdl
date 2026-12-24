@@ -2132,6 +2132,12 @@ impl App {
         self.adapter_paused
             .retain(|id| self.items.iter().any(|i| i.id == *id) && !ready.contains(id));
         for id in ready {
+            if self
+                .item(id)
+                .is_some_and(|i| i.torrent.as_ref().is_some_and(|t| t.resume_required))
+            {
+                continue;
+            }
             self.start(id, false);
         }
     }
@@ -2204,6 +2210,17 @@ impl App {
             }
         }
         self.finish_shares();
+        for hash in self.torrent_host.failed_shares() {
+            if let Some(i) = self.items.iter_mut().find(|i| {
+                i.status == Status::Complete
+                    && i.live.is_none()
+                    && i.torrent.as_ref().is_some_and(|s| s.hash == hash)
+            }) {
+                let stats = self.torrent_host.get().and_then(|t| t.stats(&hash).ok());
+                stop_incomplete_share(i, stats.as_ref());
+                self.dirty = true;
+            }
+        }
         let Some(t) = self.torrent_host.get() else {
             // No session: no check is running, whatever the last numbers said.
             self.torrent_resync.clear();
@@ -2240,6 +2257,23 @@ impl App {
             spec.up_speed = st.up_speed;
             if sent > 0 || (st.phase == sdl_torrent::Phase::Finished && dt > 0) {
                 changed = true;
+            }
+            // A live share can lose pieces after the initial check too.
+            let fetching_unseen = i.status == Status::Complete
+                && i.live.is_none()
+                && st.phase == sdl_torrent::Phase::Downloading
+                && !self.torrent_host.busy(&spec.hash)
+                && !self.torrent_resync.contains_key(&spec.hash);
+            if fetching_unseen {
+                let (t2, hash) = (t.clone(), spec.hash.clone());
+                self.rt.spawn(async move {
+                    if t2.pause(&hash).await.is_err() {
+                        let _ = t2.remove(&hash, false).await;
+                    }
+                });
+                stop_incomplete_share(i, Some(&st));
+                self.dirty = true;
+                continue;
             }
             // Torrent settings' seeding limits: a finished torrent over one stops being shared
             // (paused; it stays so after a restart, `complete_torrents`), with or without a Run.
@@ -2309,7 +2343,7 @@ impl App {
                             });
                         }
                     } else if i.status == Status::Complete {
-                        i.status = Status::Stopped;
+                        stop_incomplete_share(i, Some(&st));
                         let t2 = t.clone();
                         self.rt.spawn(async move {
                             let _ = t2.pause(&hash).await;
@@ -4492,17 +4526,10 @@ impl App {
 
     /// The hashes librqbit should keep or restore in its session.
     fn session_hashes(&self) -> std::collections::HashSet<String> {
-        let limits = self.settings.sharing_limits();
         self.items
             .iter()
-            .filter(|i| {
-                i.status != Status::Complete
-                    || (self.settings.torrent_keep_sharing
-                        && i.torrent.as_ref().is_some_and(|spec| {
-                            crate::torrents::sharing_limit_reached(spec, i.downloaded, limits)
-                                .is_none()
-                        }))
-            })
+            .filter(|i| i.status != Status::Complete)
+            .filter(|i| !i.torrent.as_ref().is_some_and(|t| t.resume_required))
             .filter_map(|i| i.torrent.as_ref().map(|t| t.hash.clone()))
             .collect()
     }
@@ -4510,14 +4537,15 @@ impl App {
     /// The list's finished torrents (what "keep sharing" shares).
     /// The finished torrents to share (Torrent settings' "Keep sharing"): those that haven't
     /// reached a seeding limit.
-    fn complete_torrents(&self) -> Vec<String> {
+    fn complete_torrents(&self) -> Vec<crate::torrents::TorrentSpec> {
         let limits = self.settings.sharing_limits();
         self.items
             .iter()
             .filter(|i| i.status == Status::Complete)
             .filter_map(|i| i.torrent.as_ref().map(|t| (t, i.downloaded)))
             .filter(|(t, done)| crate::torrents::sharing_limit_reached(t, *done, limits).is_none())
-            .map(|(t, _)| t.hash.clone())
+            .filter(|(t, _)| !t.resume_required)
+            .map(|(t, _)| t.clone())
             .collect()
     }
 
@@ -4822,6 +4850,7 @@ impl App {
                 seeded_secs: 0,
                 share: None,
                 idle_secs: 0,
+                resume_required: false,
                 owned: Vec::new(),
                 peers: 0,
                 up_speed: 0.0,
@@ -4909,9 +4938,11 @@ impl App {
         let share = auto_share || have_all;
         // Its own remembered limit first, as a file download's (#39).
         let limit = item.own_limit.or(limit);
-        let Some(spec) = item.torrent.clone() else {
+        let Some(spec) = item.torrent.as_mut() else {
             return;
         };
+        spec.resume_required = false;
+        let spec = spec.clone();
         let run =
             crate::torrents::Run::start(&host, &rt, &spec, item.url.clone(), known, limit, share);
         item.note(if item.downloaded > 0 {
@@ -6138,6 +6169,7 @@ impl App {
             return Member::Held;
         }
         match i.status {
+            _ if i.torrent.as_ref().is_some_and(|t| t.resume_required) => Member::Held,
             Status::Stopped if self.stopped_by_hand.contains(&id) => Member::Held,
             Status::Queued | Status::Stopped => Member::Waiting,
             Status::Downloading => Member::Running,
@@ -6246,6 +6278,9 @@ impl App {
             Some(false) => {
                 for id in std::mem::take(&mut self.quota.held) {
                     if let Some(item) = self.item(id) {
+                        if item.torrent.as_ref().is_some_and(|t| t.resume_required) {
+                            continue;
+                        }
                         item.status = Status::Stopped;
                     }
                     self.start(id, false);
@@ -11781,6 +11816,18 @@ impl Drop for App {
             &self.statistics,
         );
     }
+}
+
+fn stop_incomplete_share(i: &mut model::Item, stats: Option<&sdl_torrent::Stats>) {
+    i.status = Status::Stopped;
+    i.downloaded = stats.map_or(0, |st| st.done);
+    if let Some(st) = stats {
+        i.size = Some(st.total);
+    }
+    if let Some(spec) = i.torrent.as_mut() {
+        spec.resume_required = true;
+    }
+    i.note(crate::i18n::t("Sharing stopped because the files could not be verified. Choose Resume to download missing pieces."));
 }
 
 /// The event log's line when a seeding limit stops a torrent's sharing.

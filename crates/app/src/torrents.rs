@@ -39,6 +39,9 @@ pub struct TorrentSpec {
     pub share: Option<OwnShare>,
     #[serde(default)]
     pub idle_secs: u64,
+    /// A queue or restart must never repair a finished download automatically.
+    #[serde(default)]
+    pub resume_required: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owned: Vec<crate::sharefiles::CreatedFile>,
     /// Peers connected to it now (#357), for the list's "Peers" column; every connected peer,
@@ -475,6 +478,9 @@ pub struct Host {
     /// What each finished action says, by info hash, for its event log (`take_outcomes`).
     outcomes: Arc<Mutex<Vec<Outcome>>>,
     created: Arc<Mutex<Vec<CreatedFiles>>>,
+    share_checks: Arc<tokio::sync::Mutex<()>>,
+    failed_shares: Arc<Mutex<Vec<String>>>,
+    share_request: tokio::sync::watch::Sender<()>,
 }
 
 /// A torrent action (#39): the list's right-click menu (Torrent), or the Files tab.
@@ -522,6 +528,9 @@ impl Host {
             upload: Arc::new(Mutex::new(None)),
             busy: Arc::new(Mutex::new(HashSet::new())),
             outcomes: Arc::new(Mutex::new(Vec::new())),
+            share_checks: Default::default(),
+            failed_shares: Default::default(),
+            share_request: tokio::sync::watch::channel(()).0,
             created: Default::default(),
         }
     }
@@ -699,13 +708,15 @@ impl Host {
             .to_owned()
         })?;
         cfg.bind = bind;
-        let t = Torrents::start(cfg.clone()).await.map_err(|e| {
-            crate::i18n::fmt(
-                // i18n: an error, with the reason
-                crate::i18n::t("torrents could not start: {error}"),
-                &[("error", &e.to_string())],
-            )
-        })?;
+        let t = Torrents::start_filtered(cfg.clone(), &known)
+            .await
+            .map_err(|e| {
+                crate::i18n::fmt(
+                    // i18n: an error, with the reason
+                    crate::i18n::t("torrents could not start: {error}"),
+                    &[("error", &e.to_string())],
+                )
+            })?;
         for hash in t.hashes() {
             if known.contains(&hash) {
                 let _ = t.pause(&hash).await;
@@ -744,29 +755,73 @@ impl Host {
         rt.spawn(async move { t.stop().await });
     }
 
-    /// Keep sharing (true) or stop sharing (false) finished torrents: `hashes` are the list's
+    pub fn failed_shares(&self) -> Vec<String> {
+        std::mem::take(&mut *self.failed_shares.lock().unwrap())
+    }
+
+    async fn share_checked(t: &Torrents, spec: &TorrentSpec) -> Result<bool, String> {
+        let hash = &spec.hash;
+        let file = torrent_file(hash).ok_or("no data folder")?;
+        let bytes = sdl_torrent::read_file(&file).map_err(|e| e.to_string())?;
+        t.set_priorities(hash, spec.priorities.clone());
+        let ready = t
+            .check_for_sharing(hash, &bytes, &spec.folder, spec.files.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+        if !ready {
+            return Ok(false);
+        }
+        t.share_if_complete(hash).await.map_err(|e| e.to_string())
+    }
+
+    /// Keep sharing (true) or stop sharing (false) finished torrents: `jobs` are the list's
     /// complete ones. Sharing starts the session if needed.
     pub fn set_sharing(
         &self,
         rt: &tokio::runtime::Handle,
         known: HashSet<String>,
-        hashes: Vec<String>,
+        jobs: Vec<TorrentSpec>,
         on: bool,
     ) {
-        if hashes.is_empty() || (!on && self.get().is_none()) {
+        self.share_request.send_replace(());
+        let mut request = self.share_request.subscribe();
+        if jobs.is_empty() {
             return;
         }
         let host = self.clone();
         rt.spawn(async move {
+            let _batch = host.share_checks.lock().await;
+            if request.has_changed().unwrap_or(true) || (!on && host.get().is_none()) {
+                return;
+            }
             let Ok(t) = host.session(known).await else {
                 return;
             };
-            for h in hashes {
-                let _ = if on {
-                    t.resume(&h).await
+            for spec in jobs {
+                let h = &spec.hash;
+                if !host.busy.lock().unwrap().insert(h.clone()) {
+                    continue;
+                }
+                if !on {
+                    let _ = t.remove(h, false).await;
                 } else {
-                    t.remove(&h, false).await
-                };
+                    tokio::select! {
+                        biased;
+                        _ = request.changed() => {
+                            host.busy.lock().unwrap().remove(h);
+                            return;
+                        }
+                        result = Self::share_checked(&t, &spec) => {
+                            if !matches!(result, Ok(true)) {
+                                if let Err(error) = result {
+                                    tracing::warn!("Could not share {h}: {error}");
+                                }
+                                host.failed_shares.lock().unwrap().push(h.clone());
+                            }
+                        }
+                    }
+                }
+                host.busy.lock().unwrap().remove(h);
             }
         });
     }
@@ -1305,6 +1360,7 @@ mod tests {
             seeded_secs: 0,
             share: None,
             idle_secs: 0,
+            resume_required: false,
             owned: Vec::new(),
             peers: 0,
             up_speed: 0.0,
@@ -1316,6 +1372,16 @@ mod tests {
     }
 
     /// #357: the ratio the list and the General tab share, and the seeding limit's.
+    #[test]
+    fn automatic_sharing_hold_survives_restart() {
+        let mut spec = a_spec();
+        assert!(!spec.resume_required);
+        spec.resume_required = true;
+        let saved = serde_json::to_vec(&spec).unwrap();
+        let restored: TorrentSpec = serde_json::from_slice(&saved).unwrap();
+        assert!(restored.resume_required);
+    }
+
     #[test]
     fn a_torrents_share_ratio() {
         assert_eq!(share_ratio(0, 0), 0.0);
@@ -1438,6 +1504,7 @@ mod tests {
             seeded_secs,
             share: None,
             idle_secs: 0,
+            resume_required: false,
             owned: Vec::new(),
             peers: 0,
             up_speed: 0.0,

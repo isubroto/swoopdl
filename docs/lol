@@ -1,4 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Recover downloads after an older version replaces the list with a valid but empty one. Keep entries added during the downgrade.
+TOPIC:read upstream-code-reuse.md and work on Stop automatic sharing when a completed torrent has missing pieces. Require explicit Resume before downloading them again.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 
 TOKEN RULES (follow strictly)

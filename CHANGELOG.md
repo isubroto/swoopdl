@@ -4,6 +4,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+- Keep sharing now checks completed torrents before contacting peers. Missing or changed files stop sharing until you choose Resume.
+
 - MCP assistants can open **Download video** for any HTTP or HTTPS page with `download_video`. Choose quality in the desktop app.
 - Add URL recognizes TikTok short links and Facebook shared reels and videos.
 

@@ -1225,7 +1225,11 @@ impl TorrentSettings {
                     &p,
                     o.x + 32.0,
                     o.y + 44.0,
-                    crate::i18n::t("Off: a finished torrent stops, like any download."),
+                    if self.share {
+                        crate::i18n::t("Missing pieces stop sharing. Choose Resume to download them.")
+                    } else {
+                        crate::i18n::t("Off: a finished torrent stops, like any download.")
+                    },
                     winui::MUTED(),
                     o.x + 456.0,
                     ("torrent-settings", 1),

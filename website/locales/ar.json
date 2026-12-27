@@ -1,6 +1,11 @@
 {
   "language": "ar",
   "translations": {
+    "Keep downloads paused": "إبقاء التنزيلات متوقفة مؤقتًا",
+    "Starting a playlist, a batch, or links from Link Grabber leaves manually paused downloads alone. Choose Start Queue to resume them.": "عند بدء تنزيل قائمة تشغيل أو دفعة أو روابط من Link Grabber، تظل التنزيلات التي أوقفتها يدويًا متوقفة مؤقتًا. اختر Start Queue لاستئنافها.",
+    "Schedule a queue or set a speed limit. For files of known size, Swoopdl checks how much space active downloads still need on the same drive.": "حدّد موعدًا لقائمة الانتظار أو حدًا للسرعة. عندما تكون أحجام الملفات معروفة، يتحقق Swoopdl من المساحة الإضافية اللازمة للتنزيلات النشطة على محرك الأقراص نفسه.",
+    "What if an older version resets my download list?": "ماذا أفعل إذا أعاد إصدار أقدم ضبط قائمة التنزيلات؟",
+    "The development build can restore entries from a local recovery copy and keep downloads you added in the older version. It restores list entries only. Keep the downloaded files and partial data on disk.": "يمكن لإصدار التطوير استعادة عناصر القائمة من نسخة استرداد محلية والاحتفاظ بالتنزيلات التي أضفتها في الإصدار الأقدم. يستعيد عناصر القائمة فقط. احتفظ بالملفات المنزلة والبيانات الجزئية على القرص.",
     "Choose manifest audio in development": "اختيار صوت ملف البيان في نسخة التطوير",
     "In the development build, select Subtitles only in Download video. You can also open the picker from the browser video menu. Review the suggested language and choose Download Now. Swoopdl saves the subtitle file without downloading the video.": "في نسخة التطوير، اختر الترجمة فقط في نافذة تنزيل الفيديو. يمكنك أيضًا فتح النافذة من قائمة الفيديو في المتصفح. راجع اللغة المقترحة واختر التنزيل الآن. يحفظ Swoopdl ملف الترجمة دون تنزيل الفيديو.",
     "Install FFmpeg and look up an on-demand HLS, DASH, or Smooth Streaming manifest with separate tracks. Pick a video quality, then use Audio track to keep the automatic choice, pick one track, keep all listed tracks, or save without audio. Picking one track or keeping all tracks saves one MKV.": "ثبّت FFmpeg وافتح ملف بيان HLS أو DASH أو Smooth Streaming عند الطلب بمسارات منفصلة. اختر جودة الفيديو، ثم استخدم مسار الصوت للإبقاء على الاختيار التلقائي أو اختيار مسار واحد أو كل المسارات أو الحفظ دون صوت. عند اختيار مسار واحد أو كل المسارات، تُحفظ النتيجة في ملف MKV واحد.",
@@ -742,7 +747,7 @@
     "Torrent download": "تنزيل تورنت",
     "Choose Normal, High, or Maximum. Skip files you don’t need.": "اختر أولوية عادية أو عالية أو قصوى. تخطَّ الملفات التي لا تحتاج إليها.",
     "From a page to your collection": "من صفحة إلى مجموعتك",
-    "Choose an available format and quality.": "اختر صيغة وجودة متاحتين.",
+    "Choose an available format and quality. If a playlist stops early, see how many videos were listed and the last warning from yt-dlp, when available.": "اختر صيغة وجودة متاحتين. إذا توقف تحميل قائمة التشغيل مبكرًا، يمكنك معرفة عدد مقاطع الفيديو المدرجة والاطلاع على آخر تحذير من yt-dlp إن وُجد.",
     "Video + audio": "فيديو + صوت",
     "With no adapter selected, No proxy/socks bypasses inherited proxies for yt-dlp and gallery-dl.": "عند عدم تحديد محول شبكة، يتجاوز yt-dlp وgallery-dl إعدادات الوكيل الموروثة في وضع «بلا وكيل أو SOCKS».",
     "Read the README and this guide in your local source checkout for implementation details. Source documentation stays with the checkout.": "اقرأ ملف README وهذا الدليل في نسختك المحلية من الشفرة للاطلاع على تفاصيل التنفيذ. تبقى وثائق الشفرة مع النسخة المحلية.",

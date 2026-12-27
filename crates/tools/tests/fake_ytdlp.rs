@@ -235,6 +235,9 @@ fn fake_list(list: &str, whole: bool, items: Option<String>) -> ExitCode {
     let (kind, n) = list.split_once('/').unwrap_or((list, "0"));
     // `?fail=<i>`: the site stops answering at entry i (on a listing from the start only: listed
     // again from there, as after a pause, it goes on).
+    let (n, warn) = n
+        .split_once("?warn=")
+        .map_or((n, None), |(n, i)| (n, i.parse::<u64>().ok()));
     let (n, fail) = match n.split_once("?fail=") {
         Some((n, f)) => (n, f.parse::<u64>().ok()),
         None => (n, None),
@@ -255,6 +258,15 @@ fn fake_list(list: &str, whole: bool, items: Option<String>) -> ExitCode {
         .map(|(a, b)| (a.parse().unwrap_or(1), b.parse().unwrap_or(n)))
         .unwrap_or((1, n));
     for i in from..=to.min(n) {
+        if warn == Some(i) && from == 1 {
+            if !std::env::args().any(|a| a == "--no-warnings") {
+                for _ in 0..60 {
+                    eprintln!("WARNING: Retrying");
+                }
+                eprintln!("WARNING: Giving up after 3 retries");
+            }
+            return ExitCode::SUCCESS;
+        }
         if fail == Some(i) && from == 1 {
             eprintln!(
                 "ERROR: [youtube:tab] Unable to download API page: HTTP Error 429: Too Many Requests"
@@ -597,6 +609,18 @@ fn list_checks(me: &Path) {
 
     // The site stops answering part-way: what was listed stays, and why it stopped is told;
     // listed again from the next one, it goes on to the end.
+    let url = "https://list.example/playlist/300?warn=121";
+    let l = Listing::start(&exe, url, &none, 1, None).unwrap();
+    let p = wait(&l);
+    assert_eq!(
+        (l.entries_from(0).len(), p.total, p.error),
+        (120, Some(300), None)
+    );
+    assert_eq!(p.warning.as_deref(), Some("Giving up after 3 retries"));
+    let l = Listing::start(&exe, url, &none, 121, None).unwrap();
+    let p = wait(&l);
+    assert_eq!((p.listed, p.error, p.warning), (180, None, None));
+
     let url = "https://list.example/playlist/300?fail=121";
     let l = Listing::start(&exe, url, &none, 1, None).unwrap();
     let p = wait(&l);

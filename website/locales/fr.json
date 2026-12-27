@@ -1,6 +1,11 @@
 {
   "language": "fr",
   "translations": {
+    "Keep downloads paused": "Garder les téléchargements en pause",
+    "Starting a playlist, a batch, or links from Link Grabber leaves manually paused downloads alone. Choose Start Queue to resume them.": "Le lancement d’une liste de lecture, d’un lot ou de liens depuis Link Grabber laisse en pause les téléchargements suspendus manuellement. Choisissez Start Queue pour les reprendre.",
+    "Schedule a queue or set a speed limit. For files of known size, Swoopdl checks how much space active downloads still need on the same drive.": "Planifiez une file d’attente ou limitez la vitesse. Pour les fichiers de taille connue, Swoopdl vérifie l’espace encore nécessaire aux téléchargements en cours sur le même disque.",
+    "What if an older version resets my download list?": "Que faire si une ancienne version réinitialise ma liste de téléchargements ?",
+    "The development build can restore entries from a local recovery copy and keep downloads you added in the older version. It restores list entries only. Keep the downloaded files and partial data on disk.": "La version de développement peut restaurer les entrées à partir d’une copie de secours locale et conserver les téléchargements ajoutés dans l’ancienne version. Seules les entrées de la liste sont restaurées. Gardez les fichiers téléchargés et les données partielles sur le disque.",
     "Choose manifest audio in development": "Choisir la piste audio du manifeste dans la version de développement",
     "In the development build, select Subtitles only in Download video. You can also open the picker from the browser video menu. Review the suggested language and choose Download Now. Swoopdl saves the subtitle file without downloading the video.": "Dans la version de développement, choisissez Sous-titres uniquement dans Télécharger la vidéo. Le menu vidéo du navigateur ouvre aussi cette fenêtre. Vérifiez la langue proposée et sélectionnez Télécharger maintenant. Swoopdl enregistre les sous-titres sans télécharger la vidéo.",
     "Install FFmpeg and look up an on-demand HLS, DASH, or Smooth Streaming manifest with separate tracks. Pick a video quality, then use Audio track to keep the automatic choice, pick one track, keep all listed tracks, or save without audio. Picking one track or keeping all tracks saves one MKV.": "Installez FFmpeg et ouvrez un manifeste HLS, DASH ou Smooth Streaming à la demande avec des pistes séparées. Choisissez la qualité vidéo, puis utilisez Piste audio pour conserver la sélection automatique, choisir une piste, conserver toutes les pistes ou enregistrer sans son. La sélection d’une piste ou de toutes les pistes produit un seul fichier MKV.",
@@ -741,7 +746,7 @@
     "Torrent download": "Téléchargement torrent",
     "Choose Normal, High, or Maximum. Skip files you don’t need.": "Choisissez une priorité normale, élevée ou maximale. Ignorez les fichiers inutiles.",
     "From a page to your collection": "D’une page à votre collection",
-    "Choose an available format and quality.": "Choisissez un format et une qualité disponibles.",
+    "Choose an available format and quality. If a playlist stops early, see how many videos were listed and the last warning from yt-dlp, when available.": "Choisissez un format et une qualité disponibles. Si la liste de lecture s’interrompt, consultez le nombre de vidéos répertoriées et le dernier avertissement de yt-dlp, s’il y en a un.",
     "Video + audio": "Vidéo + audio",
     "With no adapter selected, No proxy/socks bypasses inherited proxies for yt-dlp and gallery-dl.": "Sans adaptateur sélectionné, l’option « Aucun proxy/SOCKS » empêche yt-dlp et gallery-dl d’utiliser les proxys hérités.",
     "Feature Gaps": "Fonctionnalités manquantes",

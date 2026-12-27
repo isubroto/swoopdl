@@ -4,6 +4,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+- **Download video** shows how many videos were listed and yt-dlp’s last warning when a playlist ends early, even on a successful exit. You can keep your selections and load more.
+
 - Keep sharing now checks completed torrents before contacting peers. Missing or changed files stop sharing until you choose Resume.
 
 - MCP assistants can open **Download video** for any HTTP or HTTPS page with `download_video`. Choose quality in the desktop app.

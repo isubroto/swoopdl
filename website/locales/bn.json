@@ -1,6 +1,11 @@
 {
   "language": "bn",
   "translations": {
+    "Keep downloads paused": "ডাউনলোড স্থগিত রাখুন",
+    "Starting a playlist, a batch, or links from Link Grabber leaves manually paused downloads alone. Choose Start Queue to resume them.": "প্লেলিস্ট, ব্যাচ বা Link Grabber থেকে লিঙ্ক চালু করলেও আপনার স্থগিত করা ডাউনলোডগুলো বন্ধ থাকবে। আবার চালাতে Start Queue বেছে নিন।",
+    "Schedule a queue or set a speed limit. For files of known size, Swoopdl checks how much space active downloads still need on the same drive.": "সারির সময়সূচি বা গতিসীমা ঠিক করুন। ফাইলের আকার জানা থাকলে একই ড্রাইভে চলমান ডাউনলোডগুলোর জন্য আরও কতটা জায়গা লাগবে তা Swoopdl যাচাই করে।",
+    "What if an older version resets my download list?": "পুরোনো সংস্করণে আমার ডাউনলোডের তালিকা মুছে গেলে কী করব?",
+    "The development build can restore entries from a local recovery copy and keep downloads you added in the older version. It restores list entries only. Keep the downloaded files and partial data on disk.": "ডেভেলপমেন্ট সংস্করণ স্থানীয় ব্যাকআপ থেকে তালিকা ফিরিয়ে আনতে পারে এবং পুরোনো সংস্করণে যোগ করা ডাউনলোডগুলোও রাখে। শুধু তালিকার তথ্য ফেরে। ডাউনলোড করা ফাইল ও আংশিক ডেটা ডিস্কে রাখুন।",
     "Choose manifest audio in development": "উন্নয়ন সংস্করণে ম্যানিফেস্ট থেকে অডিও বাছুন",
     "In the development build, select Subtitles only in Download video. You can also open the picker from the browser video menu. Review the suggested language and choose Download Now. Swoopdl saves the subtitle file without downloading the video.": "উন্নয়ন সংস্করণে ভিডিও ডাউনলোড উইন্ডোতে শুধু সাবটাইটেল বেছে নিন। ব্রাউজারের ভিডিও মেনু থেকেও এই উইন্ডো খুলতে পারেন। প্রস্তাবিত ভাষা দেখে এখনই ডাউনলোড করুন বেছে নিন। Swoopdl ভিডিও ডাউনলোড না করেই সাবটাইটেল ফাইল সংরক্ষণ করে।",
     "Install FFmpeg and look up an on-demand HLS, DASH, or Smooth Streaming manifest with separate tracks. Pick a video quality, then use Audio track to keep the automatic choice, pick one track, keep all listed tracks, or save without audio. Picking one track or keeping all tracks saves one MKV.": "FFmpeg ইনস্টল করে আলাদা ট্র্যাকসহ অন-ডিমান্ড HLS, DASH বা Smooth Streaming ম্যানিফেস্ট খুলুন। ভিডিওর মান বেছে নিয়ে অডিও ট্র্যাক থেকে স্বয়ংক্রিয় নির্বাচন রাখুন, একটি বা সব ট্র্যাক বাছুন অথবা অডিও ছাড়া সংরক্ষণ করুন। একটি বা সব ট্র্যাক বাছলে একটি MKV ফাইল তৈরি হয়।",
@@ -742,7 +747,7 @@
     "Torrent download": "টরেন্ট ডাউনলোড",
     "Choose Normal, High, or Maximum. Skip files you don’t need.": "স্বাভাবিক, উচ্চ বা সর্বোচ্চ অগ্রাধিকার বেছে নিন। অপ্রয়োজনীয় ফাইল বাদ দিন।",
     "From a page to your collection": "পাতা থেকে আপনার সংগ্রহে",
-    "Choose an available format and quality.": "উপলব্ধ ফরম্যাট ও মান বেছে নিন।",
+    "Choose an available format and quality. If a playlist stops early, see how many videos were listed and the last warning from yt-dlp, when available.": "উপলব্ধ ফরম্যাট ও মান বেছে নিন। প্লেলিস্ট পুরোটা লোড হওয়ার আগেই থেমে গেলে কতটি ভিডিও তালিকাভুক্ত হয়েছে তা দেখুন। yt-dlp কোনো সতর্কতা দিলে শেষটিও দেখাবে।",
     "Video + audio": "ভিডিও + অডিও",
     "With no adapter selected, No proxy/socks bypasses inherited proxies for yt-dlp and gallery-dl.": "কোনো অ্যাডাপ্টার বাছাই না করলে ‘No proxy/socks’ মোডে yt-dlp ও gallery-dl মূল প্রক্রিয়া থেকে পাওয়া প্রক্সি ব্যবহার করে না।",
     "Read the README and this guide in your local source checkout for implementation details. Source documentation stays with the checkout.": "বাস্তবায়নের বিস্তারিত জানতে আপনার স্থানীয় সোর্স চেকআউটের README এবং এই নির্দেশিকা পড়ুন। সোর্সের নথি চেকআউটের সঙ্গেই থাকে।",

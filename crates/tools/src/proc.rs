@@ -916,15 +916,34 @@ impl Spawned {
         self.warnings.lock().unwrap().clone()
     }
 
+    /// A late retry warning can fall outside the first WARNINGS_KEPT messages.
+    pub(crate) fn last_warning(&self) -> Option<String> {
+        self.settle();
+        let from_tail = self
+            .tail
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|l| l.strip_prefix("WARNING:").map(|w| w.trim().to_owned()));
+        from_tail
+            .or_else(|| self.warnings.lock().unwrap().last().cloned())
+            .filter(|w| !w.is_empty())
+    }
+
+    fn settle(&self) {
+        let end = Instant::now() + Duration::from_secs(2);
+        while !self.stderr_done.load(std::sync::atomic::Ordering::Acquire) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// A failure with what the tool said (its last `ERROR:` line, else its last line). Called
     /// once it has ended: its last lines are waited for (the stderr reader is another thread, and
     /// on a busy machine it came after the exit was seen: "stopped without saying why"), up to
     /// two seconds, as something it started may keep stderr open.
     pub fn failure(&self) -> ProcError {
-        let end = Instant::now() + Duration::from_secs(2);
-        while !self.stderr_done.load(std::sync::atomic::Ordering::Acquire) && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        self.settle();
         let tail = self.tail.lock().unwrap();
         let message = tail
             .iter()
@@ -1079,6 +1098,32 @@ pub(crate) fn output_limited(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playlist_warning_survives_a_real_process_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("messages.txt");
+        std::fs::write(
+            &file,
+            "WARNING: page timed out\n".to_owned() + &"progress\n".repeat(TAIL + 1),
+        )
+        .unwrap();
+        #[cfg(windows)]
+        let mut cmd = Command::new("cmd.exe");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.raw_arg("/d /c type messages.txt 1>&2");
+        }
+        #[cfg(not(windows))]
+        let mut cmd = Command::new("sh");
+        #[cfg(not(windows))]
+        cmd.args(["-c", "cat messages.txt >&2"]);
+        cmd.current_dir(dir.path());
+        let mut run = spawn(cmd, "playlist").unwrap();
+        assert!(run.child.wait().unwrap().success());
+        assert_eq!(run.last_warning().as_deref(), Some("page timed out"));
+    }
 
     #[test]
     fn the_browsers_context_for_ytdlp() {

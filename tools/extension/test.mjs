@@ -1996,6 +1996,28 @@ const ask = (listeners) => (m, sender) => new Promise((r) => listeners.message(m
   assert.deepEqual(natives(calls), []);
   ok("#208 Firefox: Alt, excluded sites, small files, file uploads and pause stay the browser's");
 }
+// Firefox can use the wire length for the minimum only when every coding is identity.
+{
+  const { api, calls, listeners } = fakeApi({ firefox: true, rules: { minKb: 100 } });
+  load(api, true);
+  await settle();
+  const zip = (name, size, encoding) => answer(`https://dl.test/${name}.zip`, {
+    "Content-Type": "application/zip",
+    "Content-Length": String(size),
+    "Content-Encoding": encoding,
+  });
+  assert.deepEqual(await held(listeners, zip("small", 2048, "identity")), {});
+  assert.deepEqual(await held(listeners, zip("below", 102399, " Identity, identity ")), {});
+  assert.deepEqual(natives(calls), []);
+  assert.deepEqual(await held(listeners, zip("limit", 102400, "Identity, identity")), { cancel: true });
+  const coded = zip("coded", 2048, "identity");
+  coded.responseHeaders.push({ name: "content-encoding", value: "gzip" });
+  assert.deepEqual(await held(listeners, coded), { cancel: true });
+  assert.deepEqual(await held(listeners, zip("mixed", 2048, "identity, br")), { cancel: true });
+  assert.deepEqual(await held(listeners, zip("large", 2 ** 33, "identity")), { cancel: true });
+  assert.deepEqual(natives(calls).map((m) => m.size), [102400, undefined, undefined, 2 ** 33]);
+  ok("#208 Firefox: identity keeps the file size for Options' minimum and the handoff");
+}
 // A private window's download goes as one; a tab opened only for it closes with it.
 {
   const { api, calls, listeners } = fakeApi({ firefox: true });

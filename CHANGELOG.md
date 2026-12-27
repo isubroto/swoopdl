@@ -4,6 +4,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+- Firefox now keeps downloads below your minimum size when the server sends `Content-Encoding: identity` and reports the file size.
+
 - **Download video** shows how many videos were listed and yt-dlp’s last warning when a playlist ends early, even on a successful exit. You can keep your selections and load more.
 
 - Keep sharing now checks completed torrents before contacting peers. Missing or changed files stop sharing until you choose Resume.

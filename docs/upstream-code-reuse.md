@@ -145,6 +145,10 @@ Adapted the [MDM download guard](https://github.com/anefzaoui/misterdownloadmana
 
 [The extraction queue](../crates/app/src/extractq.rs) adapts [upstream #3389](https://github.com/anefzaoui/misterdownloadmanager/blob/06d7ec44/crates/app/src/extractq.rs). A new completion can reuse a previous extraction path. Queued and running jobs still suppress duplicates.
 
+### Firefox minimum download size
+
+Swoopdl adapted the [encoding check](https://github.com/anefzaoui/misterdownloadmanager/blob/06d7ec447555e074ee16ea55a4c8bc2a767f0d13/extension/background.js#L3985-L3989) and [Firefox regression test](https://github.com/anefzaoui/misterdownloadmanager/blob/06d7ec447555e074ee16ea55a4c8bc2a767f0d13/tools/extension/test.mjs#L6180-L6201) under GPL-3.0-or-later. The extension uses Content-Length for identity responses. Any other coding in any field leaves the size unknown.
+
 ## Pending ports
 
 This list covers missing behavior and improvements beyond SDL’s current capabilities. Equivalent SDL implementations are excluded.
@@ -157,12 +161,6 @@ Each `path:line` link opens the cited file in MDM `v0.6.1` (`1783656`). The test
 
 | What MDM adds | Where SDL falls short | **Upstream source and tests** |
 | --- | --- | --- |
-
-### Missing safeguards and fixes from MDM 0.6.1
-
-| What MDM adds | Where SDL falls short | **Upstream source and tests** |
-| --- | --- | --- |
-| Leave small Firefox downloads in the browser when the server sends `Content-Encoding: identity`. | [SDL’s extension](../extension/background.js) treats any encoding header as an unknown size. That skips the minimum-size rule despite a usable Content-Length. | **Source**<br>Encoding check [`extension/background.js:3858`](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/extension/background.js#L3858)<br>**Tests**<br>Firefox size threshold [`tools/extension/test.mjs:5909`](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/tools/extension/test.mjs#L5909) |
 
 ### Desktop and platform features
 

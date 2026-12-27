@@ -1,4 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Explain why a playlist stopped early even when yt-dlp exits successfully.
+TOPIC:read upstream-code-reuse.md and work on Show a preview pane and play media before a transfer finishes, including HLS and DASH.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 
 TOKEN RULES (follow strictly)

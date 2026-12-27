@@ -4,6 +4,10 @@ This inventory compares [MDM 0.6.1](https://github.com/anefzaoui/misterdownloadm
 
 ## Completed ports
 
+### Direct connections for media helpers
+
+Swoopdl adapted the [direct proxy branch and regression tests](https://github.com/anefzaoui/misterdownloadmanager/blob/06d7ec447555e074ee16ea55a4c8bc2a767f0d13/crates/tools/src/proc.rs#L726) under GPL-3.0-or-later. The [helper launcher](../crates/tools/src/proc.rs) treats the app’s No proxy/socks setting as explicit direct mode when no adapter is selected. It clears inherited proxy variables in child processes, sets both forms of NO_PROXY to `*`, and passes an empty proxy to yt-dlp or `proxy-env=false` to gallery-dl. Standalone callers without shared settings keep their existing behavior. No new dependencies.
+
 ### Download list recovery after a downgrade
 
 Swoopdl adapts the writer marker, protected snapshot, recent set-aside lookup, merge and downgrade tests from [MDM store.rs at 06d7ec44](https://github.com/anefzaoui/misterdownloadmanager/blob/06d7ec447555e074ee16ea55a4c8bc2a767f0d13/crates/app/src/store.rs#L383) under GPL-3.0-or-later. [Recovery](../crates/app/src/store/recovery.rs) uses the download ID counter and reused IDs to recognize resets. It matches downloads by URL and destination, remaps queue membership and saves the replaced list as `downloads.json.older.bak` before committing recovery. The snapshot contains the same filtered data as the main list. No new dependencies.
@@ -158,7 +162,6 @@ Each `path:line` link opens the cited file in MDM `v0.6.1` (`1783656`). The test
 
 | What MDM adds | Where SDL falls short | **Upstream source and tests** |
 | --- | --- | --- |
-| Honor direct mode for yt-dlp and gallery-dl even when the parent environment defines a proxy. | With no adapter selected, [SDL’s helper launcher](../crates/tools/src/proc.rs) passes no proxy override for `Proxy::None`. Helpers can still inherit proxy variables. | **Source**<br>Direct mode [`crates/tools/src/proc.rs:726`](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/crates/tools/src/proc.rs#L726)<br>**Tests**<br>inherited proxy [`crates/tools/src/proc.rs:2808`](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/crates/tools/src/proc.rs#L2808) |
 | Explain why a playlist stopped early even when yt-dlp exits successfully. | [SDL](../crates/tools/src/playlist.rs) passes `--no-warnings` and records a failure only for an unsuccessful exit. A partial list can look complete. | **Source**<br>Warnings [`crates/tools/src/playlist.rs:350`](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/crates/tools/src/playlist.rs#L350)<br>dialog [`crates/app/src/playlistdlg.rs:436`](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/crates/app/src/playlistdlg.rs#L436)<br>**Tests**<br>short playlist [`crates/app/src/playlistdlg.rs:1006`](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/crates/app/src/playlistdlg.rs#L1006) |
 | Leave small Firefox downloads in the browser when the server sends `Content-Encoding: identity`. | [SDL’s extension](../extension/background.js) treats any encoding header as an unknown size. That skips the minimum-size rule despite a usable Content-Length. | **Source**<br>Encoding check [`extension/background.js:3858`](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/extension/background.js#L3858)<br>**Tests**<br>Firefox size threshold [`tools/extension/test.mjs:5909`](https://github.com/anefzaoui/misterdownloadmanager/blob/1783656c2da093d0f402bed3969c61a1152c1b0f/tools/extension/test.mjs#L5909) |
 

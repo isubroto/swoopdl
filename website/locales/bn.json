@@ -744,7 +744,7 @@
     "From a page to your collection": "পাতা থেকে আপনার সংগ্রহে",
     "Choose an available format and quality.": "উপলব্ধ ফরম্যাট ও মান বেছে নিন।",
     "Video + audio": "ভিডিও + অডিও",
-    "Supported links, with yt-dlp integration.": "yt-dlp সংযোগের মাধ্যমে সমর্থিত লিংক।",
+    "With no adapter selected, No proxy/socks bypasses inherited proxies for yt-dlp and gallery-dl.": "কোনো অ্যাডাপ্টার বাছাই না করলে ‘No proxy/socks’ মোডে yt-dlp ও gallery-dl মূল প্রক্রিয়া থেকে পাওয়া প্রক্সি ব্যবহার করে না।",
     "Read the README and this guide in your local source checkout for implementation details. Source documentation stays with the checkout.": "বাস্তবায়নের বিস্তারিত জানতে আপনার স্থানীয় সোর্স চেকআউটের README এবং এই নির্দেশিকা পড়ুন। সোর্সের নথি চেকআউটের সঙ্গেই থাকে।",
     "Feature Gaps": "সুবিধার ঘাটতি",
     "Feature Gaps — Swoopdl": "সুবিধার ঘাটতি — Swoopdl",

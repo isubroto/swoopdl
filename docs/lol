@@ -1,4 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Automatically extract a second archive downloaded to the same path after the first was extracted and deleted.
+TOPIC:read upstream-code-reuse.md and work on Honor direct mode for yt-dlp and gallery-dl even when the parent environment defines a proxy.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 
 TOKEN RULES (follow strictly)

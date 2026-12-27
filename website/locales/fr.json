@@ -743,7 +743,7 @@
     "From a page to your collection": "D’une page à votre collection",
     "Choose an available format and quality.": "Choisissez un format et une qualité disponibles.",
     "Video + audio": "Vidéo + audio",
-    "Supported links, with yt-dlp integration.": "Liens compatibles, avec l’intégration de yt-dlp.",
+    "With no adapter selected, No proxy/socks bypasses inherited proxies for yt-dlp and gallery-dl.": "Sans adaptateur sélectionné, l’option « Aucun proxy/SOCKS » empêche yt-dlp et gallery-dl d’utiliser les proxys hérités.",
     "Feature Gaps": "Fonctionnalités manquantes",
     "Feature Gaps — Swoopdl": "Fonctionnalités manquantes — Swoopdl",
     "Site Grabber": "Capture de sites",

@@ -59,6 +59,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Fixed
 
+- With no network adapter selected, No proxy/socks now prevents yt-dlp and gallery-dl from using proxies inherited from the parent environment.
+
 - Automatic extraction now handles a second archive downloaded to the same path after the first was extracted and deleted.
 
 - Starting playlist, batch, or Link Grabber downloads now keeps manually paused jobs paused. Start Queue still resumes them.

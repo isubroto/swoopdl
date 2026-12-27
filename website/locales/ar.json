@@ -744,7 +744,7 @@
     "From a page to your collection": "من صفحة إلى مجموعتك",
     "Choose an available format and quality.": "اختر صيغة وجودة متاحتين.",
     "Video + audio": "فيديو + صوت",
-    "Supported links, with yt-dlp integration.": "روابط مدعومة، مع تكامل yt-dlp.",
+    "With no adapter selected, No proxy/socks bypasses inherited proxies for yt-dlp and gallery-dl.": "عند عدم تحديد محول شبكة، يتجاوز yt-dlp وgallery-dl إعدادات الوكيل الموروثة في وضع «بلا وكيل أو SOCKS».",
     "Read the README and this guide in your local source checkout for implementation details. Source documentation stays with the checkout.": "اقرأ ملف README وهذا الدليل في نسختك المحلية من الشفرة للاطلاع على تفاصيل التنفيذ. تبقى وثائق الشفرة مع النسخة المحلية.",
     "Feature Gaps": "نواقص الميزات",
     "Feature Gaps — Swoopdl": "نواقص الميزات — Swoopdl",

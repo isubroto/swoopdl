@@ -70,6 +70,7 @@ HELP = {
         ('Resume with care', 'Keep the partial file and its saved state together. Resuming depends on server support and the original file remaining available and unchanged.')]),
     'queues-and-scheduler': ('Downloads that fit your day.', 'Group files and choose a convenient time to download.', [
         ('Create a queue', 'Put related downloads in a queue and choose how many should run at once.'),
+        ('Keep downloads paused', 'Starting a playlist, a batch, or links from Link Grabber leaves manually paused downloads alone. Choose Start Queue to resume them.'),
         ('Choose your window', 'Configure start and stop times in the scheduler. Leave Swoopdl running and make sure the computer stays awake.', 'the-scheduler-window'),
         ('Wake the computer to run a queue', 'Set a start time and enable Wake the computer to run a queue. Leave Swoopdl running and the computer asleep. On Windows, the active power plan must allow wake timers.', 'wake-the-computer-to-run-a-queue'),
         ('Review finishing actions', 'If you enable shutdown or another finishing action, check that it will not interrupt other work.')]),

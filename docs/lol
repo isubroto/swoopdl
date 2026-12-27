@@ -1,4 +1,4 @@
-TOPIC:read upstream-code-reuse.md and work on Stop automatic sharing when a completed torrent has missing pieces. Require explicit Resume before downloading them again.
+TOPIC:read upstream-code-reuse.md and work on Automatically extract a second archive downloaded to the same path after the first was extracted and deleted.
 Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
 
 TOKEN RULES (follow strictly)

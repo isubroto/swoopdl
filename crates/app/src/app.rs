@@ -1964,7 +1964,7 @@ impl App {
                 .all(|id| self.default_queue_for_item(*id) == first);
             self.queue_pick = Some((ids, dialogs::QueuePick::new(names, same.then_some(first))));
         } else {
-            self.enqueue(ids, None);
+            self.enqueue(&ids, None);
             self.sync_active_queue_limits();
         }
         self.dirty = true;
@@ -2005,11 +2005,11 @@ impl App {
 
     fn enqueue(
         &mut self,
-        ids: Vec<u64>,
+        ids: &[u64],
         queue: Option<usize>,
     ) -> std::collections::BTreeSet<usize> {
-        ids.into_iter()
-            .map(|id| {
+        ids.iter()
+            .map(|&id| {
                 let queue = queue.unwrap_or_else(|| self.default_queue_for_item(id));
                 if !self.queues[queue].items.contains(&id) {
                     self.queues[queue].items.push(id);
@@ -4286,7 +4286,7 @@ impl App {
         self.selection.set(first);
         if add.start_now {
             self.queues[0].items.extend(ids.iter().copied());
-            self.start_queue(0);
+            self.run_queue_for(0, &ids);
         } else {
             self.queue_later(ids.clone(), self.settings.queue_panel_later);
         }
@@ -6131,11 +6131,17 @@ impl App {
     }
 
     fn start_queue(&mut self, q: usize) {
+        let all = self.queues[q].items.clone();
+        self.run_queue_for(q, &all);
+    }
+
+    /// Start waiting work without releasing manual pauses outside this request.
+    fn run_queue_for(&mut self, q: usize, fresh: &[u64]) {
         if !self.queues[q].running {
             self.sound(2);
         }
         self.queues[q].running = true;
-        for id in &self.queues[q].items {
+        for id in fresh {
             self.stopped_by_hand.remove(id);
         }
         self.tick_queues();
@@ -10053,11 +10059,15 @@ impl App {
             }
         }
         self.dirty = true;
-        let queues = self.enqueue(added, None);
+        self.enqueue_added(&added, None, start);
+    }
+
+    fn enqueue_added(&mut self, ids: &[u64], queue: Option<usize>, start: bool) {
+        let queues = self.enqueue(ids, queue);
         self.sync_active_queue_limits();
         if start {
             for queue in queues {
-                self.start_queue(queue);
+                self.run_queue_for(queue, ids);
             }
         }
     }
@@ -10676,13 +10686,7 @@ impl App {
                 Outcome::Done((q, start)) => {
                     if let Some((ids, _)) = self.queue_pick.take() {
                         let queue = q.as_deref().and_then(|name| self.named_queue(name));
-                        let queues = self.enqueue(ids, queue);
-                        self.sync_active_queue_limits();
-                        if start {
-                            for q in queues {
-                                self.start_queue(q);
-                            }
-                        }
+                        self.enqueue_added(&ids, queue, start);
                         self.dirty = true;
                     }
                 }
@@ -11791,6 +11795,11 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        // Test fixtures must never save synthetic downloads to the user's profile.
+        #[cfg(test)]
+        if self.headless {
+            return;
+        }
         if let Some(server) = &self.aria2_server {
             server.stop();
         }
@@ -11870,6 +11879,150 @@ fn share(cap: u64, other: f64) -> u64 {
 
 fn active_download(item: &Item) -> bool {
     item.status == Status::Downloading && item.live.as_ref().is_some_and(|live| !live.seed_only)
+}
+
+#[cfg(test)]
+mod queue_add_tests {
+    use super::*;
+
+    // App startup changes process-wide language and theme state. Keep those
+    // changes out of UI tests and all profile I/O inside the temporary folder.
+    fn isolated(run: impl FnOnce(&mut App, &std::path::Path)) {
+        let dir = tempfile::tempdir().unwrap();
+        if std::env::var_os("SDL_QUEUE_TEST_CHILD").is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env("SDL_QUEUE_TEST_CHILD", "1")
+                .env("SDL_DATA_DIR", dir.path())
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            return;
+        }
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut app = fixture(&rt, dir.path());
+        run(&mut app, dir.path());
+    }
+
+    fn fixture(rt: &tokio::runtime::Runtime, dir: &std::path::Path) -> App {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = App::new(
+            &egui::Context::default(),
+            rt.handle().clone(),
+            rx,
+            ipc::Sink::new(tx, std::sync::Arc::new(|| {})),
+            store::Loaded {
+                recovered: 0,
+                guarded_error: None,
+                next_id: 2,
+                items: vec![],
+                columns: None,
+                settings: crate::settings::Settings {
+                    language_asked: true,
+                    ..Default::default()
+                },
+                queues: vec![],
+                statistics: Default::default(),
+            },
+            crate::Start::Shown,
+        )
+        .headless(Some(dir.to_owned()));
+        let path = dir.join("partial.bin");
+        std::fs::write(&path, b"partial").unwrap();
+        let mut old = Item::new(
+            1,
+            "http://127.0.0.1:1/partial.bin".parse().unwrap(),
+            path,
+            Category::of("partial.bin"),
+        );
+        old.status = Status::Stopped;
+        app.items.push(old);
+        app.queues[0].items.push(1);
+        app.queues[0].files_at_once = 1;
+        app.stop_by_hand(1);
+        app
+    }
+
+    fn check_paused(app: &App) {
+        let old = &app.items[0];
+        assert_eq!(app.member_of(old, Instant::now()), Member::Held);
+        assert!(old.live.is_none());
+        assert_eq!(std::fs::read(&old.dest).unwrap(), b"partial");
+    }
+
+    #[test]
+    fn playlist_preserves_manual_pause_and_existing_file() {
+        isolated(check_playlist);
+    }
+
+    fn check_playlist(app: &mut App, dir: &std::path::Path) {
+        std::fs::write(dir.join("New.mp4"), b"existing").unwrap();
+        app.add_playlist(crate::playlistdlg::PlaylistAdd {
+            entries: vec![("http://127.0.0.1:1/watch?v=new".parse().unwrap(), "New".into())],
+            selector: "b".into(),
+            ext: "mp4",
+            folder: dir.to_owned(),
+            start_now: true,
+            context: Default::default(),
+        });
+        check_paused(app);
+        assert!(app.queues[0].running && app.queues[0].items.contains(&2));
+        assert_ne!(app.member_of(&app.items[1], Instant::now()), Member::Held);
+        assert_ne!(app.items[1].dest, dir.join("New.mp4"));
+        assert_eq!(std::fs::read(dir.join("New.mp4")).unwrap(), b"existing");
+        app.stop(2);
+    }
+
+    #[test]
+    fn batch_start_respects_pause_until_explicit_queue_start() {
+        isolated(check_batch);
+    }
+
+    fn check_batch(app: &mut App, _: &std::path::Path) {
+        app.settings.queue_panel_batch = true;
+        app.add_batch(crate::batch::Added {
+            urls: vec!["http://127.0.0.1:1/new.bin".parse().unwrap()],
+            login: None,
+        });
+        let (ids, _) = app.queue_pick.take().unwrap();
+        app.enqueue_added(&ids, Some(0), true);
+        check_paused(app);
+        assert!(app.items[1].live.is_some());
+        app.stop_all();
+        assert!(app.stopped_by_hand.contains(&2));
+        app.start_queue(0);
+        assert!(app.stopped_by_hand.is_empty());
+        app.stop_all();
+    }
+
+    #[test]
+    fn grabber_skips_invalid_links_and_keeps_pause_in_running_queue() {
+        isolated(check_grabber);
+    }
+
+    fn check_grabber(app: &mut App, dir: &std::path::Path) {
+        let package = |url: &str| crate::grabber::Picked {
+            name: "Files".into(),
+            folder: dir.to_owned(),
+            password: None,
+            extract: false,
+            delete: false,
+            links: vec![(crate::transfer::Imported {
+                url: url.into(),
+                ..Default::default()
+            }, "large.bin".into(), Some(1_u64 << 34))],
+        };
+        app.add_grabbed(true, vec![package("")]);
+        assert!(!app.queues[0].running);
+        app.queues[0].running = true;
+        app.add_grabbed(true, vec![package("http://127.0.0.1:1/large.bin")]);
+        check_paused(app);
+        assert!(app.items[1].live.is_some());
+        app.stop_all();
+    }
 }
 
 #[cfg(test)]

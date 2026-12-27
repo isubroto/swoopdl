@@ -3420,7 +3420,7 @@ impl QueuePick {
                     ui,
                     o + vec2(100.0, 44.0),
                     &mut self.start,
-                    "Start the queue now",
+                    "Start waiting downloads",
                     true,
                 );
                 let ok = winui::button_light(

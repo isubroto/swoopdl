@@ -59,6 +59,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Fixed
 
+- Automatic extraction now handles a second archive downloaded to the same path after the first was extracted and deleted.
+
 - Starting playlist, batch, or Link Grabber downloads now keeps manually paused jobs paused. Start Queue still resumes them.
 
 - Swoopdl restores downloads when an older version resets the list, keeps downloads added during the downgrade, and reports how many entries returned. Recovery uses a local snapshot or a recent list set aside by the older version.

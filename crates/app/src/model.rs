@@ -653,6 +653,8 @@ pub struct VideoSpec {
 
 /// A running download and its speed measurement.
 pub struct Live {
+    pub started: Instant,
+    pub initial_bytes: u64,
     pub dl: Job,
     pub rate: f64,
     /// An already complete torrent can run again just to seed.
@@ -669,6 +671,8 @@ impl Live {
         let sample = (!matches!(&dl, Job::Torrent(_))).then(|| (Instant::now(), downloaded));
         Live {
             dl,
+            started: Instant::now(),
+            initial_bytes: downloaded,
             seed_only: false,
             seen: 0,
             rate: 0.0,

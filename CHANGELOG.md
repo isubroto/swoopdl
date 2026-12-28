@@ -25,6 +25,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ### Added
 
+- Download statistics now show failures, unfinished removals, average speed and the share of outcomes that finished. View totals by day, host or category. Private downloads stay excluded. You can stop recording or clear the totals separately.
+
 - Parallel downloads now split the part expected to finish last and give faster connections more work. Turn off **Balance by speed** in Connection settings to split the largest remaining part equally.
 
 - Added experimental Mega-Debrid and TorBox accounts under **Options → Accounts**. Both unlock supported file-host links. TorBox also accepts magnets and torrents. Verified with local provider simulations and real file transfers. Paid accounts remain unverified.

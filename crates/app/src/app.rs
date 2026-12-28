@@ -3173,6 +3173,7 @@ impl App {
                 item.error = Some(why);
                 item.last_try = Some(model::now_stamp());
             }
+            self.record_start_failure(id, None);
             self.dirty = true;
             return;
         }
@@ -3250,6 +3251,7 @@ impl App {
                         item.status = Status::Error;
                         item.error = Some(error);
                     }
+                    self.record_start_failure(id, None);
                     self.dirty = true;
                     return;
                 }
@@ -3293,6 +3295,7 @@ impl App {
                         item.status = Status::Error;
                         item.error = Some(error);
                     }
+                    self.record_start_failure(id, None);
                     self.dirty = true;
                     return;
                 }
@@ -3329,6 +3332,7 @@ impl App {
                     item.status = Status::Error;
                     item.error = Some(crate::errors::describe(&e));
                     item.last_try = Some(model::now_stamp());
+                    self.record_start_failure(id, Some(&e));
                     self.dirty = true;
                     return;
                 }
@@ -3456,6 +3460,13 @@ impl App {
         }
     }
 
+    fn record_start_failure(&mut self, id: u64, error: Option<&sdl_engine::Error>) {
+        if let Some(item) = self.items.iter().find(|item| item.id == id) {
+            self.statistics
+                .failed(item, chrono::Local::now().date_naive(), error);
+        }
+    }
+
     /// Take a download off the list; its files stay.
     fn delete(&mut self, id: u64) {
         self.remove_downloads(&[id], false);
@@ -3529,6 +3540,10 @@ impl App {
                         }
                     });
                 }
+            }
+            if let Some(item) = self.items.iter().find(|item| item.id == id) {
+                self.statistics
+                    .removed(item, chrono::Local::now().date_naive());
             }
             self.items.retain(|i| i.id != id);
             for q in &mut self.queues {
@@ -4350,6 +4365,7 @@ impl App {
                 )
                 .into(),
             );
+            self.record_start_failure(id, None);
             self.dirty = true;
             return;
         };
@@ -4418,6 +4434,7 @@ impl App {
             Err(e) => {
                 item.status = Status::Error;
                 item.error = Some(e.to_string());
+                self.record_start_failure(id, None);
             }
         }
         self.dirty = true;
@@ -4476,6 +4493,7 @@ impl App {
                 )
                 .into(),
             );
+            self.record_start_failure(id, None);
             self.dirty = true;
             return;
         };
@@ -4510,6 +4528,7 @@ impl App {
             Err(e) => {
                 item.status = Status::Error;
                 item.error = Some(e.to_string());
+                self.record_start_failure(id, None);
             }
         }
         self.dirty = true;
@@ -7164,16 +7183,25 @@ impl App {
             let seed_only = i.live.as_ref().is_some_and(|live| live.seed_only);
             let mut files = Vec::new();
             let scan = !seed_only && !scanner_program.is_empty();
+            let timing = i
+                .live
+                .as_ref()
+                .map(|live| (live.started, live.initial_bytes));
             if i.poll(scan.then_some(&mut files)) {
                 self.dirty = true;
                 if seed_only && i.url.scheme() == "ed2k" {
                     continue;
                 }
+                if !seed_only && let Some((started, initial)) = timing {
+                    self.statistics.ended(
+                        i,
+                        chrono::Local::now().date_naive(),
+                        initial,
+                        started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
+                    );
+                }
                 match i.status {
                     Status::Complete => {
-                        if !seed_only {
-                            self.statistics.record(i, chrono::Local::now().date_naive());
-                        }
                         if scan {
                             i.scan_pending = self.scanner.start(scanner_program.into(), files, ctx);
                             if i.scan_pending.is_some() {
@@ -10678,8 +10706,12 @@ impl App {
         self.poll_part(ctx);
         self.help_dialogs(ctx);
         if let Some(group) = &mut self.statistics_window
-            && matches!(group.show(ctx, &self.statistics), Outcome::Closed)
+            && matches!(
+                group.show(ctx, &mut self.statistics, &mut self.dirty),
+                Outcome::Closed
+            )
         {
+            self.statistics.cancel_reset();
             self.statistics_window = None;
         }
         if self.duplicate.is_none() {
@@ -11905,7 +11937,76 @@ mod queue_add_tests {
 
     // App startup changes process-wide language and theme state. Keep those
     // changes out of UI tests and all profile I/O inside the temporary folder.
+    #[test]
+    fn statistics_real_transfer_failure_stop_retry_and_removal() {
+        isolated_with_runtime(|app, dir, rt| {
+            use sdl_labserver::{Faults, LabServer, content};
+            let server = rt.block_on(async { LabServer::start(Default::default()).await.unwrap() });
+            let dest = dir.join("report.bin");
+            let url = |path| server.url(path).parse().unwrap();
+            app.items.push(Item::new(
+                2,
+                url("/missing-report.bin"),
+                dest.clone(),
+                Category::of("report.bin"),
+            ));
+            let ctx = egui::Context::default();
+            let poll_until = |app: &mut App, ready: fn(&Item) -> bool| {
+                let start = Instant::now();
+                loop {
+                    rt.block_on(async { tokio::time::sleep(Duration::from_millis(20)).await });
+                    app.poll(&ctx);
+                    let item = app.item(2).unwrap();
+                    if ready(item) {
+                        break;
+                    }
+                    assert!(
+                        start.elapsed() < Duration::from_secs(15),
+                        "{:?}",
+                        item.error
+                    );
+                }
+            };
+            app.start(2, false);
+            poll_until(app, |i| i.live.is_none());
+            assert_eq!(app.item(2).unwrap().status, Status::Error);
+            server.set_faults(Faults {
+                rate: Some(1 << 20),
+                ..Default::default()
+            });
+            app.item(2).unwrap().url = url("/gen/2M/report.bin?seed=7");
+            app.start(2, false);
+            poll_until(app, |i| i.downloaded > 0);
+            app.stop(2);
+            poll_until(app, |i| i.live.is_none());
+            assert_eq!(app.item(2).unwrap().status, Status::Stopped);
+            server.set_faults(Faults::default());
+            app.start(2, false);
+            poll_until(app, |i| i.live.is_none());
+            assert_eq!(app.item(2).unwrap().status, Status::Complete);
+            app.remove_download(2, false);
+            app.remove_download(1, false);
+            app.remove_download(1, false);
+            let mut expected = vec![0; 2 << 20];
+            content::fill(7, 0, &mut expected);
+            assert_eq!(std::fs::read(dest).unwrap(), expected);
+            assert_eq!(std::fs::read(dir.join("partial.bin")).unwrap(), b"partial");
+            let totals = app.statistics.by_host["127.0.0.1"];
+            assert_eq!(
+                (totals.count, totals.failed, totals.removed, totals.bytes),
+                (1, 1, 1, 2 << 20)
+            );
+            assert!(totals.speed().unwrap() > 0.0);
+        });
+    }
+
     fn isolated(run: impl FnOnce(&mut App, &std::path::Path)) {
+        isolated_with_runtime(|app, dir, _| run(app, dir));
+    }
+
+    fn isolated_with_runtime(
+        run: impl FnOnce(&mut App, &std::path::Path, &tokio::runtime::Runtime),
+    ) {
         let dir = tempfile::tempdir().unwrap();
         if std::env::var_os("SDL_QUEUE_TEST_CHILD").is_none() {
             let result = std::process::Command::new(std::env::current_exe().unwrap())
@@ -11922,7 +12023,7 @@ mod queue_add_tests {
             .build()
             .unwrap();
         let mut app = fixture(&rt, dir.path());
-        run(&mut app, dir.path());
+        run(&mut app, dir.path(), &rt);
     }
 
     fn fixture(rt: &tokio::runtime::Runtime, dir: &std::path::Path) -> App {

@@ -245,7 +245,7 @@
     "The useful things, close at hand.<x1/>No need to switch between apps.": "দরকারি সবকিছু হাতের কাছে।<x1/>অ্যাপ বদলানোর প্রয়োজন নেই।",
     "<g1><x2/></g1><g3><g4>Everyday files</g4><g5>Pause, resume, and keep things organized.</g5></g3>": "<g1><x2/></g1><g3><g4>নিত্যদিনের ফাইল</g4><g5>বিরতি দিন, আবার চালু করুন, গুছিয়ে রাখুন।</g5></g3>",
     "<g1><x2/></g1><g3><g4>Torrents, together</g4><g5>Choose your files. Follow the pieces.</g5></g3>": "<g1><x2/></g1><g3><g4>টরেন্টও একসঙ্গে</g4><g5>ফাইল বেছে নিন। অংশগুলোর অগ্রগতি দেখুন।</g5></g3>",
-    "<g1><x2/></g1><g3><g4>Video from a page</g4><g5>A link, a format, and you're ready.</g5></g3>": "<g1><x2/></g1><g3><g4>পাতা থেকে ভিডিও</g4><g5>একটি লিংক, একটি ফরম্যাট, ব্যস প্রস্তুত।</g5></g3>",
+    "<g1><x2/></g1><g3><g4>Video from a page</g4><g5>Preview native HLS and DASH downloads before they finish.</g5></g3>": "<g1><x2/></g1><g3><g4>পাতা থেকে ভিডিও</g4><g5>নেটিভ HLS ও DASH ডাউনলোড শেষ হওয়ার আগেই প্রিভিউ দেখুন।</g5></g3>",
     "Ready for the next thing": "পরের কাজের জন্য প্রস্তুত",
     "A big file. A little more control.": "বড় একটি ফাইল। আরও কিছু নিয়ন্ত্রণ।",
     "68% downloaded": "68% ডাউনলোড হয়েছে",

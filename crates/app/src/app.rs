@@ -116,6 +116,7 @@ enum Cmd {
     AddToQueue(usize),
     RemoveFromQueue,
     ToggleCategories,
+    TogglePreview,
     ToggleCompactWorkspace,
     ToggleCompactRows,
     DownloadStatistics,
@@ -719,6 +720,7 @@ pub struct App {
     #[cfg_attr(not(windows), allow(dead_code))]
     main_hwnd: Option<isize>,
     list: list::ListState,
+    preview: crate::preview::Pane,
     icons: ShellIcons,
     /// Open top-level menu (index into `chrome::menus()`).
     open_menu: Option<usize>,
@@ -1332,6 +1334,7 @@ impl App {
             drawn_frame: Some(false),
             main_hwnd: None,
             list,
+            preview: Default::default(),
             icons: ShellIcons,
             open_menu: None,
             alt_down: false,
@@ -6476,6 +6479,12 @@ impl App {
                 self.sync_active_queue_limits();
                 self.dirty = true;
             }
+            Cmd::TogglePreview => {
+                self.settings.show_preview = !self.settings.show_preview;
+                self.preview = Default::default();
+                self.dirty = true;
+                ctx.request_repaint();
+            }
             Cmd::ToggleCategories => {
                 if self.settings.compact_workspace {
                     self.settings.compact_workspace = false;
@@ -7520,6 +7529,7 @@ impl App {
                     true,
                     false,
                 ),
+                I("Preview pane", Cmd::TogglePreview, true, self.settings.show_preview),
                 I(
                     "Compact workspace",
                     Cmd::ToggleCompactWorkspace,
@@ -8831,7 +8841,7 @@ impl App {
         let (ids, rows) = self.list_rows();
         self.selection.retain(&ids);
         let (selected, focus) = self.selection.rows(&ids);
-        let outer = egui::Rect::from_min_max(
+        let mut outer = egui::Rect::from_min_max(
             pos2(
                 o.x + list_left,
                 o.y + chrome::menu_height()
@@ -8840,6 +8850,14 @@ impl App {
             ),
             pos2(o.x + w - 7.0, o.y + h - strip_height() - 4.0),
         );
+        if self.settings.show_preview {
+            let item = self.selection.one().and_then(|id| self.items.iter().find(|it| it.id == id));
+            if self.preview.show(ui, &mut outer, item) {
+                self.settings.show_preview = false;
+                self.preview = Default::default();
+                self.dirty = true;
+            }
+        }
         self.list.menu_open = self.popup.is_some() || self.open_menu.is_some();
         // Another node shows from its top (its rows aren't the last one's).
         if self.list_view != self.view {

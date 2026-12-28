@@ -381,6 +381,7 @@ async fn download(
         if let Some(hook) = hook {
             (hook.0)(&output);
         }
+        progress.lock().unwrap().preview = None;
         progress.lock().unwrap().speed = 0.0;
         note(progress, "Remuxing the downloaded media".into());
         remux(
@@ -410,6 +411,7 @@ async fn download(
     .await;
     // A successful fallback discards the cache. If the network stays down, a later
     // attempt can still reuse the work already done by the HTTP engine.
+    progress.lock().unwrap().preview = None;
     let transfer_failed = result
         .as_ref()
         .is_err_and(|error| error.is::<download::Error>() || error.is::<reqwest::Error>());
@@ -540,6 +542,12 @@ async fn download_tracks(
             };
             if size == 0 || *fragmented && !fragment_header(&path)? {
                 return Err(io::Error::other("unexpected media fragment").into());
+            }
+            if i == 0 && smooth.is_none() {
+                progress.lock().unwrap().preview = Some(super::preview::Source::Pieces {
+                    cache: cache.to_owned(),
+                    count: j + 1,
+                });
             }
             downloaded = downloaded.saturating_add(size);
             update(progress, total, downloaded, &mut last);
@@ -676,6 +684,7 @@ mod tests {
             events: Vec::new(),
             side_files: Vec::new(),
             sub_problems: Vec::new(),
+            preview: None,
         })
     }
 
@@ -1203,18 +1212,36 @@ mod tests {
             } else {
                 None
             };
-            let job = start(Options::default());
+            let preview = matches!(manifest, "video.m3u8" | "video.mpd");
+            let job = start(Options {
+                speed_limit: preview.then_some(8192),
+                ..Options::default()
+            });
+            let mut played = false;
             let finished = tokio::time::timeout(Duration::from_secs(30), async {
                 loop {
                     let p = job.progress();
                     if p.state != State::Running {
                         break p;
                     }
+                    if preview && !played
+                        && let Some(source @ super::super::preview::Source::Pieces { count, .. }) = &p.preview
+                        && *count >= if manifest == "video.mpd" { 2 } else { 1 }
+                    {
+                        let sample = source.snapshot(&Default::default()).unwrap();
+                        let frames = Command::new(&ffmpeg)
+                            .args(["-v", "error", "-i"]).arg(sample.path())
+                            .args(["-frames:v", "1", "-f", "rawvideo", "-"])
+                            .output().unwrap();
+                        assert!(!frames.stdout.is_empty(), "{manifest}: {:?}", frames.stderr);
+                        played = true;
+                    }
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
             })
             .await
             .unwrap();
+            assert!(!preview || played, "{manifest}: no preview during transfer");
             assert!(
                 finished
                     .events

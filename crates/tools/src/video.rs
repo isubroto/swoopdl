@@ -14,6 +14,7 @@ use crate::servers;
 mod adaptive;
 mod live;
 mod native;
+pub mod preview;
 mod smooth;
 // Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
 mod subtitles;
@@ -43,6 +44,7 @@ pub struct Progress {
     /// Subtitles that didn't come with the video, once it is done (#68): the video is saved all
     /// the same.
     pub sub_problems: Vec<SubProblem>,
+    pub preview: Option<preview::Source>,
 }
 
 /// A subtitle language the site wouldn't give (#68).
@@ -1271,6 +1273,7 @@ impl VideoJob {
             events,
             side_files: Vec::new(),
             sub_problems: Vec::new(),
+            preview: None,
         }));
         let child: Child = Arc::new(Mutex::new(None));
         {
@@ -1506,6 +1509,7 @@ mod tests {
             events: Vec::new(),
             side_files: Vec::new(),
             sub_problems: Vec::new(),
+            preview: None,
         };
         lines
             .iter()

@@ -444,7 +444,7 @@
     "The useful things, close at hand.<x1/>No need to switch between apps.": "الأدوات المفيدة في متناولك.<x1/>لا حاجة إلى التنقل بين التطبيقات.",
     "<g1><x2/></g1><g3><g4>Everyday files</g4><g5>Pause, resume, and keep things organized.</g5></g3>": "<g1><x2/></g1><g3><g4>ملفاتك اليومية</g4><g5>أوقف مؤقتًا، واستأنف، وحافظ على التنظيم.</g5></g3>",
     "<g1><x2/></g1><g3><g4>Torrents, together</g4><g5>Choose your files. Follow the pieces.</g5></g3>": "<g1><x2/></g1><g3><g4>التورنت في مكان واحد</g4><g5>اختر ملفاتك. وتابع الأجزاء.</g5></g3>",
-    "<g1><x2/></g1><g3><g4>Video from a page</g4><g5>A link, a format, and you're ready.</g5></g3>": "<g1><x2/></g1><g3><g4>فيديو من صفحة</g4><g5>رابط وصيغة، وتصبح جاهزًا.</g5></g3>",
+    "<g1><x2/></g1><g3><g4>Video from a page</g4><g5>Preview native HLS and DASH downloads before they finish.</g5></g3>": "<g1><x2/></g1><g3><g4>فيديو من صفحة</g4><g5>عاين تنزيلات HLS وDASH الأصلية قبل اكتمالها.</g5></g3>",
     "Ready for the next thing": "جاهز لما يأتي بعد ذلك",
     "A big file. A little more control.": "ملف كبير. مزيد من التحكم.",
     "68% downloaded": "تم تنزيل 68%",

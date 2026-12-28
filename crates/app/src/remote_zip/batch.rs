@@ -141,6 +141,7 @@ impl Run {
             events: vec![],
             side_files: vec![],
             sub_problems: vec![],
+            preview: None,
         }));
         let cancel = CancellationToken::new();
         let limit = Arc::new(Limiter::new(parts.opts.speed_limit));

@@ -54,6 +54,8 @@ portable_fields!(Preferences, Settings {
     confirm_delete: bool,
     delete_files_too: bool,
     show_categories: bool,
+    #[serde(default)]
+    show_preview: bool,
     compact_workspace: bool,
     compact_rows: bool,
     dark_mode_support: bool,

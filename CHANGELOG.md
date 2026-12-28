@@ -4,6 +4,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+- View now has a Preview pane for the selected download. See file details and finished image thumbnails. Play a temporary sample of a running file or native HLS/DASH transfer in your default player. Play again for newer data. Samples use up to 128 MiB of temporary space and include only the first track of split streams.
+
 - Firefox now keeps downloads below your minimum size when the server sends `Content-Encoding: identity` and reports the file size.
 
 - **Download video** shows how many videos were listed and yt-dlp’s last warning when a playlist ends early, even on a successful exit. You can keep your selections and load more.

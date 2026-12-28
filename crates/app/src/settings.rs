@@ -170,6 +170,7 @@ pub struct Settings {
     /// The Categories pane shown, its branches open (All, Unfinished, Finished, Queues),
     /// and the node last shown.
     pub show_categories: bool,
+    pub show_preview: bool,
     pub branches: [bool; 4],
     pub view: Option<crate::app::View>,
     /// View → Compact workspace: give the transfer list more room.
@@ -502,6 +503,7 @@ impl Default for Settings {
             window: None,
             window_maximized: false,
             show_categories: true,
+            show_preview: false,
             branches: [true, false, false, false],
             view: None,
             compact_workspace: false,

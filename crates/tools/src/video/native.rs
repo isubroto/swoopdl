@@ -123,6 +123,7 @@ pub(super) async fn transfer(
 pub(super) fn fallback(progress: &Mutex<Progress>, message: &str) -> bool {
     {
         let mut p = progress.lock().unwrap();
+        p.preview = None;
         if p.state == State::Stopped {
             return true;
         }
@@ -170,6 +171,7 @@ async fn download(
         {
             let mut p = progress.lock().unwrap();
             if p.state == State::Running {
+                p.preview = super::preview::Source::partial(&snapshot);
                 p.downloaded = snapshot.downloaded;
                 p.total = snapshot.size.or(stream.size);
                 let elapsed = now.duration_since(last.0).as_secs_f64();
@@ -314,6 +316,7 @@ mod tests {
             events: Vec::new(),
             side_files: Vec::new(),
             sub_problems: Vec::new(),
+            preview: None,
         });
         let failed = direct_stream(&stream(&server.url("/files/login.mp4"))).unwrap();
         assert!(

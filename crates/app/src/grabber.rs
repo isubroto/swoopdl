@@ -1001,10 +1001,10 @@ impl Grabber {
                             let mut on = l.on;
                             let size = l.size.map(crate::dialogs::dialog_size).unwrap_or_default();
                             let state = if l.found.from_page {
-                "Click'n'Load".to_owned()
-            } else {
-                state_text(&l.state)
-            };
+                                "Click'n'Load".to_owned()
+                            } else {
+                                state_text(&l.state)
+                            };
                             look.name = [l.name.as_str(), &size, &state]
                                 .iter()
                                 .filter(|s| !s.is_empty())

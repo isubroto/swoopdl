@@ -2,7 +2,7 @@
 
 This log records Swoopdl application development releases. During pre-1.0 development, patch releases can include new features and fixes. A release candidate is not considered Windows-qualified until its Windows tests pass.
 
-## [Unreleased]
+## [0.3.0] — Mini mode and download previews
 
 - Automatic download dialogs can wait during fullscreen use, Windows presentations and screen lock. Downloads continue. Pending dialogs appear in order when you return. Turn this off under **Options → Downloads**. Windows uses shell and session signals. Linux uses X11 fullscreen state and logind when available.
 

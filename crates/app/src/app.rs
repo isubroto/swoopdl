@@ -1936,7 +1936,7 @@ impl App {
                         let old = old.clone();
                         move || remove_files_of(&old, complete)
                     });
-        self.manual_complete.remove(&id);
+                    self.manual_complete.remove(&id);
                     self.complete.retain(|c| c.id != id);
                     self.delete(id);
                 }
@@ -2020,11 +2020,7 @@ impl App {
             })
     }
 
-    fn enqueue(
-        &mut self,
-        ids: &[u64],
-        queue: Option<usize>,
-    ) -> std::collections::BTreeSet<usize> {
+    fn enqueue(&mut self, ids: &[u64], queue: Option<usize>) -> std::collections::BTreeSet<usize> {
         ids.iter()
             .map(|&id| {
                 let queue = queue.unwrap_or_else(|| self.default_queue_for_item(id));
@@ -5871,8 +5867,11 @@ impl App {
         }
         let supplied = cmd.name.as_deref().filter(|s| !s.is_empty());
         let guessed = supplied.is_none();
-        let name = sdl_engine::naming::sanitize(&supplied.map(str::to_owned)
-            .unwrap_or_else(|| sdl_engine::naming::file_name(None, &url)));
+        let name = sdl_engine::naming::sanitize(
+            &supplied
+                .map(str::to_owned)
+                .unwrap_or_else(|| sdl_engine::naming::file_name(None, &url)),
+        );
         let category = category.unwrap_or_else(|| Category::of(&name));
         let dir = cmd
             .dir
@@ -7426,11 +7425,9 @@ impl App {
                 I("Media library...", Cmd::MediaLibrary, true, false),
                 I("Local tools...", Cmd::LocalTools, true, false),
                 Sep,
+                I("Mini mode", Cmd::MiniMode, true, self.mini.is_some()),
                 I(
-                    "Mini mode", Cmd::MiniMode, true, self.mini.is_some(),
-            ),
-            I(
-                "Show &drop target",
+                    "Show &drop target",
                     Cmd::ToggleDropTarget,
                     true,
                     self.settings.drop_target,
@@ -7588,7 +7585,12 @@ impl App {
                     true,
                     false,
                 ),
-                I("Preview pane", Cmd::TogglePreview, true, self.settings.show_preview),
+                I(
+                    "Preview pane",
+                    Cmd::TogglePreview,
+                    true,
+                    self.settings.show_preview,
+                ),
                 I(
                     "Compact workspace",
                     Cmd::ToggleCompactWorkspace,
@@ -7995,7 +7997,12 @@ impl App {
                 sel && !live && !done,
                 false,
             ),
-            I("Send to device...", Cmd::SendToDevice, sel && self.remote.is_some(), false),
+            I(
+                "Send to device...",
+                Cmd::SendToDevice,
+                sel && self.remote.is_some(),
+                false,
+            ),
             I("Verify checksum...", Cmd::VerifyChecksum, sel, false),
             I(
                 "Copy as cURL",
@@ -8910,7 +8917,10 @@ impl App {
             pos2(o.x + w - 7.0, o.y + h - strip_height() - 4.0),
         );
         if self.settings.show_preview {
-            let item = self.selection.one().and_then(|id| self.items.iter().find(|it| it.id == id));
+            let item = self
+                .selection
+                .one()
+                .and_then(|id| self.items.iter().find(|it| it.id == id));
             if self.preview.show(ui, &mut outer, item) {
                 self.settings.show_preview = false;
                 self.preview = Default::default();
@@ -10601,8 +10611,10 @@ impl App {
             self.auto_update = Some(crate::help::check(&self.rt, ctx));
         }
         if self.updates.is_some() {
-            if self.raise_updates && !self.updates_auto
-                && crate::dialogs::focus_when_shown(ctx, "updates") {
+            if self.raise_updates
+                && !self.updates_auto
+                && crate::dialogs::focus_when_shown(ctx, "updates")
+            {
                 self.raise_updates = false;
             }
         } else {
@@ -10685,7 +10697,9 @@ impl App {
             && self.helpers.is_none()
             && self.settings.language_asked
             && !self.extension_weighed
-            && self.hold.lets(crate::hold::PopUp::Extension, Instant::now())
+            && self
+                .hold
+                .lets(crate::hold::PopUp::Extension, Instant::now())
         {
             self.extension_weighed = true;
             if crate::extension::worth_asking(&self.settings) {
@@ -11616,7 +11630,8 @@ impl App {
         use crate::hold::PopUp;
         let mut keep = Vec::new();
         for mut c in std::mem::take(&mut self.complete) {
-            if !self.manual_complete.contains(&c.id) && !self.hold.lets(PopUp::Complete(c.id), now) {
+            if !self.manual_complete.contains(&c.id) && !self.hold.lets(PopUp::Complete(c.id), now)
+            {
                 keep.push(c);
                 continue;
             }
@@ -12086,7 +12101,7 @@ mod queue_add_tests {
     #[test]
     fn hold_settings_round_trip_and_cancel_preserves_partial_file() {
         isolated(|app, dir| {
-            use crate::hold::{PopUp, Says, Busy};
+            use crate::hold::{Busy, PopUp, Says};
             let path = dir.join("settings.json");
             assert!(app.settings.hold_popups);
             app.settings.hold_popups = false;
@@ -12139,7 +12154,8 @@ mod queue_add_tests {
             ] {
                 let now = start + elapsed;
                 app.hold.begin(now, || state);
-                let mut output = ctx.run_ui(Default::default(), |ui| app.show_completions(ui.ctx(), now));
+                let mut output =
+                    ctx.run_ui(Default::default(), |ui| app.show_completions(ui.ctx(), now));
                 output.textures_delta.clear();
                 app.hold.end();
                 assert_eq!(app.hold.waiting(), waiting);
@@ -12154,12 +12170,16 @@ mod queue_add_tests {
     #[test]
     fn mini_mode_controls_one_real_transfer_and_preserves_files() {
         isolated_with_runtime(|app, dir, rt| {
-            use sdl_labserver::{Faults, LabServer, content};
             use minimode::Command::*;
+            use sdl_labserver::{Faults, LabServer, content};
             let server = rt.block_on(async { LabServer::start(Default::default()).await.unwrap() });
             let dest = dir.join("mini.bin");
-            app.items.push(Item::new(2, server.url("/missing-mini.bin").parse().unwrap(),
-                dest.clone(), Category::of("mini.bin")));
+            app.items.push(Item::new(
+                2,
+                server.url("/missing-mini.bin").parse().unwrap(),
+                dest.clone(),
+                Category::of("mini.bin"),
+            ));
             app.mini = Some(Default::default());
             let ctx = egui::Context::default();
             let wait = |app: &mut App, ready: fn(&Item) -> bool| {
@@ -12168,15 +12188,26 @@ mod queue_add_tests {
                     rt.block_on(async { tokio::time::sleep(Duration::from_millis(20)).await });
                     app.poll(&ctx);
                     let item = app.item(2).unwrap();
-                    if ready(item) { break; }
-                    assert!(start.elapsed() < Duration::from_secs(20), "{:?} {} {:?}", item.status, item.downloaded, item.error);
+                    if ready(item) {
+                        break;
+                    }
+                    assert!(
+                        start.elapsed() < Duration::from_secs(20),
+                        "{:?} {} {:?}",
+                        item.status,
+                        item.downloaded,
+                        item.error
+                    );
                 }
             };
             app.item(2).unwrap().status = Status::Stopped;
             app.mini_action(Resume(2));
             wait(app, |i| i.live.is_none());
             assert_eq!(app.item(2).unwrap().status, Status::Error);
-            server.set_faults(Faults { rate: Some(1 << 20), ..Default::default() });
+            server.set_faults(Faults {
+                rate: Some(1 << 20),
+                ..Default::default()
+            });
             app.item(2).unwrap().url = server.url("/gen/4M/mini.bin?seed=7").parse().unwrap();
             app.mini_action(Resume(2));
             wait(app, |i| i.downloaded > 0);
@@ -12280,7 +12311,10 @@ mod queue_add_tests {
     fn check_playlist(app: &mut App, dir: &std::path::Path) {
         std::fs::write(dir.join("New.mp4"), b"existing").unwrap();
         app.add_playlist(crate::playlistdlg::PlaylistAdd {
-            entries: vec![("http://127.0.0.1:1/watch?v=new".parse().unwrap(), "New".into())],
+            entries: vec![(
+                "http://127.0.0.1:1/watch?v=new".parse().unwrap(),
+                "New".into(),
+            )],
             selector: "b".into(),
             ext: "mp4",
             folder: dir.to_owned(),
@@ -12329,10 +12363,14 @@ mod queue_add_tests {
             password: None,
             extract: false,
             delete: false,
-            links: vec![(crate::transfer::Imported {
-                url: url.into(),
-                ..Default::default()
-            }, "large.bin".into(), Some(1_u64 << 34))],
+            links: vec![(
+                crate::transfer::Imported {
+                    url: url.into(),
+                    ..Default::default()
+                },
+                "large.bin".into(),
+                Some(1_u64 << 34),
+            )],
         };
         app.add_grabbed(true, vec![package("")]);
         assert!(!app.queues[0].running);
@@ -12714,7 +12752,9 @@ impl App {
         match r {
             ipc::Received::Where { name } => {
                 let name = sdl_engine::naming::sanitize(&name);
-                let dir = self.settings.category_dir(Category::of(&name), &self.downloads);
+                let dir = self
+                    .settings
+                    .category_dir(Category::of(&name), &self.downloads);
                 line(&serde_json::json!({ "dir": dir }))
             }
             ipc::Received::Placed { path, size, from } => {

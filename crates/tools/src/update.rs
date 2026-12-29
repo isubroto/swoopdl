@@ -31,6 +31,10 @@ pub enum Install {
     Source,
 }
 
+fn windows_installer(dir: &Path) -> bool {
+    dir.join("swoopdl.msi-installed").is_file() || dir.join("unins000.exe").is_file()
+}
+
 impl Install {
     /// This copy's, from where its program is (found once: on Linux it asks the package
     /// managers).
@@ -51,8 +55,8 @@ impl Install {
         };
         let dir = exe.parent().unwrap_or(Path::new("."));
         if cfg!(windows) {
-            // The installer leaves its uninstaller next to the program; the zips don't.
-            return if dir.join("unins000.exe").is_file() {
+            // Inno Setup leaves an uninstaller. Windows Installer owns a marker file.
+            return if windows_installer(dir) {
                 Install::Installer
             } else {
                 Install::PlainZip
@@ -124,10 +128,10 @@ impl Install {
             "linux-x86_64"
         };
         let (tail, ext) = match self {
-            Install::Installer if arm64 => ("windows-arm64-setup", ".exe"),
+            Install::Installer if arm64 => ("windows-arm64", ".msi"),
             Install::PortableZip if arm64 => ("windows-arm64-portable", ".zip"),
             Install::PlainZip if arm64 => ("windows-arm64", ".zip"),
-            Install::Installer => ("setup", ".exe"),
+            Install::Installer => ("x64", ".msi"),
             Install::PortableZip => ("portable", ".zip"),
             Install::PlainZip => ("x64", ".zip"),
             // One app per processor (tools/installer/build-macos.sh, #25). 0.2.4 and older look
@@ -447,10 +451,20 @@ Connection: close
     }
 
     #[test]
+    fn both_windows_installers_are_distinct_from_plain_zips() {
+        for marker in ["unins000.exe", "swoopdl.msi-installed"] {
+            let dir = tempfile::tempdir().unwrap();
+            assert!(!windows_installer(dir.path()));
+            std::fs::write(dir.path().join(marker), []).unwrap();
+            assert!(windows_installer(dir.path()));
+        }
+    }
+
+    #[test]
     fn every_kind_has_its_release_file() {
         assert_eq!(
             Install::Installer.assets_for_arch("0.2.2", false),
-            ["Swoopdl-0.2.2-setup.exe"]
+            ["Swoopdl-0.2.2-x64.msi"]
         );
         assert_eq!(
             Install::PortableZip.assets_for_arch("0.2.2", false),
@@ -461,7 +475,7 @@ Connection: close
             ["Swoopdl-0.2.2-x64.zip"]
         );
         for (install, suffix) in [
-            (Install::Installer, "windows-arm64-setup.exe"),
+            (Install::Installer, "windows-arm64.msi"),
             (Install::PortableZip, "windows-arm64-portable.zip"),
             (Install::PlainZip, "windows-arm64.zip"),
         ] {

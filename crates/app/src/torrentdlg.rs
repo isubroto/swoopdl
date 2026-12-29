@@ -1226,7 +1226,9 @@ impl TorrentSettings {
                     o.x + 32.0,
                     o.y + 44.0,
                     if self.share {
-                        crate::i18n::t("Missing pieces stop sharing. Choose Resume to download them.")
+                        crate::i18n::t(
+                            "Missing pieces stop sharing. Choose Resume to download them.",
+                        )
                     } else {
                         crate::i18n::t("Off: a finished torrent stops, like any download.")
                     },

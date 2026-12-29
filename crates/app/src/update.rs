@@ -143,16 +143,11 @@ fn apply(install: Install, file: &Path) -> Result<Next, String> {
         Ok(Next::Restart(cmd))
     };
     match install {
-        // The installer closes SDL itself (/exit), installs where it was (the same install
-        // mode), and starts it again (/relaunch, tools/installer/sdl.iss).
+        // Hand the verified MSI to Windows Installer, then close SDL to release its files.
         Install::Installer => {
-            let mut cmd = Command::new(file);
-            cmd.args([
-                "/VERYSILENT",
-                "/SUPPRESSMSGBOXES",
-                "/NORESTART",
-                "/relaunch=1",
-            ]);
+            let system = std::env::var_os("SystemRoot").ok_or("missing Windows directory")?;
+            let mut cmd = Command::new(PathBuf::from(system).join(r"System32\msiexec.exe"));
+            cmd.arg("/i").arg(file).arg("/norestart");
             Ok(Next::Restart(cmd))
         }
         Install::PortableZip | Install::PlainZip => {
@@ -281,11 +276,14 @@ mod tests {
                 .collect()
         };
         let setup = if cfg!(target_arch = "aarch64") {
-            "Swoopdl-0.2.2-windows-arm64-setup.exe"
+            "Swoopdl-0.2.2-windows-arm64.msi"
         } else {
-            "Swoopdl-0.2.2-setup.exe"
+            "Swoopdl-0.2.2-x64.msi"
         };
-        let full = a(&[setup, "SHA256SUMS.txt", "SHA256SUMS.txt.sig"]);
+        let legacy = "Swoopdl-0.2.2-setup.exe";
+        let full = a(&[legacy, setup, "SHA256SUMS.txt", "SHA256SUMS.txt.sig"]);
+        let exe_only = a(&[legacy, "SHA256SUMS.txt", "SHA256SUMS.txt.sig"]);
+        assert_eq!(asset_for(Install::Installer, "0.2.2", &exe_only), None);
         assert_eq!(
             asset_for(Install::Installer, "0.2.2", &full).as_deref(),
             Some(setup)

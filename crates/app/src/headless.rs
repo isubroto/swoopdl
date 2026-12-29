@@ -290,6 +290,42 @@ fn tell(app: &mut crate::app::App) -> bool {
     }
 }
 
+/// The file in the data folder that holds the aria2 RPC's secret a headless run made (#2171),
+/// written readable by its owner only (`sdl_ipc::private_write`), when `SDL_ARIA2_SECRET` doesn't
+/// give one.
+pub const ARIA2_SECRET_FILE: &str = "aria2-secret";
+
+/// Say where the aria2 RPC listens (#2171), and where its secret is unless the environment gave
+/// it (never the secret itself).
+fn tell_aria2(app: &crate::app::App) {
+    let Some(server) = &app.aria2_server else {
+        return;
+    };
+    match server.status() {
+        sdl_aria2::Status::Off => {}
+        sdl_aria2::Status::Listening(addrs) => {
+            let list: Vec<String> = addrs
+                .iter()
+                .map(|a| format!("http://{a}/jsonrpc"))
+                .collect();
+            println!("The aria2 RPC listens at: {}", list.join("  "));
+            if std::env::var("SDL_ARIA2_SECRET").is_err()
+                && let Some(data) = sdl_ipc::data_dir()
+            {
+                println!(
+                    "Its secret (aria2's RPC secret token) is in {}, readable by this user only; \
+                     set SDL_ARIA2_SECRET to choose your own.",
+                    data.join(ARIA2_SECRET_FILE).display()
+                );
+            }
+        }
+        sdl_aria2::Status::PortInUse(p) => {
+            println!("The port {p} is used by another program: choose another with --aria2-port.");
+        }
+        other => println!("The aria2 RPC could not start: {other:?}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,41 +363,5 @@ mod tests {
         let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
         assert!(not_ours(&denied).contains("chown"));
         assert_eq!(not_ours(&std::io::Error::other("full")), "");
-    }
-}
-
-/// The file in the data folder that holds the aria2 RPC's secret a headless run made (#2171),
-/// written readable by its owner only (`sdl_ipc::private_write`), when `SDL_ARIA2_SECRET` doesn't
-/// give one.
-pub const ARIA2_SECRET_FILE: &str = "aria2-secret";
-
-/// Say where the aria2 RPC listens (#2171), and where its secret is unless the environment gave
-/// it (never the secret itself).
-fn tell_aria2(app: &crate::app::App) {
-    let Some(server) = &app.aria2_server else {
-        return;
-    };
-    match server.status() {
-        sdl_aria2::Status::Off => {}
-        sdl_aria2::Status::Listening(addrs) => {
-            let list: Vec<String> = addrs
-                .iter()
-                .map(|a| format!("http://{a}/jsonrpc"))
-                .collect();
-            println!("The aria2 RPC listens at: {}", list.join("  "));
-            if std::env::var("SDL_ARIA2_SECRET").is_err()
-                && let Some(data) = sdl_ipc::data_dir()
-            {
-                println!(
-                    "Its secret (aria2's RPC secret token) is in {}, readable by this user only; \
-                     set SDL_ARIA2_SECRET to choose your own.",
-                    data.join(ARIA2_SECRET_FILE).display()
-                );
-            }
-        }
-        sdl_aria2::Status::PortInUse(p) => {
-            println!("The port {p} is used by another program: choose another with --aria2-port.");
-        }
-        other => println!("The aria2 RPC could not start: {other:?}"),
     }
 }

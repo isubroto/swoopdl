@@ -1224,15 +1224,19 @@ mod tests {
                     if p.state != State::Running {
                         break p;
                     }
-                    if preview && !played
-                        && let Some(source @ super::super::preview::Source::Pieces { count, .. }) = &p.preview
+                    if preview
+                        && !played
+                        && let Some(source @ super::super::preview::Source::Pieces { count, .. }) =
+                            &p.preview
                         && *count >= if manifest == "video.mpd" { 2 } else { 1 }
                     {
                         let sample = source.snapshot(&Default::default()).unwrap();
                         let frames = Command::new(&ffmpeg)
-                            .args(["-v", "error", "-i"]).arg(sample.path())
+                            .args(["-v", "error", "-i"])
+                            .arg(sample.path())
                             .args(["-frames:v", "1", "-f", "rawvideo", "-"])
-                            .output().unwrap();
+                            .output()
+                            .unwrap();
                         assert!(!frames.stdout.is_empty(), "{manifest}: {:?}", frames.stderr);
                         played = true;
                     }

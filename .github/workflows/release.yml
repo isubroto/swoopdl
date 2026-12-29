@@ -137,7 +137,10 @@ jobs:
         shell: pwsh
         env:
           SDL_SIGN_COMMAND: ${{ steps.cert.outputs.command }}
-        run: ./tools/installer/build.ps1
+          MSI_CERT: ${{ steps.cert.outputs.thumbprint }}
+        run: |
+          ./tools/installer/build.ps1
+          ./tools/installer/build-msi.ps1 -CertificateThumbprint $env:MSI_CERT
 
       # Crash reports: the release's symbols (dump_syms reads each program's .pdb beside it; no
       # download includes the .pdb files themselves).
@@ -293,7 +296,10 @@ jobs:
         shell: pwsh
         env:
           SDL_SIGN_COMMAND: ${{ steps.cert.outputs.command }}
-        run: ./tools/installer/build.ps1 -Architecture arm64
+          MSI_CERT: ${{ steps.cert.outputs.thumbprint }}
+        run: |
+          ./tools/installer/build.ps1 -Architecture arm64
+          ./tools/installer/build-msi.ps1 -Architecture arm64 -CertificateThumbprint $env:MSI_CERT
       - name: ARM64 symbols
         shell: pwsh
         env:
@@ -423,8 +429,8 @@ jobs:
           # Notes: the version's section of CHANGELOG.md ("## [X.Y.Z]" up to the next "## "),
           # else GitHub's list of changes since the last tag; first, the invitation to try the
           # Apple Silicon build if present.
-          $installerHash = (Get-FileHash -LiteralPath "dist/Swoopdl-$v-setup.exe" -Algorithm SHA256).Hash
-          $arm64InstallerHash = (Get-FileHash -LiteralPath "dist/Swoopdl-$v-windows-arm64-setup.exe" -Algorithm SHA256).Hash
+          $installerHash = (Get-FileHash -LiteralPath "dist/Swoopdl-$v-x64.msi" -Algorithm SHA256).Hash
+          $arm64InstallerHash = (Get-FileHash -LiteralPath "dist/Swoopdl-$v-windows-arm64.msi" -Algorithm SHA256).Hash
           $log = Get-Content CHANGELOG.md -Raw -ErrorAction SilentlyContinue
           $m = [regex]::Match("$log", "(?ms)^## \[$([regex]::Escape($v))\][^\n]*\n(.*?)(?=^## |\z)")
           $title = "Swoopdl $env:RELEASE_TAG"

@@ -6,6 +6,10 @@
 #. never shown for a single file
 #. {n} = a number (keep the braces as they are)
 @plural	Also delete the {n} file from disk|Also delete the {n} files from disk	Also delete the {n} file from disk|Also delete the {n} files from disk
+#. count in cnl.rs
+#. Click'n'Load window: a page whose web site the browser doesn't name, so SDL can't tell which site it is
+#. {n} = a number (keep the braces as they are)
+@plural	An unknown site wants to send {n} link to Link grabber.|An unknown site wants to send {n} links to Link grabber.	An unknown site wants to send {n} link to Link grabber.|An unknown site wants to send {n} links to Link grabber.
 #. count in a dialog box
 #. never shown for a single download
 #. {n} = a number (keep the braces as they are)
@@ -90,6 +94,10 @@
 #. where a magnet's peers came from: {n} = trackers asked; {peers} = "3 peers"
 #. {n} = a number (keep the braces as they are)
 @plural	{n} tracker: {peers}|{n} trackers: {peers}	{n} tracker: {peers}|{n} trackers: {peers}
+#. count in cnl.rs
+#. Click'n'Load window: {site} is a web site's name such as "example.com"
+#. {site} = a web site's name such as "example.com"; {n} = a number (keep the braces as they are)
+@plural	{site} wants to send {n} link to Link grabber.|{site} wants to send {n} links to Link grabber.	{site} wants to send {n} link to Link grabber.|{site} wants to send {n} links to Link grabber.
 #. count in playlistdlg.rs
 #. in Download video: a playlist title then how many videos it has ({count})
 #. {count} = a number (keep the braces as they are)
@@ -195,6 +203,10 @@
 #. text in whereis.rs
 #. a download's server's round trip: {ms} a number of milliseconds, {reach} near, medium or far
 	about {ms} ms ({reach})	about {ms} ms ({reach})
+#. checkbox in the Options window
+	Accept aria2 RPC clients	Accept aria2 RPC clients
+#. checkbox in the Options window
+	Accept Click'n'Load from web pages	Accept Click'n'Load from web pages
 #. checkbox in the Add torrent window
 #. Torrent settings: other peers may connect to this computer
 	Accept incoming connections	Accept incoming connections
@@ -342,6 +354,8 @@
 	All Downloads	All Downloads
 #. message or event log entry in the main window
 	All downloads	All downloads
+#. text in statistics.rs
+	All failures	All failures
 #. message or event log entry in the main window
 	All files	All files
 #. text in helpers.rs
@@ -351,10 +365,24 @@
 #. text in the Download video window
 #. in the Subtitles list of Download video: every language the video's uploader gave
 	All the uploader's	All the uploader's
+#. text in statistics.rs
+	All time	All time
+#. text in cnl.rs
+#. button in the Click'n'Load window: let this site send links (remembered)
+	Allow	Allow
+#. checkbox in the Options window
+	Allow browser pages from other sites	Allow browser pages from other sites
+#. checkbox in the Add torrent window
+	Allow HTTP web seeds	Allow HTTP web seeds
+#. checkbox in the Options window
+	Allow LAN access on Remote control interfaces	Allow LAN access on Remote control interfaces
 #. text in the Options window
 #. checkbox under the number of connections per download; {n} is 32
 #. {n} = a number (keep the braces as they are)
 	Allow more than {n} connections	Allow more than {n} connections
+#. text in cnl.rs
+#. Click'n'Load window, under the question: nothing happens to the links before the user adds them in Link grabber
+	Allow only sites you use. Nothing is looked up or downloaded before you add it in Link grabber.	Allow only sites you use. Nothing is looked up or downloaded before you add it in Link grabber.
 #. text in site_grabber/view.rs
 	Allow private addresses for the exact seed origin	Allow private addresses for the exact seed origin
 #. text in errors.rs
@@ -448,6 +476,11 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Argentina	Argentina
+#. window title in the Options window
+	aria2 RPC	aria2 RPC
+#. button in the Options window
+#. the trailing ... means it opens a window: keep it
+	aria2 RPC...	aria2 RPC...
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Armenia	Armenia
@@ -523,6 +556,8 @@
 	Automatically start downloading the following file types:	Automatically start downloading the following file types:
 #. text in site_grabber/results.rs
 	Available	Available
+#. text in statistics.rs
+	Avg. speed	Avg. speed
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Azerbaijan	Azerbaijan
@@ -536,6 +571,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Bahrain	Bahrain
+#. text in the Options window
+	Balance by speed	Balance by speed
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Bangladesh	Bangladesh
@@ -546,6 +583,8 @@
 	Base folder	Base folder
 #. window title in the Batch download window; text in the Batch download window
 	Batch download	Batch download
+#. text in the Scheduler window
+	Before starting a file of known size, Swoopdl checks how much space active downloads still need on the same drive.	Before starting a file of known size, Swoopdl checks how much space active downloads still need on the same drive.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Belarus	Belarus
@@ -573,6 +612,9 @@
 	Blank fields use defaults. Relative folders use the Downloads folder.	Blank fields use defaults. Relative folders use the Downloads folder.
 #. text in the Download video window
 	Blank uses playlist timing and starts near live. Zero waits for new segments.	Blank uses playlist timing and starts near live. Zero waits for new segments.
+#. text in cnl.rs
+#. button in the Click'n'Load window: refuse this site's links (remembered)
+	Block	Block
 #. text in the Add torrent window
 #. Torrent settings: the address of an IP blocklist (empty: none)
 	Block the addresses in this list (P2P or eMule format):	Block the addresses in this list (P2P or eMule format):
@@ -615,7 +657,7 @@
 	Browser integration isn't set up on this computer, so no browser can reach Swoopdl yet.	Browser integration isn't set up on this computer, so no browser can reach Swoopdl yet.
 #. text in the Options window
 	Browser proxy and system settings	Browser proxy and system settings
-#. button in options/ed2k.rs; text in site_grabber/view.rs
+#. button in options/ed2k.rs; text in site_grabber/view.rs; button in the Add torrent window
 	Browse…	Browse…
 #. text in countries.rs
 #. a country's name (where a download's server is)
@@ -654,7 +696,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Canada	Canada
-#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in curl.rs; button in a dialog box; button in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in huggingface/mod.rs; button in langpick.rs; text in media_library.rs; button in options/ed2k.rs; button in options/host_profiles.rs; button in the Options window; text in a download's progress window; text in remote.rs; button in the Scheduler window; text in site_grabber/results.rs; text in site_grabber/view.rs; button in the Add torrent window; button in the Download video window
+#. text in app/minimode.rs; button in the Batch download window; button in categories.rs; text in the Checksum window; button in curl.rs; button in a dialog box; button in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in huggingface/mod.rs; button in langpick.rs; text in media_library.rs; button in options/ed2k.rs; button in options/host_profiles.rs; button in options/requests.rs; button in the Options window; button in partpack.rs; text in a download's progress window; text in remote.rs; button in the Scheduler window; text in send_to.rs; button in sharelimits.rs; text in site_grabber/results.rs; text in site_grabber/view.rs; text in statistics.rs; button in the Add torrent window; button in the Download video window
 #. button: stop downloading the update
 	Cancel	Cancel
 #. text in huggingface/mod.rs
@@ -805,12 +847,18 @@
 	Choose a folder for this capture and its offline copy.	Choose a folder for this capture and its offline copy.
 #. text in langpick.rs
 	Choose a language	Choose a language
+#. text in sharelimits.rs
+	Choose a limit for automatic removal	Choose a limit for automatic removal
 #. text in media_library.rs
 	Choose a media file or select multiple files to pack into a ZIP archive.	Choose a media file or select multiple files to pack into a ZIP archive.
+#. text in partpack.rs
+	Choose a trusted .sdlpart or .mdmpart and an unused destination. Review the stopped download before resuming. MDM sign-in data is ignored.	Choose a trusted .sdlpart or .mdmpart and an unused destination. Review the stopped download before resuming. MDM sign-in data is ignored.
 #. text in site_grabber.rs
 	Choose a valid schedule time and day	Choose a valid schedule time and day
 #. text in huggingface/hub.rs
 	Choose an absolute download folder and a safe file path.	Choose an absolute download folder and a safe file path.
+#. text in partpack.rs
+	Choose an unused download name	Choose an unused download name
 #. text in site_grabber.rs
 	Choose capture folder	Choose capture folder
 #. text in site_grabber/wizard.rs
@@ -827,6 +875,8 @@
 #. text in the Options window
 #. Options → Sites Logins → Cookies for video sites: the title of the window, and the tooltip of the button, that pick a browser profile's folder
 	Choose the profile's folder	Choose the profile's folder
+#. text in partpack.rs
+	Choose where to create a new torrent folder	Choose where to create a new torrent folder
 #. text in helpers.rs
 #. {name} = a file name (keep the braces as they are)
 	Choose {name}	Choose {name}
@@ -835,9 +885,21 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Christmas Island	Christmas Island
-#. button in the download list
+#. button in the download list; text in remote_zip.rs; text in statistics.rs
 #. verb: clears this filter
 	Clear	Clear
+#. text in statistics.rs
+	Clear all download statistics?	Clear all download statistics?
+#. message or event log entry in the main window; window title in cnl.rs
+#. window title: a web page used Click'n'Load (a link site's button that sends its links to this program)
+	Click'n'Load	Click'n'Load
+#. text in cnl.rs
+#. notice: Click'n'Load couldn't start; {port} is 9666; JDownloader is another download manager that uses the same port
+	Click'n'Load can't start: another program (JDownloader?) is using port {port}. Close it, then turn Click'n'Load off and on again in Options.	Click'n'Load can't start: another program (JDownloader?) is using port {port}. Close it, then turn Click'n'Load off and on again in Options.
+#. text in cnl.rs
+#. notice: Click'n'Load couldn't start; {error} the system's reason
+#. {error} = an error message (keep the braces as they are)
+	Click'n'Load can't start: {error}	Click'n'Load can't start: {error}
 #. text in a download's progress window
 #. column title: the peer's torrent program
 	Client	Client
@@ -857,6 +919,8 @@
 	Close Options and Scheduler before restoring settings.	Close Options and Scheduler before restoring settings.
 #. message or event log entry in the main window
 	Close Options, Scheduler, and Restore settings before restoring a download list.	Close Options, Scheduler, and Restore settings before restoring a download list.
+#. text in send_to.rs
+	Closing keeps the send running. Cancellation cannot undo a completed send.	Closing keeps the send running. Cancellation cannot undo a completed send.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Cocos (Keeling) Islands	Cocos (Keeling) Islands
@@ -885,8 +949,6 @@
 	Complete	Complete
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Completed	Completed
-#. text in statistics.rs
-	Completed downloads	Completed downloads
 #. text in media_library.rs
 	Compress image	Compress image
 #. text in media_library.rs
@@ -919,6 +981,9 @@
 #. text in the Options window
 #. tab title: connection settings
 	Connection	Connection
+#. button in a download's Properties window
+#. the trailing ... means it opens a window: keep it
+	Connection...	Connection...
 #. page title in the Options window
 	Connections and Limits	Connections and Limits
 #. text in the Options window
@@ -939,7 +1004,7 @@
 	Cookies for video sites	Cookies for video sites
 #. text in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	Copied to the clipboard.	Copied to the clipboard.
-#. button in the Help menu's windows (About, updates, shortcuts, Tell a friend)
+#. button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in the Options window
 	Copy	Copy
 #. button in the Options window
 #. button: copy the sign-in code
@@ -998,8 +1063,6 @@
 #. text in site_grabber/wizard.rs
 	Custom settings	Custom settings
 #. text in the Options window
-	Customize "Download progress" dialog	Customize "Download progress" dialog
-#. text in the Options window
 	Customize keys to prevent or force downloading with SDL	Customize keys to prevent or force downloading with SDL
 #. text in the Options window
 	Customize SDL Download panels in browsers	Customize SDL Download panels in browsers
@@ -1049,6 +1112,10 @@
 	Default download settings	Default download settings
 #. text in the Options window
 	Default max. conn. number	Default max. conn. number
+#. text in the Options window
+	Delay automatic pop-ups	Delay automatic pop-ups
+#. checkbox in the Options window
+	Delay pop-ups during fullscreen, presentations or lock	Delay pop-ups during fullscreen, presentations or lock
 #. message or event log entry in the main window; button in a dialog box; button in options/host_profiles.rs; button in the Options window; button in rssdlg.rs
 #. button: deletes the category
 #. verb: delete the item
@@ -1087,6 +1154,8 @@
 	Description:	Description:
 #. text in huggingface/mod.rs
 	Destination already exists or is reserved: {path}	Destination already exists or is reserved: {path}
+#. message or event log entry in the main window
+	Destination already in use or inaccessible	Destination already in use or inaccessible
 #. text in site_grabber/wizard.rs
 	Destination changed. Check the folder again.	Destination changed. Check the folder again.
 #. text in the Options window
@@ -1097,6 +1166,10 @@
 	DHT off	DHT off
 #. text in options/host_profiles.rs
 	Direct	Direct
+#. text in errors.rs
+	directory listing exceeds 8 MiB	directory listing exceeds 8 MiB
+#. text in the Add torrent window
+	Disable peer encryption	Disable peer encryption
 #. text in errors.rs
 #. {error} = an error message (keep the braces as they are)
 	disk error: {error}	disk error: {error}
@@ -1171,7 +1244,7 @@
 #. text in the Add torrent window
 #. Add torrent, a checkbox: download the files from their start, to watch a video while it downloads
 	Download in order	Download in order
-#. button in a dialog box
+#. button in a dialog box; text in remote_zip.rs
 	Download Later	Download Later
 #. window title in a dialog box
 	Download later	Download later
@@ -1186,6 +1259,8 @@
 #. message or event log entry in the main window
 #. {error} = an error message (keep the braces as they are)
 	Download list operation failed: {error}	Download list operation failed: {error}
+#. message or event log entry in the main window
+	Download list recovered	Download list recovered
 #. text in the Scheduler's download limits
 #. {mb} and {hours} are input boxes, drawn where they stand in the translation; keep the one line break: the second line sits under the first box
 #. {mb} = a number of megabytes; {hours} = a number of hours (keep the braces as they are)
@@ -1195,6 +1270,10 @@
 #. window title in the Options window
 #. window title: the download button the extension shows over videos
 	Download panels	Download panels
+#. checkbox in a download's Properties window
+	Download parts from verified mirrors in parallel	Download parts from verified mirrors in parallel
+#. text in send_to.rs
+	Download removed.	Download removed.
 #. text in site_grabber/view.rs
 	Download repository ZIP	Download repository ZIP
 #. text in rssdlg.rs
@@ -1368,10 +1447,16 @@
 	Enter a name for the new queue that will be	Enter a name for the new queue that will be
 #. text in options/host_profiles.rs
 	Enter a non-negative retry count.	Enter a non-negative retry count.
+#. text in sharelimits.rs
+#. Share limits: a minutes box holds no whole number above 0
+	Enter a number of minutes above 0	Enter a number of minutes above 0
 #. text in options/host_profiles.rs
 	Enter a positive speed limit in KiB/s.	Enter a positive speed limit in KiB/s.
 #. text in site_grabber/results.rs; text in site_grabber.rs
 	Enter a replacement memory-only session before resuming	Enter a replacement memory-only session before resuming
+#. text in sharelimits.rs
+#. Share limits: the share ratio box holds no number above 0
+	Enter a share ratio above 0, such as 1.50	Enter a share ratio above 0, such as 1.50
 #. text in creatordlg.rs
 	Enter a supported profile address, an absolute folder, and 1 to 10080 minutes.	Enter a supported profile address, an absolute folder, and 1 to 10080 minutes.
 #. text in the Add torrent window
@@ -1492,8 +1577,12 @@
 	Export	Export
 #. message or event log entry in the main window
 	Export download list backup	Export download list backup
+#. checkbox in partpack.rs
+	Export for MDM (.mdmpart, unencrypted)	Export for MDM (.mdmpart, unencrypted)
 #. text in site_grabber/view.rs
 	Export report	Export report
+#. text in partpack.rs
+	Export unfinished download	Export unfinished download
 #. button in the Options window
 #. the trailing ... means it opens a window: keep it
 	Export...	Export...
@@ -1517,7 +1606,7 @@
 #. a download's status: its archive is being extracted (#37)
 #. the trailing ... means it is still going on: keep it
 	Extracting...	Extracting...
-#. text in site_grabber/results.rs; text in site_grabber/view.rs
+#. text in site_grabber/results.rs; text in site_grabber/view.rs; text in statistics.rs
 	Failed	Failed
 #. text in countries.rs
 #. a country's name (where a download's server is)
@@ -1632,7 +1721,7 @@
 	Find the next match	Find the next match
 #. text in the Find window
 	Find:	Find:
-#. item in the Categories tree in the main window; text in remote.rs
+#. item in the Categories tree in the main window; text in remote.rs; text in statistics.rs
 #. adjective: the downloads that are complete
 #. remote control page (on a phone): tab: downloads finished
 	Finished	Finished
@@ -1658,6 +1747,8 @@
 	For your Windows account only. Another app chosen in "Open with" stays first.	For your Windows account only. Another app chosen in "Open with" stays first.
 #. checkbox in a download's progress window; checkbox in the Scheduler window
 	Force processes to terminate	Force processes to terminate
+#. text in send_to.rs
+	Forget	Forget
 #. text in remote.rs
 #. remote control page (on a phone): menu command: unpair this phone or computer from SDL
 	Forget this device	Forget this device
@@ -1700,6 +1791,7 @@
 	from a page (yt-dlp)	from a page (yt-dlp)
 #. message or event log entry in the main window
 #. where a download came from (its Properties): a phone or computer paired in Options → Remote
+#. where a download came from (its Properties): a file a paired phone or computer handed over
 	from a paired device	from a paired device
 #. message or event log entry in the main window
 #. where a download came from, in its log: a playlist or channel, by yt-dlp
@@ -1708,6 +1800,9 @@
 	from a saved creator	from a saved creator
 #. message or event log entry in the main window
 	from a torrent file	from a torrent file
+#. text in aria2.rs
+#. where a download came from (its Properties): a program that speaks aria2's RPC (AriaNg, a browser add-on, a script)
+	from an aria2 program	from an aria2 program
 #. message or event log entry in the main window
 	from arXiv	from arXiv
 #. message or event log entry in the main window
@@ -1869,6 +1964,8 @@
 	Host	Host
 #. text in options/host_profiles.rs
 	Host pattern	Host pattern
+#. button in the Options window
+	Host profiles	Host profiles
 #. text in extension.rs
 #. button in the browser extension's window, on Safari's row: open the steps that turn the extension on
 	How to Add	How to Add
@@ -1913,9 +2010,13 @@
 	Import cURL	Import cURL
 #. text in site_grabber/results.rs
 	Import links	Import links
+#. text in partpack.rs
+	Import unfinished download	Import unfinished download
 #. button in the Options window
 #. the trailing ... means it opens a window: keep it
 	Import...	Import...
+#. message or event log entry in the main window
+	Imported and stopped. Choose Resume to continue. If the source changed, you may need to start again.	Imported and stopped. Choose Resume to continue. If the source changed, you may need to start again.
 #. value in a column's filter list in the download list
 	In a queue	In a queue
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
@@ -1923,8 +2024,12 @@
 #. text in the Options window
 #. Options → Accounts: the account's sign-in is in the system's keyring (Linux), which is locked now; SDL never unlocks it
 	in the locked keyring	in the locked keyring
+#. text in send_to.rs
+	Include cookies, referrer and user agent (trusted devices only)	Include cookies, referrer and user agent (trusted devices only)
 #. text in site_grabber/view.rs
 	Include file patterns (space separated)	Include file patterns (space separated)
+#. checkbox in partpack.rs
+	Include referrer and description (may contain private data)	Include referrer and description (may contain private data)
 #. text in creatordlg.rs
 	Include text	Include text
 #. text in site_grabber/view.rs
@@ -2015,6 +2120,8 @@
 #. Options → Remote → Status: it could not start; {error} = the system's reason
 #. {error} = an error message (keep the braces as they are)
 	It could not start: {error}	It could not start: {error}
+#. text in send_to.rs
+	it does not answer. Check that SDL runs there, on the same network.	it does not answer. Check that SDL runs there, on the same network.
 #. text in extracting archives (a download's log, the Archive password window)
 #. why an archive wasn't extracted (after "Couldn't extract {name}: ")
 	it holds too many files or folders	it holds too many files or folders
@@ -2024,12 +2131,18 @@
 #. text in extracting archives (a download's log, the Archive password window)
 #. why an archive wasn't extracted (after "Couldn't extract {name}: ")
 	it is not an archive SDL extracts	it is not an archive SDL extracts
+#. text in send_to.rs
+#. Send to device: why it was not sent: the address isn't on the local network
+	it is not on the local network.	it is not on the local network.
 #. text in extracting archives (a download's log, the Archive password window)
 #. why an archive wasn't extracted (after "Couldn't extract {name}: ")
 	it needs a password	it needs a password
 #. text in the Add torrent window
 #. Torrent settings, under "Find peers on the local network"
 	It tells the computers on your network which torrents you have.	It tells the computers on your network which torrents you have.
+#. text in send_to.rs
+#. Send to device: why it was not sent: the device unpaired this computer
+	it unpaired this computer. Pair it again to send to it.	it unpaired this computer. Pair it again to send to it.
 #. text in extracting archives (a download's log, the Archive password window)
 #. why an archive wasn't extracted (after "Couldn't extract {name}: ")
 	it was stopped	it was stopped
@@ -2043,9 +2156,14 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Italy	Italy
+#. text in send_to.rs
+	its certificate changed since it was paired. Pair it again if you trust it.	its certificate changed since it was paired. Pair it again if you trust it.
 #. text in errors.rs
 #. {error} = an error message (keep the braces as they are)
 	its files could not be written: {error}	its files could not be written: {error}
+#. text in sharelimits.rs
+#. Share limits: a choice: this torrent's own limits, set below
+	Its own limits:	Its own limits:
 #. text in errors.rs
 	its release information is not as expected: {detail}	its release information is not as expected: {detail}
 #. text in countries.rs
@@ -2084,6 +2202,8 @@
 #. text in a dialog box; text in a download's progress window; text in the Add torrent window
 #. unit after an input box: kilobytes per second
 	KBytes/sec	KBytes/sec
+#. text in statistics.rs
+	Keep download statistics	Keep download statistics
 #. text in the Options window
 #. checkbox: closing keeps SDL running, in the notification area when available or else the taskbar, instead of quitting
 	Keep running when closing the window	Keep running when closing the window
@@ -2410,6 +2530,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Micronesia	Micronesia
+#. text in app/minimode.rs
+	Mini mode	Mini mode
 #. text in standard windows
 #. a window's title-bar button: minimizes the window
 	Minimize	Minimize
@@ -2418,18 +2540,19 @@
 	Minimize to the notification area	Minimize to the notification area
 #. text in site_grabber/view.rs
 	Minimum size (MiB, blank allows any)	Minimum size (MiB, blank allows any)
-#. text in rssdlg.rs; text in the Add torrent window
+#. text in rssdlg.rs; text in sharelimits.rs; text in the Add torrent window
 #. RSS feeds window: the unit after the minutes box
 #. Torrent settings: the unit after the minutes box
 	minutes	minutes
 #. text in huggingface/mod.rs
 	Mirror	Mirror
 #. text in a download's Properties window
-	Download parts from verified mirrors in parallel	Download parts from verified mirrors in parallel
 	Mirror URLs (one per line, in fallback order)	Mirror URLs (one per line, in fallback order)
 #. text in a download's progress window
 #. legend: pieces not downloaded yet
 	Missing	Missing
+#. text in the Add torrent window
+	Missing pieces stop sharing. Choose Resume to download them.	Missing pieces stop sharing. Choose Resume to download them.
 #. text in the Scheduler window
 #. Monday, as short as a calendar's column head (two letters in English)
 	Mo	Mo
@@ -2596,6 +2719,8 @@
 	Niue	Niue
 #. button in a dialog box; text in a download's progress window
 	No	No
+#. text in app/minimode.rs
+	No active downloads	No active downloads
 #. message or event log entry in the main window
 #. the status strip when no transfer is currently running.
 	No active transfers	No active transfers
@@ -2611,8 +2736,6 @@
 	No browser's extension has connected yet	No browser's extension has connected yet
 #. message or event log entry in the main window
 	No compatible Metalink downloads found in {file}.	No compatible Metalink downloads found in {file}.
-#. text in statistics.rs
-	No completed downloads recorded yet.	No completed downloads recorded yet.
 #. text in torrent downloads
 #. an error: the app has no folder for its own data
 	no data folder	no data folder
@@ -2622,6 +2745,8 @@
 #. text in the Scheduler window
 #. tooltip on the Scheduler's weekdays when none is ticked
 	No day is ticked: the queue will not start	No day is ticked: the queue will not start
+#. text in statistics.rs
+	No download statistics recorded yet.	No download statistics recorded yet.
 #. text in site_grabber/results.rs
 	No downloadable files found	No downloadable files found
 #. message or event log entry in the main window
@@ -2743,7 +2868,8 @@
 #. text in helpers.rs
 #. Video helpers: no copy of this helper yet
 	Not installed yet	Not installed yet
-#. button in helpers.rs
+#. text in cnl.rs; button in helpers.rs
+#. button in the Click'n'Load window: refuse these links, ask again next time
 	Not now	Not now
 #. text in helpers.rs
 	Not now? Get them later from Tasks → Download video from a page.	Not now? Get them later from Tasks → Download video from a page.
@@ -2793,7 +2919,7 @@
 	Offline ({status})	Offline ({status})
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Offline website	Offline website
-#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in a dialog box; text in extracting archives (a download's log, the Archive password window); text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in langpick.rs; button in options/ed2k.rs; button in options/host_profiles.rs; button in the Options window; button in a download's Properties window; button in the Scheduler window; button in the Add torrent window
+#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in a dialog box; text in extracting archives (a download's log, the Archive password window); text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in langpick.rs; button in options/ed2k.rs; button in options/host_profiles.rs; button in options/requests.rs; button in the Options window; button in a download's Properties window; button in the Scheduler window; button in sharelimits.rs; button in the Add torrent window
 	OK	OK
 #. text in countries.rs
 #. a country's name (where a download's server is)
@@ -2812,6 +2938,8 @@
 #. text in the Options window
 #. Options → Remote → Pair a device: how to pair
 	On the phone, scan this code with the camera, or open the address and enter the code.	On the phone, scan this code with the camera, or open the address and enter the code.
+#. text in send_to.rs
+	On the receiving computer, enable Options → Remote and choose Pair a device. Select its address or enter it below.	On the receiving computer, enable Options → Remote and choose Pair a device. Select its address or enter it below.
 #. text in the Options window
 #. Options → Sites Logins → Cookies for video sites, a Chrome-like browser chosen on Windows
 	On Windows, Chrome, Edge and Brave may lock their cookies. Firefox works.	On Windows, Chrome, Edge and Brave may lock their cookies. Firefox works.
@@ -2853,6 +2981,8 @@
 #. in Download video, a list longer than SDL lists: only its first {n} videos are shown
 #. {n} = a number (keep the braces as they are)
 	Only the first {n} videos are listed.	Only the first {n} videos are listed.
+#. text in partpack.rs
+	Only verified pieces and torrent metadata are exported. Tracker links can contain private tokens. Keep this unencrypted package private.	Only verified pieces and torrent metadata are exported. Tracker links can contain private tokens. Keep this unencrypted package private.
 #. checkbox in a dialog box
 	Only while I'm using the computer	Only while I'm using the computer
 #. button in a dialog box; text in a dialog box; text in media_library.rs; button in a download's Properties window; button in torrentfiles.rs
@@ -2923,13 +3053,17 @@
 #. text in the Link grabber window
 #. Link grabber: the box that edits the selected package
 	Package	Package
+#. text in partpack.rs
+	Package passphrase (leave blank for an unencrypted file)	Package passphrase (leave blank for an unencrypted file)
+#. message or event log entry in the main window
+	Package saved	Package saved
 #. text in gallerydlg.rs; text in the Download video window
 	Page address	Page address
 #. text in site_grabber/view.rs
 	Page boundaries	Page boundaries
 #. text in site_grabber/view.rs
 	Page directory scope (blank uses selection above)	Page directory scope (blank uses selection above)
-#. text in remote.rs
+#. text in remote.rs; text in send_to.rs
 #. remote control page (on a phone): button: pair this phone with SDL
 	Pair	Pair
 #. window title in the Options window
@@ -2939,15 +3073,26 @@
 #. Options → Remote button: shows a code (and a QR code) that pairs a phone
 #. the trailing ... means it opens a window: keep it
 	Pair a device...	Pair a device...
+#. text in send_to.rs
+	Pair another device	Pair another device
 #. text in remote.rs
 #. remote control page (on a phone): title of the pairing screen
 	Pair with Swoopdl	Pair with Swoopdl
 #. text in the Options window
 #. column title: when the device was paired
 	Paired	Paired
+#. text in send_to.rs
+	Paired devices	Paired devices
 #. text in the Options window
 #. Options → Remote: label above the list of paired phones and computers
 	Paired devices:	Paired devices:
+#. text in send_to.rs
+	Paired with	Paired with
+#. text in send_to.rs
+	Pairing code	Pairing code
+#. text in send_to.rs
+#. the trailing ... means it is still going on: keep it
+	Pairing...	Pairing...
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Pakistan	Pakistan
@@ -3019,7 +3164,7 @@
 	Peers were found, but none answered yet. A firewall or a VPN may be blocking the connections.	Peers were found, but none answered yet. A firewall or a VPN may be blocking the connections.
 #. text in site_grabber/view.rs
 	Pending URLs	Pending URLs
-#. window title in options/host_profiles.rs; button in the Options window
+#. window title in options/host_profiles.rs
 	Per-host download profiles	Per-host download profiles
 #. option (radio button) in the Scheduler window
 	Periodic synchronization	Periodic synchronization
@@ -3060,6 +3205,8 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Portugal	Portugal
+#. text in the Add torrent window
+	Prefer encrypted connections	Prefer encrypted connections
 #. text in the Options window
 	Preferences	Preferences
 #. text in debrid.rs
@@ -3070,6 +3217,10 @@
 	premium, {days} days left	premium, {days} days left
 #. button in a dialog box
 	Preview	Preview
+#. text in the Add torrent window
+	Priority	Priority
+#. text in partpack.rs
+	Private download — passphrase required	Private download — passphrase required
 #. text in huggingface/mod.rs
 	Private repository	Private repository
 #. text in media_library.rs
@@ -3182,6 +3333,9 @@
 #. text in a download's progress window
 #. column title: how much came from the peer
 	Received	Received
+#. message or event log entry in the main window
+#. a download's event log: its file was handed over by a paired phone or computer; {device} = its name
+	Received from {device}	Received from {device}
 #. text in a download's progress window
 #. the trailing ... means it is still going on: keep it
 	Receiving data...	Receiving data...
@@ -3216,6 +3370,10 @@
 #. text in rssdlg.rs
 #. RSS feeds window, Download rules: the two boxes above hold regular expressions
 	Regular expressions	Regular expressions
+#. text in statistics.rs
+	Reliability	Reliability
+#. text in statistics.rs
+	Reliability is the share of outcomes that finished. Each failure and unfinished removal counts.	Reliability is the share of outcomes that finished. Each failure and unfinished removal counts.
 #. text in a download's progress window
 	Remember Speed Limiter settings for this file	Remember Speed Limiter settings for this file
 #. text in a dialog box
@@ -3238,6 +3396,13 @@
 	Remove	Remove
 #. text in the Scheduler window
 	Remove from the queue	Remove from the queue
+#. text in sharelimits.rs
+#. Share limits, what happens once a limit is reached: the torrent goes from the list and the files SDL made for it are deleted
+#. the question's window title before a torrent is set to be deleted with its files once it reaches a share limit
+	Remove it and its files	Remove it and its files
+#. text in sharelimits.rs
+#. Share limits, what happens once a limit is reached: the torrent goes from the download list; its files stay
+	Remove it from the list	Remove it from the list
 #. text in a dialog box
 #. choice in Delete category: its downloads leave the list (not their files; running ones move to General)
 	Remove its downloads from the list (running ones move to General)	Remove its downloads from the list (running ones move to General)
@@ -3251,6 +3416,10 @@
 #. remote control page (on a phone): question before removing a download; {name} its file name
 #. {name} = a file name (keep the braces as they are)
 	Remove {name} from the list?	Remove {name} from the list?
+#. text in statistics.rs
+	Removed	Removed
+#. checkbox in a download's Properties window
+	Renew expired links from the Referer page	Renew expired links from the Referer page
 #. message or event log entry in the main window
 	Repair ZIP	Repair ZIP
 #. message or event log entry in the main window
@@ -3266,6 +3435,11 @@
 	Repository folders and file paths are preserved. Datasets use a separate datasets folder.	Repository folders and file paths are preserved. Datasets use a separate datasets folder.
 #. text in huggingface/mod.rs
 	Repository or search	Repository or search
+#. text in the Add torrent window
+	Require encrypted connections	Require encrypted connections
+#. text in statistics.rs
+#. the trailing ... means it is still going on: keep it
+	Reset statistics...	Reset statistics...
 #. text in crashui.rs
 #. crash report window button: start SDL again
 	Restart SDL	Restart SDL
@@ -3385,9 +3559,6 @@
 	Save location	Save location
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Save project	Save project
-#. text in remote_zip.rs
-#. the trailing ... means it is still going on: keep it
-	Save selected file...	Save selected file...
 #. text in the Download video window
 	Save the original timed comments beside the full video.	Save the original timed comments beside the full video.
 #. text in site_grabber/view.rs
@@ -3484,7 +3655,7 @@
 #. text in a dialog box
 #. title of the folder picker
 	Select a folder	Select a folder
-#. button in playlistdlg.rs; button in the Add torrent window; text in torrentfiles.rs
+#. button in playlistdlg.rs; text in remote_zip.rs; button in the Add torrent window; text in torrentfiles.rs
 #. button in Download video for a playlist: tick every video
 	Select all	Select all
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
@@ -3514,13 +3685,22 @@
 #. the files chosen: {files} = "3 files", {size} = their total size
 #. {size} = a file size such as "4.2 MB" (keep the braces as they are)
 	Selected: {files}, {size}	Selected: {files}, {size}
-#. text in torrentdlg/qbittorrent.rs
+#. text in send_to.rs; text in torrentdlg/qbittorrent.rs
 	Send	Send
+#. text in send_to.rs
+	Send a copy of the finished file.	Send a copy of the finished file.
 #. text in crashui.rs
 #. crash report window button: open GitHub's crash report form filled in
 	Send on GitHub	Send on GitHub
+#. text in send_to.rs
+	Send the link. It may contain private access tokens.	Send the link. It may contain private access tokens.
 #. text in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	Send this to a friend:	Send this to a friend:
+#. window title in send_to.rs
+	Send to device	Send to device
+#. button in the Options window
+#. the trailing ... means it opens a window: keep it
+	Send to devices...	Send to devices...
 #. text in torrentdlg/qbittorrent.rs
 	Send to qBittorrent	Send to qBittorrent
 #. text in the Add torrent window
@@ -3528,6 +3708,8 @@
 #. checkbox in the Options window; text in the Options window
 #. Options → Accounts: checkbox: magnet links and .torrent files go to the first account's service, which downloads them; SDL then downloads the files from it (no connections to peers)
 	Send torrents and magnet links to the first account instead of to peers	Send torrents and magnet links to the first account instead of to peers
+#. text in send_to.rs
+	Sending	Sending
 #. text in torrentdlg/qbittorrent.rs
 	Sending torrent…	Sending torrent…
 #. text in countries.rs
@@ -3537,6 +3719,8 @@
 #. column title: how much went to the peer
 #. how much was sent to other peers
 	Sent	Sent
+#. text in send_to.rs
+	Sent to	Sent to
 #. text in the Scheduler window
 	September	September
 #. text in countries.rs
@@ -3603,6 +3787,17 @@
 #. text in huggingface/mod.rs
 	SHA-256 on finish	SHA-256 on finish
 #. text in a download's progress window
+	Share limit reached	Share limit reached
+#. message or event log entry in the main window; window title in sharelimits.rs
+#. Share limits window title (a torrent's own limits for sharing it once finished)
+	Share limits	Share limits
+#. message or event log entry in the main window
+#. event log entry: the torrent got share limits of its own (Share limits...)
+	Share limits: its own	Share limits: its own
+#. message or event log entry in the main window
+#. event log entry: the torrent's share limits are Torrent settings' for all torrents again
+	Share limits: those in Torrent settings	Share limits: those in Torrent settings
+#. text in a download's progress window
 #. sent divided by received
 	Share ratio	Share ratio
 #. text in a download's progress window
@@ -3615,6 +3810,11 @@
 #. event log entry, past tense: a finished torrent stopped being shared to others after the time set in Torrent settings; {time} = e.g. 1 hour(s) 15 min
 #. {time} = a time of day (keep the braces as they are)
 	Sharing stopped after sharing for {time}	Sharing stopped after sharing for {time}
+#. message or event log entry in the main window
+#. {time} = a time of day (keep the braces as they are)
+	Sharing stopped after {time} without uploading	Sharing stopped after {time} without uploading
+#. message or event log entry in the main window
+	Sharing stopped because the files could not be verified. Choose Resume to download missing pieces.	Sharing stopped because the files could not be verified. Choose Resume to download missing pieces.
 #. message or event log entry in the main window
 #. event log entry, past tense: a finished torrent stopped being shared to others because its share ratio (sent ÷ received) reached the limit set in Torrent settings; {ratio} = e.g. 2.00
 	Sharing stopped: the share ratio reached {ratio}	Sharing stopped: the share ratio reached {ratio}
@@ -3636,6 +3836,8 @@
 	Show details >>	Show details >>
 #. checkbox in the Options window; checkbox in a download's progress window
 	Show download complete dialog	Show download complete dialog
+#. text in app/minimode.rs
+	Show main window	Show main window
 #. text in extension.rs
 #. button in the browser extension's window: open the tutorial that adds the extension
 	Show me how	Show me how
@@ -3656,7 +3858,8 @@
 #. a country's name (where a download's server is)
 	Sierra Leone	Sierra Leone
 #. button in the Options window
-#. button: sign in to the debrid service in the browser, by typing a code there
+	Sign in	Sign in
+#. button in the Options window
 	Sign in in the browser	Sign in in the browser
 #. text in the Options window
 #. Options → Accounts: where the debrid accounts' sign-ins and the other passwords are kept (the macOS login keychain)
@@ -3670,6 +3873,8 @@
 #. text in the Options window
 #. Options → Add an account: signed in; {user} the account's name, {state} premium or not
 	Signed in as {user} ({state})	Signed in as {user} ({state})
+#. text in partpack.rs
+	Signed links may grant access. Use a unique passphrase of 16+ characters for private downloads or sign-in data. Site passwords stay here.	Signed links may grant access. Use a unique passphrase of 16+ characters for private downloads or sign-in data. Site passwords stay here.
 #. text in the Options window
 #. Options → Accounts: the account's sign-in can't be read (signed out, or the settings came from another computer)
 	signed out: sign in again	signed out: sign in again
@@ -3687,6 +3892,8 @@
 	Site name/Download link/Parent web page/Referer	Site name/Download link/Parent web page/Referer
 #. text in site_grabber/view.rs
 	Site robots policy	Site robots policy
+#. button in the Options window
+	Site rules	Site rules
 #. text in the Options window
 #. column title: the site (and path) a login is for
 	Site/path	Site/path
@@ -3793,6 +4000,8 @@
 	Speed Limiter settings	Speed Limiter settings
 #. text in progress/telemetry.rs
 	Speed over the last 60 seconds	Speed over the last 60 seconds
+#. text in statistics.rs
+	Speed uses new bytes and elapsed time from successful runs. Pauses and private downloads are excluded.	Speed uses new bytes and elapsed time from successful runs. Pauses and private downloads are excluded.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Sri Lanka	Sri Lanka
@@ -3802,6 +4011,8 @@
 	Start	Start
 #. text in site_grabber/view.rs
 	Start / Resume	Start / Resume
+#. checkbox in the Add torrent window
+	Start all torrents without asking (trusted folders only)	Start all torrents without asking (trusted folders only)
 #. text in site_grabber/view.rs
 	Start capture	Start capture
 #. button in a dialog box
@@ -3827,10 +4038,10 @@
 	Start page address	Start page address
 #. text in a download's progress window
 	Start positions and download progress by connections	Start positions and download progress by connections
-#. checkbox in a dialog box
-	Start the queue now	Start the queue now
 #. text in the Download video window
 	Start time	Start time
+#. checkbox in a dialog box
+	Start waiting downloads	Start waiting downloads
 #. text in site_grabber/view.rs
 	Start with a page address. Choose images, documents, media, or a complete offline website.	Start with a page address. Choose images, documents, media, or a complete offline website.
 #. message or event log entry in the main window
@@ -3872,13 +4083,24 @@
 	Status:	Status:
 #. text in site_grabber/view.rs
 	Stay in the starting page's folder	Stay in the starting page's folder
+#. text in app/minimode.rs
+	Stay on top	Stay on top
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Step {step} of 4	Step {step} of 4
 #. text in remote.rs; text in the Add torrent window
 #. remote control page (on a phone): button: stop a queue
 	Stop	Stop
+#. checkbox in sharelimits.rs
+#. Share limits: stop once nothing was sent to anyone for the number of minutes in the box after it
+	Stop after sending nothing for	Stop after sending nothing for
+#. checkbox in sharelimits.rs
+#. Share limits: stop after sharing it for the number of minutes in the box after it
+	Stop after sharing for	Stop after sharing for
 #. text in a download's progress window
 	Stop and save	Stop and save
+#. checkbox in sharelimits.rs
+#. Share limits: stop once its share ratio (sent ÷ what it has) reaches the number in the box after it
+	Stop at a share ratio of	Stop at a share ratio of
 #. text in the Scheduler window; checkbox in the Scheduler window
 	Stop download at	Stop download at
 #. text in site_grabber/results.rs
@@ -3890,6 +4112,9 @@
 	Stop listing	Stop listing
 #. text in the tray icon's menu
 	Stop main download queue	Stop main download queue
+#. text in sharelimits.rs
+#. Share limits, what happens once a limit is reached: the torrent stops being shared and stays in the list
+	Stop sharing	Stop sharing
 #. text in the Add torrent window
 #. Torrent settings, under "Keep sharing": or stop sharing a finished torrent after sharing it for the number of minutes in the box after it
 	Stop sharing after sharing for	Stop sharing after sharing for
@@ -3935,6 +4160,8 @@
 #. after a video download: {language} = a language's name, {site} = a web site's name (youtube.com); the site refused because it was asked too often
 #. {site} = a web site's name such as "example.com" (keep the braces as they are)
 	Subtitles in {language} couldn't be downloaded: {site} refused (too many requests).	Subtitles in {language} couldn't be downloaded: {site} refused (too many requests).
+#. text in the Download video window
+	Subtitles only	Subtitles only
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Sudan	Sudan
@@ -4094,6 +4321,9 @@
 #. text in debrid.rs
 #. Options → Accounts: the sign-in code ran out before it was used
 	the code expired: sign in again	the code expired: sign in again
+#. text in send_to.rs
+#. Send to device: why it was not sent: the pairing code was refused
+	the code was refused.	the code was refused.
 #. message or event log entry in the main window
 #. in the empty download list, under its title
 	The column filters hide every download in this view.	The column filters hide every download in this view.
@@ -4151,6 +4381,9 @@
 	the drive or network share is no longer available	the drive or network share is no longer available
 #. text in extension.rs
 	The extension is already in this app. Apple hasn't notarized this build, so Safari needs these steps to allow it.	The extension is already in this app. Apple hasn't notarized this build, so Safari needs these steps to allow it.
+#. text in send_to.rs
+#. Send to device: why it was not sent: the file arrived damaged (its checksum differs)
+	the file arrived damaged. Send it again.	the file arrived damaged. Send it again.
 #. text in errors.rs
 	the file changed on the server	the file changed on the server
 #. message or event log entry in the main window
@@ -4285,6 +4518,9 @@
 	the server sent a web page instead of the file (sign-in needed or the link expired?)	the server sent a web page instead of the file (sign-in needed or the link expired?)
 #. text in errors.rs
 	the server sent an unexpected part of the file ({detail})	the server sent an unexpected part of the file ({detail})
+#. text in debrid.rs
+#. Options → Accounts: the service doesn't say whether the account is premium (Mega-Debrid, signed in with an API key); a free account's links are refused when downloading
+	the service doesn't say whether it is premium	the service doesn't say whether it is premium
 #. message or event log entry in the main window
 #. {error} = an error message (keep the braces as they are)
 	The settings backup could not be opened: {error}	The settings backup could not be opened: {error}
@@ -4358,6 +4594,9 @@
 #. text in the Scheduler window
 #. why OK is greyed when naming a new queue
 	There is already a queue with this name	There is already a queue with this name
+#. text in send_to.rs
+#. Send to device: why it was not sent: not enough free space on the device
+	there is not enough free space on it.	there is not enough free space on it.
 #. text in a download's progress window
 	These settings are unavailable when "Show download complete dialog" is turned on	These settings are unavailable when "Show download complete dialog" is turned on
 #. text in helpers.rs
@@ -4563,6 +4802,8 @@
 	Transfer bytes	Transfer bytes
 #. text in progress/telemetry.rs; text in a download's progress window
 	Transfer rate	Transfer rate
+#. text in partpack.rs
+	Transfer worker stopped	Transfer worker stopped
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Trinidad and Tobago	Trinidad and Tobago
@@ -4670,6 +4911,8 @@
 #. adjective: the downloads that are not complete yet
 #. remote control page (on a phone): tab: downloads not finished yet
 	Unfinished	Unfinished
+#. message or event log entry in the main window; text in partpack.rs
+	Unfinished download	Unfinished download
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	United Arab Emirates	United Arab Emirates
@@ -4759,6 +5002,9 @@
 	Use system settings	Use system settings
 #. checkbox in creatordlg.rs
 	Use the browser selected in Sites Logins	Use the browser selected in Sites Logins
+#. text in sharelimits.rs
+#. Share limits: a choice: the limits of Torrent settings, for all torrents
+	Use the limits in Torrent settings	Use the limits in Torrent settings
 #. checkbox in the Add torrent window
 #. Torrent settings: use the SOCKS5 proxy set in Options → Proxy / Socks
 	Use the proxy (Options → Proxy / Socks, SOCKS5)	Use the proxy (Options → Proxy / Socks, SOCKS5)
@@ -4791,6 +5037,8 @@
 	UserName	UserName
 #. text in torrentdlg/qbittorrent.rs
 	Username	Username
+#. text in a download's progress window
+	Uses this torrent's share limits	Uses this torrent's share limits
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Uzbekistan	Uzbekistan
@@ -4891,12 +5139,22 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Wallis and Futuna	Wallis and Futuna
+#. text in the Add torrent window
+	Watch folder for .torrent files (clear to disable)	Watch folder for .torrent files (clear to disable)
+#. message or event log entry in the main window
+	Watched folder	Watched folder
 #. text in the Scheduler window
 #. Wednesday, as short as a calendar's column head (two letters in English)
 	We	We
 #. value in a column's filter list in the download list
 #. where a download comes from: Web (web or FTP server) or Torrent (BitTorrent)
 	Web	Web
+#. text in a download's progress window
+	Web seed (active)	Web seed (active)
+#. text in a download's progress window
+	Web seed (error)	Web seed (error)
+#. text in a download's progress window
+	Web seed (idle)	Web seed (idle)
 #. text in torrentdlg/qbittorrent.rs
 	Web UI address	Web UI address
 #. text in site_grabber/wizard.rs
@@ -4923,6 +5181,17 @@
 	When	When
 #. text in site_grabber/view.rs
 	When a filename already exists	When a filename already exists
+#. text in sharelimits.rs
+#. Share limits: before the list of what happens once a limit is reached
+	When a limit is reached:	When a limit is reached:
+#. text in sharelimits.rs
+#. asked once, when "Remove it and its files" is chosen in Share limits; {name} is the torrent's name
+#. {name} = a file name (keep the braces as they are)
+	When {name} reaches a limit, remove it from the list and delete its selected files created by SwoopDL? Existing files and files with unknown ownership will stay.	When {name} reaches a limit, remove it from the list and delete its selected files created by SwoopDL? Existing files and files with unknown ownership will stay.
+#. text in sharelimits.rs
+#. Share limits: the first line; {name} is the torrent's name
+#. {name} = a file name (keep the braces as they are)
+	When {name} stops being shared once finished:	When {name} stops being shared once finished:
 #. text in the Batch download window
 	Wildcard size	Wildcard size
 #. text in the Scheduler window
@@ -5081,7 +5350,7 @@
 #. text in the Options window
 #. Options → Remote → Pair a device: done; {device} = the name it was given
 	{device} is paired. It can control SDL now.	{device} is paired. It can control SDL now.
-#. text in remote.rs
+#. text in app/minimode.rs; text in remote.rs
 #. remote control page (on a phone): progress; {done} and {size} are sizes ("1.2 MB of 7.5 MB")
 #. {size} = a file size such as "4.2 MB" (keep the braces as they are)
 	{done} of {size}	{done} of {size}
@@ -5458,6 +5727,9 @@ extension	Send downloads to	Send downloads to
 #. shown briefly on the download button after it was clicked; keep the name Swoopdl as it is
 extension	Sent to Swoopdl	Sent to Swoopdl
 #. text in the browser extension
+#. download subtitles without the video or audio
+extension	Subtitles only	Subtitles only
+#. text in the browser extension
 #. link at the foot of the toolbar button's popup to the creator's GitHub Sponsors page (SDL is free; this is an optional donation)
 extension	Support SDL	Support SDL
 #. text in the browser extension
@@ -5829,6 +6101,9 @@ menu	E&xport	E&xport
 #. menu command in the main window
 menu	Edit queue	Edit queue
 #. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Export unfinished download...	Export unfinished download...
+#. menu command in the main window
 #. verb: unpack the downloaded archive (zip, 7z, rar) into its folder
 menu	Extract	Extract
 #. menu command in the main window
@@ -5896,6 +6171,8 @@ menu	Metal didn't start here: OpenGL draws	Metal didn't start here: OpenGL draws
 #. menu command in the main window
 menu	Metro	Metro
 #. menu command in the main window
+menu	Mini mode	Mini mode
+#. menu command in the main window
 menu	Move/Rename (Ctrl-M)	Move/Rename (Ctrl-M)
 #. menu command in the main window
 #. View → Draw with: a greyed note under "… didn't start here"; why: no graphics card here has a driver for that graphics system ("it")
@@ -5921,6 +6198,8 @@ menu	Open with...	Open with...
 #. menu command in the main window
 #. View → Draw with: a graphics system's name, usually kept as is
 menu	OpenGL	OpenGL
+#. menu command in the main window
+menu	Preview pane	Preview pane
 #. menu command in the main window
 #. what double-clicking a download does — noun: show its properties
 #. noun: opens the download's Properties window
@@ -5983,6 +6262,12 @@ menu	Seed eD2k file	Seed eD2k file
 #. menu command in the main window; menu command in standard windows
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Select &all	Select &all
+#. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Send to device...	Send to device...
+#. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Share limits...	Share limits...
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Show &drop target	Show &drop target
@@ -6047,6 +6332,9 @@ menu	Turn o&n	Turn o&n
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Turn of&f	Turn of&f
 #. menu command in the main window
+#. the trailing ... means it opens a window: keep it
+menu	Unfinished download...	Unfinished download...
+#. menu command in the main window
 menu	Verify archive	Verify archive
 #. menu command in the main window
 #. the trailing ... means it opens a window: keep it
@@ -6101,5 +6389,3 @@ unit	{n} MB	{n} MB
 #. unit after a number in the download list (sizes, speeds, status)
 #. {n} = a number (keep the braces as they are)
 unit	{n} MB/sec	{n} MB/sec
-
-Renew expired links from the Referer page	Renew expired links from the Referer page

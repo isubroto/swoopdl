@@ -1127,7 +1127,7 @@ mod tests {
                 events: Vec::new(),
                 side_files: Vec::new(),
                 sub_problems: Vec::new(),
-            preview: None,
+                preview: None,
             });
             let recording = Recording {
                 cache: cache.path(),
@@ -1361,7 +1361,7 @@ mod tests {
                 events: Vec::new(),
                 side_files: Vec::new(),
                 sub_problems: Vec::new(),
-            preview: None,
+                preview: None,
             });
             let recording = Recording {
                 cache: cache.path(),

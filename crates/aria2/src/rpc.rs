@@ -1289,11 +1289,7 @@ mod tests {
         assert!(o.get("header").is_none());
         let v = call(&app, "aria2.getVersion", json!([]))["result"].clone();
         assert_eq!(v["version"], ARIA2_VERSION);
-        assert!(
-            v["enabledFeatures"]
-                .to_string()
-                .contains("SwoopDL")
-        );
+        assert!(v["enabledFeatures"].to_string().contains("SwoopDL"));
     }
 
     #[test]

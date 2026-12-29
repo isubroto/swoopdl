@@ -50,7 +50,8 @@
     "description": "status when a detected video file or stream is no longer available"
   },
   "video_subs_only": {
-    "message": "Subtitles only"
+    "message": "Subtitles only",
+    "description": "download subtitles without the video or audio"
   },
   "video_open_picker": {
     "message": "Choose quality in Swoopdl…",

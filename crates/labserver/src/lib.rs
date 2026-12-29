@@ -9,10 +9,10 @@ pub mod drive;
 pub mod faults;
 mod feeds;
 pub mod ftp;
-pub mod tree;
 mod pages;
 mod server;
 mod streams;
+pub mod tree;
 
 pub use faults::Faults;
 pub use server::{Config, HELP, Held, LabServer, LogEntry, LogSink, SlotHold};

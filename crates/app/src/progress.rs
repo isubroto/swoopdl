@@ -1365,7 +1365,7 @@ fn dismiss_control(item: &Item) -> (&'static str, Action) {
 }
 
 /// Right end for text on the tab page (its frame is x 18..529).
-fn pause_control(item: &Item, accent: bool) -> (&'static str, ButtonKind, Action) {
+pub(crate) fn pause_control(item: &Item, accent: bool) -> (&'static str, ButtonKind, Action) {
     if is_recording(item) && item.status == Status::Downloading {
         let finalizing = item
             .snap

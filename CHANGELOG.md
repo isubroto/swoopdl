@@ -4,6 +4,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+- Choose **Tasks → Mini mode** to hide the main window and watch active downloads in a resizable list. Pause, resume or cancel individual transfers. Cancel keeps partial files and download history. The window remembers its size and **Stay on top** setting. Closing it restores the hidden main window. On Wayland the main window minimizes.
+
 - View now has a Preview pane for the selected download. See file details and finished image thumbnails. Play a temporary sample of a running file or native HLS/DASH transfer in your default player. Play again for newer data. Samples use up to 128 MiB of temporary space and include only the first track of split streams.
 
 - Firefox now keeps downloads below your minimum size when the server sends `Content-Encoding: identity` and reports the file size.

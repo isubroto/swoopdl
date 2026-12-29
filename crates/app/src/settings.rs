@@ -391,6 +391,8 @@ pub struct Settings {
     /// others are as shipped. Their folders stay in `category_dirs`.
     pub builtin_categories: Vec<crate::model::BuiltinEdit>,
     /// Tasks → Show drop target: shown, and where (screen, logical points).
+    pub mini_size: [u32; 2],
+    pub mini_on_top: bool,
     pub drop_target: bool,
     pub drop_target_pos: Option<(i32, i32)>,
     /// Download video from a page: the subtitles last chosen (#68), offered again for the
@@ -613,6 +615,8 @@ impl Default for Settings {
             update_checked: 0,
             custom_categories: Vec::new(),
             builtin_categories: Vec::new(),
+            mini_size: [420, 300],
+            mini_on_top: true,
             drop_target: false,
             drop_target_pos: None,
             video_subs: Default::default(),

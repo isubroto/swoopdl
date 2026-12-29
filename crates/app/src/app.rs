@@ -79,6 +79,7 @@ enum Cmd {
     /// Queue right-click → Edit queue (its files) / Schedule; Delete; Create new queue.
     /// Tasks → Show drop target (shown / hidden); the drop target's Show main window.
     ToggleDropTarget,
+    MiniMode,
     ShowMain,
     /// Tasks → Export / Import (D-021): IDM's export file (.ef2) or a text file.
     Export {
@@ -523,6 +524,7 @@ pub struct App {
     /// start (`None`: the download and its data go), or its file was given another place
     /// (`Some((dest, start))`: the data so far goes, it starts over there when `start`).
     after_stop: Vec<(u64, Option<(PathBuf, bool)>)>,
+    mini: Option<minimode::Mini>,
     /// Tasks → Show drop target: the floating box links are dragged onto.
     drop_target: Option<crate::droptarget::DropTarget>,
     /// Links and files dropped on the main window.
@@ -1219,6 +1221,7 @@ impl App {
             archive_prompts: Default::default(),
             scanner: Default::default(),
             queue_pick: None,
+            mini: None,
             drop_target: None,
             drops: Default::default(),
             after_stop: Vec::new(),
@@ -6853,6 +6856,14 @@ impl App {
                 self.confirm_category_delete = Some(dialogs::DeleteCategory::new(c));
             }
             Cmd::DeleteCategory(_) => {}
+            Cmd::MiniMode => {
+                if self.mini.is_some() {
+                    self.mini = None;
+                } else {
+                    self.mini = Some(Default::default());
+                    self.hide_to_tray(ctx);
+                }
+            }
             Cmd::ToggleDropTarget => {
                 self.settings.drop_target = !self.settings.drop_target;
                 self.dirty = true;
@@ -7399,7 +7410,10 @@ impl App {
                 I("Local tools...", Cmd::LocalTools, true, false),
                 Sep,
                 I(
-                    "Show &drop target",
+                    "Mini mode", Cmd::MiniMode, true, self.mini.is_some(),
+            ),
+            I(
+                "Show &drop target",
                     Cmd::ToggleDropTarget,
                     true,
                     self.settings.drop_target,
@@ -11768,6 +11782,7 @@ impl App {
             .frame(egui::Frame::new().fill(chrome::WINDOW_BG()))
             .show(ui, |ui| self.paint(ui));
         self.dialogs(&ctx);
+        self.show_mini(&ctx);
         crate::crash::frame_end();
         crate::renderer::frame_done(&ctx);
     }
@@ -11931,6 +11946,8 @@ fn active_download(item: &Item) -> bool {
     item.status == Status::Downloading && item.live.as_ref().is_some_and(|live| !live.seed_only)
 }
 
+mod minimode;
+
 #[cfg(test)]
 mod queue_add_tests {
     use super::*;
@@ -12002,6 +12019,59 @@ mod queue_add_tests {
 
     fn isolated(run: impl FnOnce(&mut App, &std::path::Path)) {
         isolated_with_runtime(|app, dir, _| run(app, dir));
+    }
+
+    #[test]
+    fn mini_mode_controls_one_real_transfer_and_preserves_files() {
+        isolated_with_runtime(|app, dir, rt| {
+            use sdl_labserver::{Faults, LabServer, content};
+            use minimode::Command::*;
+            let server = rt.block_on(async { LabServer::start(Default::default()).await.unwrap() });
+            let dest = dir.join("mini.bin");
+            app.items.push(Item::new(2, server.url("/missing-mini.bin").parse().unwrap(),
+                dest.clone(), Category::of("mini.bin")));
+            app.mini = Some(Default::default());
+            let ctx = egui::Context::default();
+            let wait = |app: &mut App, ready: fn(&Item) -> bool| {
+                let start = Instant::now();
+                loop {
+                    rt.block_on(async { tokio::time::sleep(Duration::from_millis(20)).await });
+                    app.poll(&ctx);
+                    let item = app.item(2).unwrap();
+                    if ready(item) { break; }
+                    assert!(start.elapsed() < Duration::from_secs(20), "{:?} {} {:?}", item.status, item.downloaded, item.error);
+                }
+            };
+            app.item(2).unwrap().status = Status::Stopped;
+            app.mini_action(Resume(2));
+            wait(app, |i| i.live.is_none());
+            assert_eq!(app.item(2).unwrap().status, Status::Error);
+            server.set_faults(Faults { rate: Some(1 << 20), ..Default::default() });
+            app.item(2).unwrap().url = server.url("/gen/4M/mini.bin?seed=7").parse().unwrap();
+            app.mini_action(Resume(2));
+            wait(app, |i| i.downloaded > 0);
+            app.hidden = true;
+            let mut output = ctx.run_ui(Default::default(), |ui| app.show_mini(ui.ctx()));
+            output.textures_delta.clear();
+            assert!(app.hidden && app.mini.is_some());
+            assert_eq!(app.mini.as_mut().unwrap().rows(&app.items)[0].id, 2);
+            app.mini_action(Pause(2));
+            wait(app, |i| i.live.is_none());
+            assert_eq!(app.item(2).unwrap().status, Status::Stopped);
+            assert!(app.stopped_by_hand.contains(&2));
+            app.mini_action(Resume(2));
+            wait(app, |i| i.live.is_some());
+            app.mini_action(Cancel(2));
+            wait(app, |i| i.live.is_none());
+            assert!(app.stopped_by_hand.contains(&2));
+            server.set_faults(Faults::default());
+            app.start(2, false);
+            wait(app, |i| i.live.is_none());
+            let mut expected = vec![0; 4 << 20];
+            content::fill(7, 0, &mut expected);
+            assert_eq!(std::fs::read(dest).unwrap(), expected);
+            assert_eq!(std::fs::read(dir.join("partial.bin")).unwrap(), b"partial");
+        });
     }
 
     fn isolated_with_runtime(

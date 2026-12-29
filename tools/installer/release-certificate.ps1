@@ -31,4 +31,5 @@ if ($env:PFX) {
 
 # Preserve timestamping for a supplied certificate. The temporary self-signed identity needs no external service.
 $timestamp = if ($env:PFX) { ' /tr http://timestamp.digicert.com /td sha256' } else { '' }
+"thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
 "command=`"$($signtool.FullName)`" sign /fd sha256 /sha1 $($cert.Thumbprint)$timestamp `$f" >> $env:GITHUB_OUTPUT

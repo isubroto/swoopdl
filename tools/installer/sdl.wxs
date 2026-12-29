@@ -1,0 +1,43 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Swoopdl" Manufacturer="Subroto Saha" Version="$(var.Version)"
+           UpgradeCode="9A4A5EB0-CDFD-49A0-AB12-6C0B033EF298" Scope="perMachine"
+           InstallerVersion="500" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Swoopdl is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="Swoopdl.ico" SourceFile="$(var.AppIcon)" />
+    <Property Id="ARPPRODUCTICON" Value="Swoopdl.ico" />
+    <Property Id="INNOINSTALL">
+      <RegistrySearch Id="FindSetup" Root="HKLM" Bitness="always64" Type="raw"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{2B7EBF63-B1AC-4E27-AC88-E601E2B117B3}_is1"
+                      Name="UninstallString" />
+    </Property>
+    <Launch Condition="Installed OR NOT INNOINSTALL"
+            Message="Uninstall the existing Swoopdl EXE installation before installing the MSI." />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="PublisherFolder" Name="Subroto Saha">
+        <Directory Id="INSTALLFOLDER" Name="Swoopdl" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <!-- directories -->
+    <ComponentGroup Id="Payload">
+      <!-- files -->
+      <Component Id="Integration" Directory="INSTALLFOLDER" Guid="C8000E95-CC3B-4B66-8008-AF7D05DFF3E7">
+        <Shortcut Id="LaunchApp" Directory="ProgramMenuFolder" Name="Swoopdl"
+                  Target="[#MainExe]" WorkingDirectory="INSTALLFOLDER" Icon="Swoopdl.ico" />
+        <Shortcut Id="BrowserSetup" Directory="ProgramMenuFolder" Name="Swoopdl Browser Setup"
+                  Target="[System64Folder]WindowsPowerShell\v1.0\powershell.exe"
+                  Arguments="-NoLogo -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]extension\install-local.ps1&quot;"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryKey Root="HKLM" Key="Software\Classes\swoopdl-repair">
+          <RegistryValue Type="string" Value="URL:Swoopdl Browser Repair" KeyPath="yes" />
+          <RegistryValue Name="URL Protocol" Type="string" Value="" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#MainExe]&quot; --locate-installation" />
+        </RegistryKey>
+      </Component>
+    </ComponentGroup>
+    <Feature Id="Swoopdl" Title="Swoopdl" Level="1">
+      <ComponentGroupRef Id="Payload" />
+    </Feature>
+  </Package>
+</Wix>

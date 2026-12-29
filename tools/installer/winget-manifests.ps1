@@ -11,23 +11,16 @@ $id = 'SubrotoSaha.sdl'
 $version = $Tag.Substring(1)
 $repositoryUrl = "https://github.com/$Repository"
 $releaseUrl = "$repositoryUrl/releases/tag/$Tag"
-$installerUrl = "$repositoryUrl/releases/download/$Tag/Swoopdl-$version-setup.exe"
+$installerUrl = "$repositoryUrl/releases/download/$Tag/Swoopdl-$version-x64.msi"
 $hash = $InstallerSha256.ToUpperInvariant()
-$installerScript = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'sdl.iss') -Raw
-$appId = [regex]::Match($installerScript, '(?m)^AppId=\{(?<id>\{[0-9A-Fa-f-]{36}\})\r?$').Groups['id'].Value
-if (-not $appId) { throw 'Could not read the Inno Setup AppId from sdl.iss.' }
-$productCode = "$($appId)_is1"
 $arm64Installer = if ($Arm64InstallerSha256) {
   $arm64Hash = $Arm64InstallerSha256.ToUpperInvariant()
   @"
   - Architecture: arm64
     Scope: machine
     MinimumOSVersion: 10.0.22000.0
-    InstallerUrl: $repositoryUrl/releases/download/$Tag/Swoopdl-$version-windows-arm64-setup.exe
+    InstallerUrl: $repositoryUrl/releases/download/$Tag/Swoopdl-$version-windows-arm64.msi
     InstallerSha256: $arm64Hash
-    ProductCode: '$productCode'
-    InstallerSwitches:
-      Custom: /ALLUSERS
 "@
 }
 
@@ -42,16 +35,13 @@ ManifestVersion: 1.6.0
 Set-Content -LiteralPath (Join-Path $OutputDirectory "$id.installer.yaml") -Encoding utf8NoBOM -Value @"
 PackageIdentifier: $id
 PackageVersion: $version
-InstallerType: inno
+InstallerType: msi
 MinimumOSVersion: 10.0.0.0
 Installers:
   - Architecture: x64
     Scope: machine
     InstallerUrl: $installerUrl
     InstallerSha256: $hash
-    ProductCode: '$productCode'
-    InstallerSwitches:
-      Custom: /ALLUSERS
 $arm64Installer
 ManifestType: installer
 ManifestVersion: 1.6.0

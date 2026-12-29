@@ -291,9 +291,30 @@ mod tests {
         }
     }
 
+    fn ownership_dir() -> tempfile::TempDir {
+        // macOS can put TMPDIR under /var, a symlink to /private/var.
+        // Resolve the test fixture's parent before safe_path checks every ancestor.
+        tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn share_cleanup_rejects_a_symlinked_ancestor() {
+        let dir = ownership_dir();
+        let real = dir.path().join("real");
+        let link = dir.path().join("link");
+        fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let entries = [entry("item")];
+        let stop = Mutex::new(false);
+        assert!(reserve(&legacy(&link), &entries, &stop).is_empty());
+        assert!(!real.join("item").exists());
+        assert_eq!(reserve(&legacy(&real), &entries, &stop).len(), 1);
+    }
+
     #[test]
     fn share_cleanup_respects_cancellation_selection_and_ownership() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = ownership_dir();
         let root = dir.path();
         let mut s = legacy(root);
         fs::write(root.join("old"), b"keep").unwrap();
@@ -322,7 +343,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn share_actions_release_real_finished_torrents() {
         for end in [ShareEnd::Stop, ShareEnd::Remove, ShareEnd::RemoveWithFiles] {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = ownership_dir();
             let root = dir.path().join("data");
             let seed = dir.path().join("seed");
             fs::create_dir(&seed).unwrap();
@@ -348,6 +369,7 @@ mod tests {
                 &sdl_torrent::files_from_bytes(&meta).unwrap(),
                 &Mutex::new(false),
             );
+            assert_eq!(s.owned.len(), 1, "expected one reserved file in {root:?}");
             let path = s.owned[0].path.clone();
             fs::write(&path, b"data").unwrap();
             let t = Arc::new(

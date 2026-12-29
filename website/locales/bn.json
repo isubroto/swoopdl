@@ -420,7 +420,7 @@
     "Follow torrent feeds. — Swoopdl": "টরেন্ট ফিড অনুসরণ করুন। — Swoopdl",
     "Review your feed and filtering settings carefully. Automatic additions should use sources you trust and destinations with enough disk space.": "আপনার ফিড ও ফিল্টারের সেটিংস মনোযোগ দিয়ে দেখুন। স্বয়ংক্রিয় সংযোজনের জন্য বিশ্বস্ত উৎস ও যথেষ্ট ডিস্কের জায়গাসম্পন্ন গন্তব্য ব্যবহার করা উচিত।",
     "On your schedule. — Swoopdl": "আপনার সময়সূচিতে। — Swoopdl",
-    "Create a queue for overnight downloads or a quieter part of your day. Review scheduled actions before enabling shutdown after a queue finishes.": "রাতে বা দিনের কম ব্যস্ত সময়ে ডাউনলোডের জন্য সারি তৈরি করুন। সারি শেষ হলে কম্পিউটার বন্ধ করার সুবিধা চালুর আগে নির্ধারিত কাজগুলো দেখে নিন।",
+    "Create a queue for overnight downloads or a quieter part of your day. On Windows, Options → Downloads lets you delay automatic pop-ups during fullscreen use, presentations and screen lock. Review scheduled actions before enabling shutdown after a queue finishes.": "রাতে বা দিনের কম ব্যস্ত সময়ে ডাউনলোডের জন্য সারি তৈরি করুন। উইন্ডোজে পূর্ণ পর্দা, উপস্থাপনা বা স্ক্রিন লকের সময় স্বয়ংক্রিয় পপ-আপ পিছিয়ে দিতে অপশন থেকে ডাউনলোড বেছে নিন। সারি শেষ হলে কম্পিউটার বন্ধ করার সুবিধা চালুর আগে নির্ধারিত কাজগুলো দেখে নিন।",
     "Run without a desktop. — Swoopdl": "ডেস্কটপ ছাড়াই চালান। — Swoopdl",
     "Headless and container operation require configuration. Review storage paths, permissions, network exposure, and authentication before starting the service.": "হেডলেস ও কনটেইনারে চালাতে কনফিগারেশন প্রয়োজন। সেবা শুরু করার আগে স্টোরেজের পথ, অনুমতি, নেটওয়ার্কে উন্মুক্ততা ও পরিচয় যাচাইয়ের ব্যবস্থা দেখুন।",
     "Leave room for everything else. — Swoopdl": "বাকি কাজের জন্য সুযোগ রাখুন। — Swoopdl",

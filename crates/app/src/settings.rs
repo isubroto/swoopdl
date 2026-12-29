@@ -154,6 +154,7 @@ pub struct Settings {
     pub balance_by_speed: bool,
     /// Show the "Download complete" dialog (Options → Downloads).
     pub show_complete: bool,
+    pub hold_popups: bool,
     /// List right-click → On Double click: Open (true) or Properties (IDM default).
     pub double_click_open: bool,
     /// Ask before deleting downloads ("Don't show this dialog again" clears it).
@@ -498,6 +499,7 @@ impl Default for Settings {
             many_connections: false,
             balance_by_speed: true,
             show_complete: true,
+            hold_popups: true,
             double_click_open: false,
             confirm_delete: true,
             delete_files_too: false,

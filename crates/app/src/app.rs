@@ -516,6 +516,11 @@ pub struct App {
     update_checked_this_run: Option<i64>,
     progress: Vec<Progress>,
     complete: Vec<Complete>,
+    hold: crate::hold::Hold,
+    copied_links: std::collections::VecDeque<(u64, ipc::Command)>,
+    link_number: u64,
+    manual_complete: std::collections::HashSet<u64>,
+    updates_auto: bool,
     settings: Settings,
     speed_settings: Option<dialogs::SpeedSettings>,
     scheduler: Option<crate::scheduler::Scheduler>,
@@ -1206,6 +1211,11 @@ impl App {
             kept_answers: Default::default(),
             progress: Vec::new(),
             complete: Vec::new(),
+            hold: crate::hold::Hold::new(settings.hold_popups),
+            copied_links: Default::default(),
+            link_number: 0,
+            manual_complete: Default::default(),
+            updates_auto: false,
             settings,
             speed_settings: None,
             scheduler: None,
@@ -1926,6 +1936,7 @@ impl App {
                         let old = old.clone();
                         move || remove_files_of(&old, complete)
                     });
+        self.manual_complete.remove(&id);
                     self.complete.retain(|c| c.id != id);
                     self.delete(id);
                 }
@@ -3549,6 +3560,9 @@ impl App {
                     .removed(item, chrono::Local::now().date_naive());
             }
             self.items.retain(|i| i.id != id);
+            self.complete.retain(|c| c.id != id);
+            self.manual_complete.remove(&id);
+            self.archive_prompts.retain(|p| p.id != id);
             for q in &mut self.queues {
                 q.items.retain(|i| *i != id);
             }
@@ -3949,6 +3963,7 @@ impl App {
     /// never written; on by default.
     fn watch_clipboard(&mut self, ctx: &egui::Context) {
         if !self.settings.clipboard_autostart {
+            self.copied_links.clear();
             self.clip_seen = None;
             return;
         }
@@ -3994,7 +4009,8 @@ impl App {
                 url: Some(text),
                 ..Default::default()
             };
-            self.handle_command(cmd, ctx);
+            self.link_number = self.link_number.wrapping_add(1);
+            self.copied_links.push_back((self.link_number, cmd));
         }
     }
 
@@ -6702,6 +6718,7 @@ impl App {
             Cmd::Shortcuts => self.shortcuts = Some(crate::help::Shortcuts),
             Cmd::ReportProblem => crate::help::report_problem(),
             Cmd::CheckUpdates => {
+                self.updates_auto = false;
                 if self.updates.is_none() {
                     self.updates = Some(crate::help::Updates::check(&self.rt, ctx));
                 }
@@ -9238,6 +9255,10 @@ impl App {
             return;
         }
         if i.status == Status::Complete {
+            self.manual_complete.insert(id);
+            if self.complete.iter().any(|c| c.id == id) {
+                return;
+            }
             self.complete.push(Complete {
                 id,
                 url: i.url.to_string(),
@@ -10337,6 +10358,8 @@ impl App {
         if !self.can_redownload(id) {
             return;
         }
+        self.complete.retain(|c| c.id != id);
+        self.manual_complete.remove(&id);
         if self
             .file_refresh
             .as_ref()
@@ -10578,7 +10601,8 @@ impl App {
             self.auto_update = Some(crate::help::check(&self.rt, ctx));
         }
         if self.updates.is_some() {
-            if self.raise_updates && crate::dialogs::focus_when_shown(ctx, "updates") {
+            if self.raise_updates && !self.updates_auto
+                && crate::dialogs::focus_when_shown(ctx, "updates") {
                 self.raise_updates = false;
             }
         } else {
@@ -10603,6 +10627,7 @@ impl App {
             self.auto_update = None;
             if let (Ok(crate::help::Found::Newer(rel)), None) = (res, &self.updates) {
                 tracing::info!("update available: {}", rel.version);
+                self.updates_auto = true;
                 self.updates = Some(crate::help::Updates::found(rel));
                 self.raise_updates = true;
             }
@@ -10637,6 +10662,7 @@ impl App {
         if self.lang_picker.is_none()
             && self.settings.language_asked
             && !self.settings.helpers_asked
+            && self.hold.lets(crate::hold::PopUp::Helpers, Instant::now())
         {
             self.settings.helpers_asked = true;
             self.dirty = true;
@@ -10659,6 +10685,7 @@ impl App {
             && self.helpers.is_none()
             && self.settings.language_asked
             && !self.extension_weighed
+            && self.hold.lets(crate::hold::PopUp::Extension, Instant::now())
         {
             self.extension_weighed = true;
             if crate::extension::worth_asking(&self.settings) {
@@ -10683,7 +10710,10 @@ impl App {
         }
         let mut weekly = self.settings.update_check;
         let mut close_for_update = false;
-        if let Some(d) = &mut self.updates {
+        if let Some(d) = &mut self.updates
+            && (!self.updates_auto || self.hold.lets(crate::hold::PopUp::Update, Instant::now()))
+        {
+            self.updates_auto = false;
             match d.show(ctx, &self.rt, &mut weekly) {
                 Outcome::Open => {}
                 // Update now: the new copy is going in place; SDL saves and closes for it.
@@ -10714,6 +10744,17 @@ impl App {
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
+        use crate::hold::PopUp;
+        let now = Instant::now();
+        self.hold.on = self.settings.hold_popups;
+        self.hold.begin(now, crate::hold::system);
+        if let Some(&(number, _)) = self.copied_links.front()
+            && self.hold.lets(PopUp::CopiedLink(number), now)
+            && let Some((_, cmd)) = self.copied_links.pop_front()
+        {
+            self.handle_command(cmd, ctx);
+            ctx.request_repaint();
+        }
         if let Some(remote) = &self.remote {
             self.sender.show(ctx, remote, &self.items);
         }
@@ -10827,11 +10868,14 @@ impl App {
             }
         }
         if let Some(d) = &mut self.extracts.needs_7zip
+            && self.hold.lets(PopUp::SevenZip, now)
             && !matches!(d.show(ctx), Outcome::Open)
         {
             self.extracts.needs_7zip = None;
         }
-        if let Some(d) = &mut self.extracts.ask {
+        if let Some(d) = &mut self.extracts.ask
+            && self.hold.lets(PopUp::ArchivePassword, now)
+        {
             match d.show(ctx) {
                 Outcome::Open => {}
                 Outcome::Closed => self.extracts.answer(None),
@@ -10895,7 +10939,10 @@ impl App {
                 }
             }
         }
-        if let Some(mut prompt) = self.archive_prompts.pop_front() {
+        if let Some(prompt) = self.archive_prompts.front()
+            && self.hold.lets(PopUp::ArchiveDamaged(prompt.id), now)
+            && let Some(mut prompt) = self.archive_prompts.pop_front()
+        {
             match prompt.dialog.show(ctx) {
                 Outcome::Open => self.archive_prompts.push_front(prompt),
                 Outcome::Closed => {}
@@ -11039,6 +11086,7 @@ impl App {
             }
         }
         if let Some(n) = &mut self.limit_notice
+            && self.hold.lets(PopUp::LimitReached, now)
             && !matches!(n.show(ctx), Outcome::Open)
         {
             self.limit_notice = None;
@@ -11557,11 +11605,25 @@ impl App {
                 }
             }
         }
+        self.show_completions(ctx, now);
+        self.hold.end();
+        if let Some(after) = self.hold.next_pass(Instant::now()) {
+            ctx.request_repaint_after(after);
+        }
+    }
+
+    fn show_completions(&mut self, ctx: &egui::Context, now: Instant) {
+        use crate::hold::PopUp;
         let mut keep = Vec::new();
         for mut c in std::mem::take(&mut self.complete) {
+            if !self.manual_complete.contains(&c.id) && !self.hold.lets(PopUp::Complete(c.id), now) {
+                keep.push(c);
+                continue;
+            }
             match c.show(ctx) {
                 Outcome::Open => keep.push(c),
                 Outcome::Done(()) | Outcome::Closed => {
+                    self.manual_complete.remove(&c.id);
                     if c.dont_show {
                         self.settings.show_complete = false;
                         self.dirty = true;
@@ -12019,6 +12081,74 @@ mod queue_add_tests {
 
     fn isolated(run: impl FnOnce(&mut App, &std::path::Path)) {
         isolated_with_runtime(|app, dir, _| run(app, dir));
+    }
+
+    #[test]
+    fn hold_settings_round_trip_and_cancel_preserves_partial_file() {
+        isolated(|app, dir| {
+            use crate::hold::{PopUp, Says, Busy};
+            let path = dir.join("settings.json");
+            assert!(app.settings.hold_popups);
+            app.settings.hold_popups = false;
+            std::fs::write(&path, serde_json::to_vec(&app.settings).unwrap()).unwrap();
+            let saved: crate::settings::Settings =
+                serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            assert!(!saved.hold_popups);
+            let now = Instant::now();
+            app.hold.begin(now, || Says::Busy(Busy::Away));
+            assert!(!app.hold.lets(PopUp::Complete(1), now));
+            app.hold.end();
+            app.hold.begin(now, || Says::Free);
+            app.hold.end();
+            assert_eq!(app.hold.waiting(), 0);
+            assert_eq!(std::fs::read(dir.join("partial.bin")).unwrap(), b"partial");
+        });
+    }
+
+    #[test]
+    fn hold_completion_until_unlock_then_remove_without_deleting_data() {
+        isolated(|app, dir| {
+            use crate::hold::{Busy, LOOK_EVERY, SETTLE, Says};
+            let path = dir.join("done.bin");
+            let size = 8192;
+            std::fs::write(&path, [37; 8192]).unwrap();
+            let mut item = Item::new(
+                2,
+                "http://127.0.0.1:1/done.bin".parse().unwrap(),
+                path.clone(),
+                Category::of("done.bin"),
+            );
+            item.status = Status::Complete;
+            item.size = Some(size);
+            app.complete.push(Complete {
+                id: 2,
+                url: item.url.to_string(),
+                path: path.clone(),
+                size,
+                dont_show: false,
+                notices: item.completion_notices(),
+                seen: false,
+            });
+            app.items.push(item);
+            let ctx = egui::Context::default();
+            let start = Instant::now();
+            for (elapsed, state, waiting) in [
+                (Duration::ZERO, Says::Busy(Busy::Away), 1),
+                (LOOK_EVERY, Says::Free, 1),
+                (LOOK_EVERY + SETTLE, Says::Free, 0),
+            ] {
+                let now = start + elapsed;
+                app.hold.begin(now, || state);
+                let mut output = ctx.run_ui(Default::default(), |ui| app.show_completions(ui.ctx(), now));
+                output.textures_delta.clear();
+                app.hold.end();
+                assert_eq!(app.hold.waiting(), waiting);
+                assert_eq!(app.complete.len(), 1);
+            }
+            app.remove_download(2, false);
+            assert!(app.complete.is_empty());
+            assert_eq!(std::fs::read(path).unwrap(), [37; 8192]);
+        });
     }
 
     #[test]

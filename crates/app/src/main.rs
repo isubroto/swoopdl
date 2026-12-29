@@ -28,6 +28,7 @@ mod gallerydlg;
 mod cnl;
 mod grabber;
 mod headless;
+mod hold;
 mod help;
 mod helpers;
 mod huggingface;
@@ -428,7 +429,11 @@ fn app() -> eframe::Result {
     };
     let result = renderer::run("swoopdl", &plan, options, move |cc| {
         #[cfg(windows)]
-        win32::set_main_window(cc);
+        {
+            win32::set_main_window(cc);
+            let ctx = cc.egui_ctx.clone();
+            win32::watch_session_lock(move || ctx.request_repaint());
+        }
         scale::start(&cc.egui_ctx, z);
         let _ = window.set(cc.egui_ctx.clone());
         renderer::test_slow_start();

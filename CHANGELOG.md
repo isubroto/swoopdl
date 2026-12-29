@@ -4,6 +4,8 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+- Automatic download dialogs can wait during fullscreen use, Windows presentations and screen lock. Downloads continue. Pending dialogs appear in order when you return. Turn this off under **Options → Downloads**. Windows uses shell and session signals. Linux uses X11 fullscreen state and logind when available.
+
 - Choose **Tasks → Mini mode** to hide the main window and watch active downloads in a resizable list. Pause, resume or cancel individual transfers. Cancel keeps partial files and download history. The window remembers its size and **Stay on top** setting. Closing it restores the hidden main window. On Wayland the main window minimizes.
 
 - View now has a Preview pane for the selected download. See file details and finished image thumbnails. Play a temporary sample of a running file or native HLS/DASH transfer in your default player. Play again for newer data. Samples use up to 128 MiB of temporary space and include only the first track of split streams.

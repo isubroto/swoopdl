@@ -1701,20 +1701,13 @@ impl OptionsDialog {
             false,
         );
         settings_card(ui, o, 880.0, 125.0);
-        winui::text_font(
-            &p,
-            winui::segoe(),
-            o.x + 32.0,
-            o.y + 910.0,
-            crate::i18n::t("Customize \"Download progress\" dialog"),
-            LIGHT_DISABLED(),
-        );
-        winui::button_light(
+        fluent_setting(
             ui,
-            r(o, 548.0, 890.0, 112.0, 34.0),
-            "Edit...",
-            ButtonKind::Disabled,
-            false,
+            pos2(o.x + 16.0, o.y + 882.0),
+            &mut s.hold_popups,
+            "Delay automatic pop-ups",
+            "Wait during fullscreen use, presentations and screen lock.",
+            true,
         );
         winui::text_font(
             &p,
@@ -1757,21 +1750,12 @@ impl OptionsDialog {
         // Edit... as wide as its label in this language (#192), its caption before it.
         let (edit_x, edit_w) =
             winui::buttons_to_right(&p, 392.0, 0.0, &[("Edit...", 73.0)], 160.0)[0];
-        winui::text_right(
-            &p,
-            o.x + edit_x - 13.0,
-            o.y + 104.0,
-            crate::i18n::t("Customize \"Download progress\" dialog"),
-            LIGHT_DISABLED(),
-        );
-        // The progress dialog customisation dialog is not built yet.
-        winui::button_light(
+        winui::checkbox_light(
             ui,
-            r(o, edit_x, 89.0, edit_w, 21.0),
-            // i18n: verb: edit the item
-            "Edit...",
-            ButtonKind::Disabled,
-            false,
+            o + vec2(24.0, 94.0),
+            &mut s.hold_popups,
+            "Delay pop-ups during fullscreen, presentations or lock",
+            true,
         );
         winui::checkbox_light(
             ui,

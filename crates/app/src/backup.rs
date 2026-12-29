@@ -34,6 +34,10 @@ macro_rules! portable_fields {
     };
 }
 
+fn default_hold_popups() -> bool {
+    true
+}
+
 fn default_balance_by_speed() -> bool {
     true
 }
@@ -50,6 +54,8 @@ portable_fields!(Preferences, Settings {
     #[serde(default = "default_balance_by_speed")]
     balance_by_speed: bool,
     show_complete: bool,
+        #[serde(default = "default_hold_popups")]
+        hold_popups: bool,
     double_click_open: bool,
     confirm_delete: bool,
     delete_files_too: bool,

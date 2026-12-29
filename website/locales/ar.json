@@ -319,7 +319,7 @@
     "Follow torrent feeds. — Swoopdl": "تابع موجزات التورنت. — Swoopdl",
     "Review your feed and filtering settings carefully. Automatic additions should use sources you trust and destinations with enough disk space.": "راجع إعدادات الموجز والتصفية بعناية. ينبغي أن تستخدم الإضافات التلقائية مصادر تثق بها ووجهات بها مساحة كافية على القرص.",
     "On your schedule. — Swoopdl": "وفق جدولك. — Swoopdl",
-    "Create a queue for overnight downloads or a quieter part of your day. Review scheduled actions before enabling shutdown after a queue finishes.": "أنشئ قائمة انتظار للتنزيل ليلًا أو في وقت أكثر هدوءًا من يومك. راجع الإجراءات المجدولة قبل تفعيل إيقاف تشغيل الحاسوب بعد اكتمال القائمة.",
+    "Create a queue for overnight downloads or a quieter part of your day. On Windows, Options → Downloads lets you delay automatic pop-ups during fullscreen use, presentations and screen lock. Review scheduled actions before enabling shutdown after a queue finishes.": "أنشئ قائمة انتظار للتنزيل ليلًا أو في وقت أكثر هدوءًا من يومك. في Windows، افتح «الخيارات» ثم «التنزيلات» لتأجيل النوافذ المنبثقة التلقائية أثناء العرض بملء الشاشة أو تقديم العروض أو قفل الشاشة. راجع الإجراءات المجدولة قبل تفعيل إيقاف تشغيل الحاسوب بعد اكتمال القائمة.",
     "Run without a desktop. — Swoopdl": "شغّل التطبيق دون واجهة رسومية. — Swoopdl",
     "Headless and container operation require configuration. Review storage paths, permissions, network exposure, and authentication before starting the service.": "يتطلب التشغيل دون واجهة رسومية أو داخل حاوية إجراء إعدادات. راجع مسارات التخزين والأذونات والإتاحة عبر الشبكة والمصادقة قبل تشغيل الخدمة.",
     "Leave room for everything else. — Swoopdl": "أفسح المجال لكل شيء آخر. — Swoopdl",

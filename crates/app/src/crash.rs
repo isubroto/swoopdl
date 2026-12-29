@@ -13,12 +13,12 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use sdl_crash::client::Reporter;
-use sdl_crash::protocol::{AppState, Busy, Freeze, Panic, Session};
+use sdl_crash::protocol::{AppState, Busy, Freeze, FreezePhase, Panic, Session};
 
 /// A frame running this long is a freeze (Windows calls a window "Not responding" after 5 s).
 pub const FREEZE_AFTER: Duration = Duration::from_secs(8);
@@ -27,14 +27,9 @@ static REPORTER: OnceLock<Arc<Reporter>> = OnceLock::new();
 /// The session as sent, to send again when it learns more (what draws).
 static SESSION: std::sync::Mutex<Option<Session>> = std::sync::Mutex::new(None);
 static EPOCH: OnceLock<Instant> = OnceLock::new();
-/// When the current stretch of a frame started (ms since EPOCH, + 1); 0 between them.
+/// When the current stretch started (ms since EPOCH, + 1), with its phase in the low bit.
+/// Zero between stretches.
 static FRAME_START: AtomicU64 = AtomicU64::new(0);
-/// Which stretch that is ([`LOGIC`] or [`UI`]), for the log.
-static PART: AtomicU8 = AtomicU8::new(UI);
-const LOGIC: u8 = 0;
-const UI: u8 = 1;
-/// A freeze was reported and the window hasn't answered since.
-static FROZEN: AtomicBool = AtomicBool::new(false);
 /// A panic was reported: later ones (a burst on worker threads) are logged, not dumped again.
 static PANICKED: AtomicBool = AtomicBool::new(false);
 /// The window thread (the dump's id for it; 0 where it can't be known).
@@ -138,26 +133,20 @@ fn hook_panics() {
 }
 
 /// The window thread starts a timed stretch.
-fn stretch_begin(part: u8) {
-    PART.store(part, Ordering::Relaxed);
-    FRAME_START.store(now_ms() + 1, Ordering::Release);
+fn stretch_begin(phase: FreezePhase) {
+    let start = ((now_ms() + 1) << 1) | u64::from(phase == FreezePhase::Ui);
+    FRAME_START.store(start, Ordering::Release);
 }
 
 /// The stretch ended: no freeze (or no more of one).
 fn stretch_end() {
     FRAME_START.store(0, Ordering::Release);
-    if FROZEN.swap(false, Ordering::AcqRel) {
-        tracing::warn!("the window answers again");
-        if let Some(r) = REPORTER.get() {
-            r.recovered();
-        }
-    }
 }
 
 /// The window starts a frame's logic (top of `App::logic`): commands that came in and the clock.
 /// egui runs it every frame, and alone while the main window is minimized (#202).
 pub fn logic_begin() {
-    stretch_begin(LOGIC);
+    stretch_begin(FreezePhase::Logic);
 }
 
 /// The frame's logic is done (end of `App::logic`); its UI, when egui runs one, follows at once.
@@ -167,7 +156,7 @@ pub fn logic_end() {
 
 /// The window starts drawing a frame (top of `App::ui`).
 pub fn frame_begin() {
-    stretch_begin(UI);
+    stretch_begin(FreezePhase::Ui);
 }
 
 /// The window finished a frame: no freeze; windows opened or closed since the last are logged.
@@ -243,7 +232,7 @@ fn watchdog() {
     let mut last = now_ms();
     // Frames that started before this are past a sleep: judged from `awake_from` instead.
     let mut awake_from = 0u64;
-    let mut reported_frame = 0u64;
+    let mut reported_frame = None;
     let ui = UI_THREAD.get().copied().unwrap_or(0);
     // The window thread's use when this tick first saw the current frame: (frame, ms, use).
     let mut seen: Option<(u64, u64, Option<Usage>)> = None;
@@ -256,28 +245,35 @@ fn watchdog() {
         }
         last = now;
         let start = FRAME_START.load(Ordering::Acquire);
-        if start == 0 || start == reported_frame {
+        // Keep freeze and recovery messages in order, even if the window answers while
+        // the monitor takes the dump. Send both messages from the watchdog.
+        if let Some(reported) = reported_frame {
+            if start == reported {
+                continue;
+            }
+            reported_frame = None;
+            tracing::warn!("the window answers again");
+            if let Some(r) = REPORTER.get() {
+                r.recovered();
+            }
+        }
+        if start == 0 {
+            seen = None;
             continue;
         }
         if seen.is_none_or(|(frame, _, _)| frame != start) {
             seen = Some((start, now, usage(ui)));
         }
-        let since = (start - 1).max(awake_from);
+        let since = ((start >> 1) - 1).max(awake_from);
         let ran = now.saturating_sub(since);
         if ran < FREEZE_AFTER.as_millis() as u64 {
             continue;
         }
-        reported_frame = start;
-        FROZEN.store(true, Ordering::Release);
-        tracing::error!(
-            "the window stopped responding ({} s into a frame, in its {})",
-            ran / 1000,
-            if PART.load(Ordering::Relaxed) == LOGIC {
-                "logic"
-            } else {
-                "UI"
-            }
-        );
+        let phase = if start & 1 == 0 {
+            FreezePhase::Logic
+        } else {
+            FreezePhase::Ui
+        };
         let busy = seen.and_then(|(_, at, before)| {
             let (before, after) = (before?, usage(ui)?);
             Some(Busy {
@@ -289,6 +285,15 @@ fn watchdog() {
                     .map(|(b, a)| a.saturating_sub(b)),
             })
         });
+        if FRAME_START.load(Ordering::Acquire) != start {
+            continue;
+        }
+        reported_frame = Some(start);
+        tracing::error!(
+            "the window stopped responding ({} s into a frame, in its {})",
+            ran / 1000,
+            phase.label()
+        );
         if let Some(b) = busy {
             tracing::warn!(
                 "the window thread ran {} of {} ms meanwhile ({:?} page faults)",
@@ -297,13 +302,14 @@ fn watchdog() {
                 b.faults
             );
         }
-        sdl_crash::logs::flush(LOG_FOR_A_REPORT);
+        // Capture before waiting on disk I/O: a short freeze can end during a log flush.
         if let Some(r) = REPORTER.get() {
             r.freeze(&Freeze {
                 ui_thread: ui,
                 main: true,
                 seconds: ran / 1000,
                 busy,
+                phase: Some(phase),
             });
             dump_now();
         }

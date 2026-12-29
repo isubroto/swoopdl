@@ -17,10 +17,10 @@ const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 // Opt in field by field. Serializing Settings directly would invoke credential storage.
 macro_rules! portable_fields {
-    ($name:ident, $source:ty { $($field:ident: $ty:ty),* $(,)? }) => {
+    ($name:ident, $source:ty { $( $(#[$attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
         #[derive(Serialize, Deserialize)]
         #[serde(deny_unknown_fields)]
-        struct $name { $($field: $ty),* }
+        struct $name { $($(#[$attr])* $field: $ty),* }
 
         impl $name {
             fn capture(source: &$source) -> Self {
@@ -34,6 +34,14 @@ macro_rules! portable_fields {
     };
 }
 
+fn default_hold_popups() -> bool {
+    true
+}
+
+fn default_balance_by_speed() -> bool {
+    true
+}
+
 portable_fields!(Preferences, Settings {
     speed_limit_on: bool,
     speed_limit_kb: u64,
@@ -43,11 +51,17 @@ portable_fields!(Preferences, Settings {
     global_only_active: bool,
     max_connections: u32,
     many_connections: bool,
+    #[serde(default = "default_balance_by_speed")]
+    balance_by_speed: bool,
     show_complete: bool,
+        #[serde(default = "default_hold_popups")]
+        hold_popups: bool,
     double_click_open: bool,
     confirm_delete: bool,
     delete_files_too: bool,
     show_categories: bool,
+    #[serde(default)]
+    show_preview: bool,
     compact_workspace: bool,
     compact_rows: bool,
     dark_mode_support: bool,
@@ -84,6 +98,8 @@ portable_fields!(Preferences, Settings {
     torrent_keep_sharing: bool,
     torrent_dht: bool,
     torrent_lsd: bool,
+    torrent_encryption: sdl_torrent::Encryption,
+    torrent_web_seeds: bool,
     torrent_stop_idle: bool,
     torrent_upload_on: bool,
     torrent_upload_kb: u64,
@@ -331,6 +347,20 @@ impl Backup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speed_balancing_survives_backup_and_defaults_on_for_older_settings() {
+        let settings: Settings = serde_json::from_str("{}").unwrap();
+        assert!(settings.balance_by_speed);
+        let mut prefs = Preferences::capture(&settings);
+        prefs.balance_by_speed = false;
+        let mut json = serde_json::to_value(prefs).unwrap();
+        let restored: Preferences = serde_json::from_value(json.clone()).unwrap();
+        assert!(!restored.balance_by_speed);
+        json.as_object_mut().unwrap().remove("balance_by_speed");
+        let legacy: Preferences = serde_json::from_value(json).unwrap();
+        assert!(legacy.balance_by_speed);
+    }
 
     #[test]
     fn backup_keeps_credentials_and_download_ids_on_their_original_machine() {

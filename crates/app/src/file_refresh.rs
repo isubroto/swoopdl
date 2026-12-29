@@ -43,9 +43,11 @@ pub fn eligible(item: &Item) -> bool {
         && matches!(item.url.scheme(), "http" | "https")
         && !sdl_engine::sites::gdrive::is_drive_host(&item.url)
         && item.site.is_none()
+        && !item.backup_history_only
         && item.huggingface.is_none()
         && item.video.is_none()
         && item.gallery.is_none()
+        && item.zip_pick.is_none()
         && item.torrent.is_none()
         && item.remote.is_none()
         && item.login.is_none()

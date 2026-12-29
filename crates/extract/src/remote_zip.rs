@@ -22,17 +22,45 @@ struct Source {
     client: Client,
     url: Url,
     headers: HeaderMap,
+    retries: u32,
+    delay: std::time::Duration,
+    global: Option<Arc<sdl_engine::limiter::Limiter>>,
+    queue: Option<Arc<sdl_engine::limiter::Limiter>>,
 }
 
 impl Source {
+    async fn retry<T, F: Future<Output = io::Result<T>>>(
+        &self,
+        mut work: impl FnMut() -> F,
+    ) -> io::Result<T> {
+        for _ in 0..self.retries {
+            match work().await {
+                Err(error) if error.kind() == io::ErrorKind::ConnectionAborted => {
+                    tokio::time::sleep(self.delay).await
+                }
+                result => return result,
+            }
+        }
+        work().await
+    }
+
     async fn request(&self, start: u64, end: u64) -> io::Result<Response> {
-        self.client
+        let response = self
+            .client
             .get(self.url.clone())
             .headers(self.headers.clone())
             .header(header::RANGE, format!("bytes={start}-{end}"))
             .send()
             .await
-            .map_err(|err| io::Error::other(err.without_url()))
+            .map_err(|err| io::Error::new(io::ErrorKind::ConnectionAborted, err.without_url()))?;
+        if response.status().is_server_error() || response.status() == StatusCode::TOO_MANY_REQUESTS
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                format!("HTTP {}", response.status()),
+            ));
+        }
+        Ok(response)
     }
 }
 
@@ -84,7 +112,7 @@ async fn range_body(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|err| io::Error::other(err.without_url()))?
+        .map_err(|err| io::Error::new(io::ErrorKind::ConnectionAborted, err.without_url()))?
     {
         if chunk.len() > len - bytes.len() {
             return Err(invalid());
@@ -92,7 +120,10 @@ async fn range_body(
         bytes.extend_from_slice(&chunk);
     }
     if bytes.len() != len {
-        return Err(invalid());
+        return Err(io::Error::new(
+            io::ErrorKind::ConnectionAborted,
+            "Incomplete ZIP range.",
+        ));
     }
     Ok((size, bytes))
 }
@@ -128,8 +159,12 @@ async fn open_source(
             client,
             url: url.clone(),
             headers: headers.clone(),
+            retries: options.max_retries,
+            delay: options.retry_delay,
+            global: options.global.clone(),
+            queue: options.queue_limit.clone(),
         };
-        let response = source.request(0, 0).await?;
+        let response = source.retry(|| source.request(0, 0)).await?;
         if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
             let next = response
                 .headers()
@@ -165,6 +200,7 @@ struct RangeReader {
     cache: Vec<u8>,
     listing: Arc<AtomicBool>,
     listed_bytes: u64,
+    limit: Arc<sdl_engine::limiter::Limiter>,
     rt: Handle,
     cancel: CancellationToken,
 }
@@ -204,13 +240,16 @@ impl Read for RangeReader {
                 tokio::select! {
                     _ = self.cancel.cancelled() => Err(cancelled()),
                     result = async {
-                        let response = self.source.request(start, end).await?;
-                        if let Some((name, value)) = &self.validator
-                            && response.headers().get(name).is_some_and(|actual| actual != value)
-                        {
-                            return Err(io::Error::other("The ZIP changed while it was open. Open Preview again."));
-                        }
-                        range_body(response, start, end, Some(self.size)).await.map(|(_, bytes)| bytes)
+                        self.source.retry(|| async {
+                            for limit in [Some(&self.limit),self.source.global.as_ref(),self.source.queue.as_ref()].into_iter().flatten() {
+                                limit.acquire(end-start+1).await;
+                            }
+                            let response=self.source.request(start,end).await?;
+                            if let Some((name,value))=&self.validator && response.headers().get(name).is_some_and(|actual|actual!=value) {
+                                return Err(io::Error::other("The ZIP changed while it was open. Open Preview again."));
+                            }
+                            range_body(response,start,end,Some(self.size)).await.map(|(_,bytes)| bytes)
+                        }).await
                     } => result,
                 }
             })?;
@@ -242,6 +281,7 @@ pub struct Entry {
     pub name: String,
     pub size: u64,
     pub downloadable: bool,
+    pub crc32: u32,
 }
 
 /// Open an HTTP ZIP and read its directory. Call from a blocking worker on `rt`.
@@ -251,6 +291,18 @@ pub fn list(
     headers: HeaderMap,
     options: Options,
     cancel: CancellationToken,
+) -> Result<(Archive, Vec<Entry>), String> {
+    let limit = Arc::new(sdl_engine::limiter::Limiter::new(options.speed_limit));
+    list_limited(rt, url, headers, options, cancel, limit)
+}
+
+pub fn list_limited(
+    rt: Handle,
+    url: Url,
+    headers: HeaderMap,
+    options: Options,
+    cancel: CancellationToken,
+    limit: Arc<sdl_engine::limiter::Limiter>,
 ) -> Result<(Archive, Vec<Entry>), String> {
     let opened = rt
         .block_on(async {
@@ -271,6 +323,7 @@ pub fn list(
         cache: Vec::new(),
         listing: listing.clone(),
         listed_bytes: 0,
+        limit,
         rt,
         cancel,
     })
@@ -287,6 +340,7 @@ pub fn list(
                 index,
                 name,
                 size: file.size(),
+                crc32: file.crc32(),
                 downloadable: file.is_file() && !file.encrypted(),
             })
         })
@@ -301,6 +355,28 @@ pub fn save(
     index: usize,
     path: &Path,
     cancel: &CancellationToken,
+) -> Result<(), String> {
+    write_entry(archive, index, path, cancel, true, |_| {})
+}
+
+/// Publish a selected entry only if its name is still free.
+pub fn save_new(
+    archive: &mut Archive,
+    index: usize,
+    path: &Path,
+    cancel: &CancellationToken,
+    progress: impl FnMut(u64),
+) -> Result<(), String> {
+    write_entry(archive, index, path, cancel, false, progress)
+}
+
+fn write_entry(
+    archive: &mut Archive,
+    index: usize,
+    path: &Path,
+    cancel: &CancellationToken,
+    replace: bool,
+    mut progress: impl FnMut(u64),
 ) -> Result<(), String> {
     let mut entry = archive.0.by_index(index).map_err(|err| err.to_string())?;
     if !entry.is_file() || entry.encrypted() {
@@ -330,6 +406,7 @@ pub fn save(
             }
             temp.write_all(&buffer[..count])?;
             written += count as u64;
+            progress(written);
         }
         if written != size {
             return Err(io::Error::other(
@@ -339,7 +416,15 @@ pub fn save(
         if cancel.is_cancelled() {
             return Err(cancelled());
         }
-        temp.persist(path)?;
+        temp.as_file().sync_all()?;
+        if cancel.is_cancelled() {
+            return Err(cancelled());
+        }
+        if replace {
+            temp.persist(path)?;
+        } else {
+            temp.persist_noclobber(path)?;
+        }
         Ok(())
     })();
     result.map_err(|err| err.to_string())

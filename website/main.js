@@ -57,8 +57,8 @@
 
   var previews = {
     files: { icon: 'folder', label: 'Ready for the next thing', title: 'Weekend collection.zip', description: 'A big file. A little more control.', stat: '68% downloaded', meta: 'Resume supported', note: 'Your progress stays with you.' },
-    torrents: { icon: 'torrent', label: 'All the pieces, together', title: 'Linux desktop.iso', description: 'Choose the files you want to keep.', stat: '68% downloaded', meta: 'Torrent download', note: 'Pick files. Follow peers and pieces.' },
-    video: { icon: 'video', label: 'From a page to your collection', title: 'A little inspiration.mp4', description: 'Choose an available format and quality.', stat: '68% downloaded', meta: 'Video + audio', note: 'Supported links, with yt-dlp integration.' }
+    torrents: { icon: 'torrent', label: 'All the pieces, together', title: 'Linux desktop.iso', description: 'Set priorities for files and folders.', stat: '68% downloaded', meta: 'Torrent download', note: 'Choose Normal, High, or Maximum. Skip files you don’t need.' },
+    video: { icon: 'video', label: 'From a page to your collection', title: 'A little inspiration.mp4', description: 'Choose an available format and quality. If a playlist stops early, see how many videos were listed and the last warning from yt-dlp, when available.', stat: '68% downloaded', meta: 'Video + audio', note: 'With no adapter selected, No proxy/socks bypasses inherited proxies for yt-dlp and gallery-dl.' }
   };
   var tabGroup = document.querySelector('[data-tabs]');
   if (tabGroup) {

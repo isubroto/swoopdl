@@ -1,0 +1,38 @@
+TOPIC:read upstream-code-reuse.md and work on Defer pop-ups during fullscreen use, presentations, or screen lock.
+Reference: https://github.com/anefzaoui/misterdownloadmanager ("mdm")
+
+TOKEN RULES (follow strictly)
+
+- Don't read whole files or dirs. Use `rg`/`grep -n` to locate, then read only the needed line ranges.
+- Fetch mdm once: `git clone --depth 1` to .tmp/mdm-ref (skip if it exists). Read only mirror/segment/download-related files. If you can't get it, stop and list the mdm files you need.
+- Don't re-read files you already read or just edited.
+- Batch edits. No explanatory prose between tool calls.
+- Run quiet and trim output:
+  `cargo test -q 2>&1 | tail -40`
+  `cargo clippy -q -- -D warnings 2>&1 | tail -40`
+  frontend build: `... 2>&1 | tail -30`
+- Run only the affected tests while iterating (`cargo test -q <name>`). Run the full suite once at the end.
+- Max 3 fix attempts per failure, then stop and report it.
+- Final report ≤ 30 lines.
+
+1. PLAN (≤15 lines, then continue without waiting)
+   Scope, edge cases, files to touch.
+
+2. IMPLEMENT
+   - Copy from mdm, adapt to our architecture. Keep license headers. Check licenses of new deps.
+   - Rename mdm → sdl and misterdownloadmanager → swoopdl in copied code. Never depend on mdm.
+   - Handle errors, cancellation, retries, large files. Never corrupt or lose user data.
+   - Add the needed UI and settings.
+
+3. TEST
+   - Real files and scenarios, not only mocks: success, failure, interruption, edge cases.
+   - Regression test per fix. Never weaken or skip a test.
+   - Final: cargo test, cargo clippy -D warnings, frontend build.
+
+4. DOCS
+   - CHANGELOG.md → Unreleased.
+   - Website (sdl.isubroto.com.bd): list only what passed testing.
+   - upstream-code-reuse.md: if fully implemented, remove the gap.
+
+5. REPORT
+   Files changed, what was copied from mdm, test commands with actual results, known limitations. State anything untested or not working. Never claim an unrun test passed.

@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "Ainult subtiitrid"
+  },
   "name": {
     "message": "Swoopdl"
   },

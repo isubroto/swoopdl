@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "Samo podnapisi"
+  },
   "name": {
     "message": "Swoopdl"
   },

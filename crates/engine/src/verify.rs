@@ -168,12 +168,21 @@ fn strength(a: Algo) -> u8 {
 
 /// The file's hash with `algo` (reads the whole file; call off the async threads).
 pub fn digest(path: &Path, algo: Algo) -> std::io::Result<Vec<u8>> {
+    digest_while(path, algo, || Ok(()))
+}
+
+fn digest_while(
+    path: &Path,
+    algo: Algo,
+    check: impl Fn() -> std::io::Result<()>,
+) -> std::io::Result<Vec<u8>> {
     let mut f = std::fs::File::open(path)?;
     let mut buf = vec![0u8; 1 << 20];
     macro_rules! run {
         ($h:expr) => {{
             let mut h = $h;
             loop {
+                check()?;
                 let n = f.read(&mut buf)?;
                 if n == 0 {
                     break;
@@ -187,6 +196,7 @@ pub fn digest(path: &Path, algo: Algo) -> std::io::Result<Vec<u8>> {
         Algo::Crc32 => {
             let mut h = crc32fast::Hasher::new();
             loop {
+                check()?;
                 let n = f.read(&mut buf)?;
                 if n == 0 {
                     break;
@@ -205,6 +215,15 @@ pub fn digest(path: &Path, algo: Algo) -> std::io::Result<Vec<u8>> {
 /// Whether the file matches `hash`.
 pub fn matches(path: &Path, hash: &Hash) -> std::io::Result<bool> {
     Ok(digest(path, hash.algo)? == hash.value)
+}
+
+/// Like [`matches`], with a check before each read.
+pub fn matches_while(
+    path: &Path,
+    hash: &Hash,
+    check: impl Fn() -> std::io::Result<()>,
+) -> std::io::Result<bool> {
+    Ok(digest_while(path, hash.algo, check)? == hash.value)
 }
 
 mod hex_bytes {

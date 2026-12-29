@@ -848,6 +848,7 @@ impl VideoJob {
             events: Vec::new(),
             side_files: Vec::new(),
             sub_problems: Vec::new(),
+            preview: None,
         }));
         let (exe, ffmpeg, url, selector, dir, stem) = (
             exe.to_owned(),
@@ -1126,6 +1127,7 @@ mod tests {
                 events: Vec::new(),
                 side_files: Vec::new(),
                 sub_problems: Vec::new(),
+            preview: None,
             });
             let recording = Recording {
                 cache: cache.path(),
@@ -1359,6 +1361,7 @@ mod tests {
                 events: Vec::new(),
                 side_files: Vec::new(),
                 sub_problems: Vec::new(),
+            preview: None,
             });
             let recording = Recording {
                 cache: cache.path(),

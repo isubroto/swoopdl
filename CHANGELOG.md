@@ -4,7 +4,64 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 
 ## [Unreleased]
 
+- Automatic download dialogs can wait during fullscreen use, Windows presentations and screen lock. Downloads continue. Pending dialogs appear in order when you return. Turn this off under **Options → Downloads**. Windows uses shell and session signals. Linux uses X11 fullscreen state and logind when available.
+
+- Choose **Tasks → Mini mode** to hide the main window and watch active downloads in a resizable list. Pause, resume or cancel individual transfers. Cancel keeps partial files and download history. The window remembers its size and **Stay on top** setting. Closing it restores the hidden main window. On Wayland the main window minimizes.
+
+- View now has a Preview pane for the selected download. See file details and finished image thumbnails. Play a temporary sample of a running file or native HLS/DASH transfer in your default player. Play again for newer data. Samples use up to 128 MiB of temporary space and include only the first track of split streams.
+
+- Firefox now keeps downloads below your minimum size when the server sends `Content-Encoding: identity` and reports the file size.
+
+- **Download video** shows how many videos were listed and yt-dlp’s last warning when a playlist ends early, even on a successful exit. You can keep your selections and load more.
+
+- Keep sharing now checks completed torrents before contacting peers. Missing or changed files stop sharing until you choose Resume.
+
+- MCP assistants can open **Download video** for any HTTP or HTTPS page with `download_video`. Choose quality in the desktop app.
+- Add URL recognizes TikTok short links and Facebook shared reels and videos.
+
+- Choose **Subtitles only** in Download video or the browser video menu to save captions without downloading the video. Pick a language or let Swoopdl use your existing subtitle choice, then the app language, the video's language, or the first available track.
+
+- Before starting or resuming a download of known size, Swoopdl checks how much space active downloads still need on the same drive. The disk space warning includes those bytes and a single 128 MiB safety margin.
+
+- Right-click a torrent and choose **Torrent → Share limits** to set its own ratio, sharing time or idle time. The first limit reached stops sharing, removes the entry, or removes the entry and verified files created by SwoopDL. File removal requires confirmation when you select it.
+
+- Link Grabber now imports FTP folders and HTTP directory indexes. Choose the subfolder depth, review files by folder, then queue or start the selection.
+
 ### Added
+
+- Download statistics now show failures, unfinished removals, average speed and the share of outcomes that finished. View totals by day, host or category. Private downloads stay excluded. You can stop recording or clear the totals separately.
+
+- Parallel downloads now split the part expected to finish last and give faster connections more work. Turn off **Balance by speed** in Connection settings to split the largest remaining part equally.
+
+- Added experimental Mega-Debrid and TorBox accounts under **Options → Accounts**. Both unlock supported file-host links. TorBox also accepts magnets and torrents. Verified with local provider simulations and real file transfers. Paid accounts remain unverified.
+
+- Review plain and encrypted Click’n’Load 2 packages in Link Grabber. Enable **Options → Archives and Link grabber → Accept Click'n'Load from web pages**. Allow or block each site. Links stay unchecked until you add them.
+
+- Accept aria2 clients over HTTP and WebSocket at `/jsonrpc`. Enable **Options → Remote control → aria2 RPC** or start with `--headless --aria2 on`. The server requires a secret and defaults to loopback on port 6800.
+
+- Send a download to another Swoopdl computer on the local network. Enable Remote on the receiver, choose **Pair a device**, then use **Send to device** on the sender. Unfinished HTTP downloads share a link, torrents share a magnet, and finished files transfer in resumable chunks with SHA-256 verification. Cookies and request headers require opt-in.
+
+- Torrent settings can prefer, require or disable MSE/PE peer encryption. HTTP and HTTPS web seeds can supply verified pieces from torrent files and magnet links. The Peers tab shows encrypted connections and web seed activity.
+
+- In **Torrent settings**, choose a folder to watch for `.torrent` files. Review each torrent before adding it or enable automatic starts for a trusted folder. Clear the path to stop watching. SwoopDL leaves the original files in place.
+
+- Set Normal, High, or Maximum priority for individual torrent files or entire folders. Change priorities during a download from **Torrent files**. Uncheck files to skip them.
+
+- HTTP and HTTPS downloads now support ordered site rules for request headers, User-Agent, connections and proxy selection. Open Options > Connection > Site rules. The CLI reads saved rules on start and resume. Explicit CLI arguments take precedence.
+- Open File Properties > Connection on a stopped download to override those fields. Changing headers on a partial download requires a strong ETag or checksum. Keep secrets out of these plain-text fields.
+
+- Select several files in **Download File Info → Preview** for a remote ZIP. Download now or queue them as one job. Resume verifies saved files and restarts the interrupted entry. Existing files with conflicting contents stay untouched.
+
+- Stopped HTTP downloads now have a **Renew expired links from the Referer page** option in Properties. Enter the original page in Referer and resume. If a range request fails because the link expired, SwoopDL checks that page for a replacement on the file's original origin. Renewal requires a matching size and a strong ETag or a trusted SHA-256 or SHA-512 checksum.
+- Download parts of one HTTP(S) file from several verified mirrors at once. Add mirrors in Properties or import a Metalink with a trusted SHA-256 or SHA-512 checksum. Turn off parallel downloads in Properties to use mirrors only for failover.
+- Export and import MDM v1 `.mdmpart` files for supported direct downloads. MDM packages are unencrypted. Swoopdl discards embedded MDM sign-ins.
+- Protect direct `.sdlpart` packages with a passphrase. Private downloads require encryption. Cookies and supported request headers require opt-in on both computers and stay out of saved history.
+- Move stopped BitTorrent v1 downloads with their file selection and verified pieces. Import creates a new folder. Torrent packages are unencrypted and may contain private tracker links.
+- Move an unfinished download between Swoopdl installations with **Tasks → Export/Import → Unfinished download**. Stop the download first. The `.sdlpart` package carries saved ranges and resume state. Import checks SHA-256, requires an unused destination, and leaves the download stopped for review. Keep packages private because links may grant access.
+- Export and restore the download list using **Tasks → Export/Import → Download list backup**. The JSON backup includes non-private download entries, queue membership, and custom categories. Restore merges into the current list and leaves unfinished downloads stopped. Keep download files and partial transfer data separately.
+- Verify completed ZIP, 7z, and RAR downloads up to 4 GiB before automatic extraction. Right-click a completed archive and choose **Verify archive** to check it manually, including larger files. 7z and RAR verification requires 7-Zip.
+- Repair eligible single-file HTTP(S) ZIP downloads by refetching damaged entry ranges, with retries for transient HTTP failures. Swoopdl replaces the original only after the staged copy passes verification. Use **Cancel archive operation** to stop verification or repair from the download list.
+- ZIP verification checks entry boundaries and expanded sizes as well as CRCs. Archives with overlapping entries are reported as damaged.
 - Paste an arXiv article or PDF link into **Add URL** to save the PDF, source archive, or BibTeX citation. Choose which files to download now or queue in one folder.
 - Save Bilibili danmaku as a separate XML file beside a full video when lookup finds timed comments for that video or part.
 
@@ -13,6 +70,14 @@ This log records Swoopdl application development releases. During pre-1.0 develo
 - Send supported MSS streams from the browser extension's media list or player menu. The media list shows available video heights, duration, and live or protected status.
 
 ### Fixed
+
+- With no network adapter selected, No proxy/socks now prevents yt-dlp and gallery-dl from using proxies inherited from the parent environment.
+
+- Automatic extraction now handles a second archive downloaded to the same path after the first was extracted and deleted.
+
+- Starting playlist, batch, or Link Grabber downloads now keeps manually paused jobs paused. Start Queue still resumes them.
+
+- Swoopdl restores downloads when an older version resets the list, keeps downloads added during the downgrade, and reports how many entries returned. Recovery uses a local snapshot or a recent list set aside by the older version.
 
 - Resuming an adaptive download reuses completed fragments when yt-dlp rotates its default user agent.
 

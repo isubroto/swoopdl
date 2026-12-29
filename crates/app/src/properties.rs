@@ -12,6 +12,7 @@ use crate::winui::{self, ButtonKind, LIGHT_BG, LIGHT_TEXT, r, text};
 
 /// What OK changes.
 pub struct Changes {
+    pub connection: Option<sdl_engine::siterules::SiteRule>,
     pub id: u64,
     pub description: String,
     pub referer: Option<String>,
@@ -19,6 +20,8 @@ pub struct Changes {
     /// A new address for a download that isn't finished (Refresh download address).
     pub address: Option<url::Url>,
     pub mirrors: Option<Vec<url::Url>>,
+    pub parallel_mirrors: bool,
+    pub renew_from_page: bool,
     /// Move the file (finished) or its destination (not started) into this folder.
     pub move_to: Option<PathBuf>,
     /// "Through …" changed (#44): downloaded directly (true) or through the account again.
@@ -26,9 +29,13 @@ pub struct Changes {
 }
 
 pub struct Properties {
+    connection: Option<sdl_engine::siterules::SiteRule>,
+    editor: Option<crate::options::requests::Edit>,
     pub id: u64,
     address: String,
+    renew_from_page: bool,
     mirror_urls: String,
+    parallel_mirrors: bool,
     mirrors: Option<Vec<url::Url>>,
     description: String,
     referer: String,
@@ -47,6 +54,15 @@ impl Properties {
         let (login, password) = item.login.clone().unwrap_or_default();
         Properties {
             id: item.id,
+            connection: item
+                .connection
+                .clone()
+                .filter(|rule| rule.site == item.url.origin().ascii_serialization())
+                .map(|mut rule| {
+                    rule.site.clear();
+                    rule
+                }),
+            editor: None,
             address: item.url.to_string(),
             mirror_urls: item
                 .mirrors
@@ -55,6 +71,8 @@ impl Properties {
                 .collect::<Vec<_>>()
                 .join("\n"),
             mirrors: None,
+            parallel_mirrors: !item.mirrors_fallback_only,
+            renew_from_page: item.renew_from_page,
             description: item.description.clone(),
             referer: item.context.referer.clone().unwrap_or_default(),
             login,
@@ -77,12 +95,28 @@ impl Properties {
         ctx: &egui::Context,
         icons: &mut ShellIcons,
         item: &Item,
+        limit: u32,
     ) -> Outcome<Changes> {
+        if let Some(edit) = &mut self.editor {
+            if item.live.is_some() || item.status == Status::Complete {
+                self.editor = None;
+            } else {
+                match edit.show(ctx, limit) {
+                    Outcome::Open => return Outcome::Open,
+                    Outcome::Done(mut rules) => {
+                        self.connection = rules.pop().filter(|r| *r != Default::default())
+                    }
+                    Outcome::Closed => {}
+                }
+                self.editor = None;
+                return Outcome::Open;
+            }
+        }
         let outcome = window(
             ctx,
             &format!("properties-{}", self.id),
             "File Properties",
-            [477.0, if mirror_editor(item) { 531.0 } else { 420.0 }],
+            [477.0, if mirror_editor(item) { 559.0 } else { 420.0 }],
             false,
             LIGHT_BG(),
             |ui, o| self.body(ui, o, icons, item),
@@ -94,6 +128,7 @@ impl Properties {
                     .filter(|u| *u != item.url);
                 let referer = self.referer.trim();
                 Outcome::Done(Changes {
+                    connection: self.connection.clone(),
                     id: self.id,
                     description: self.description.clone(),
                     referer: (!referer.is_empty()).then(|| referer.to_owned()),
@@ -101,6 +136,8 @@ impl Properties {
                         .then(|| (self.login.clone(), self.password.clone())),
                     address,
                     mirrors: self.mirrors.take(),
+                    parallel_mirrors: self.parallel_mirrors,
+                    renew_from_page: self.renew_from_page,
                     move_to: self.move_to.take(),
                     direct: (self.direct != item.direct).then_some(self.direct),
                 })
@@ -188,7 +225,11 @@ impl Properties {
             .and_then(|s| s.server.as_ref())
             .map(crate::whereis::Seen::from)
             .or_else(|| item.server.clone());
-        if item.torrent.is_some() || item.video.is_some() || item.gallery.is_some() {
+        if item.torrent.is_some()
+            || item.video.is_some()
+            || item.gallery.is_some()
+            || item.zip_pick.is_some()
+        {
             // i18n: Properties, where a download's server is: a torrent, a video or a gallery has no single server of SDL's own
             fit(
                 ui,
@@ -318,8 +359,16 @@ impl Properties {
             .referer
             .as_deref()
             .unwrap_or(crate::i18n::t("Unknown"));
-        fit(ui, 11.0, 272.0, page);
-        winui::etched_h(&p, o.x + 11.0, o.y + 282.0, 456.0);
+        fit(ui, 11.0, 266.0, page);
+        winui::checkbox_light_until(
+            ui,
+            o + vec2(11.0, 269.0),
+            &mut self.renew_from_page,
+            "Renew expired links from the Referer page",
+            editable,
+            Some(o.x + 467.0),
+        );
+        winui::etched_h(&p, o.x + 11.0, o.y + 289.0, 456.0);
         // i18n: HTTP term (sic): the page the download was started from
         text(
             &p,
@@ -453,6 +502,23 @@ impl Properties {
         if open && complete {
             crate::dialogs::open_file(&item.dest);
         }
+        if editable
+            && connection_editor(item)
+            && winui::button_light(
+                ui,
+                r(o, 11.0, 390.0, 139.0, 21.0),
+                "Connection...",
+                ButtonKind::Normal,
+                false,
+            )
+            .clicked()
+        {
+            self.editor = Some(crate::options::requests::Edit::download(
+                self.id,
+                self.connection.as_ref(),
+            ));
+            return Outcome::Open;
+        }
         if item.torrent.is_some()
             && winui::button_light(
                 ui,
@@ -492,10 +558,18 @@ impl Properties {
                 editable,
             )
             .has_focus();
+            winui::checkbox_light_until(
+                ui,
+                o + vec2(11.0, 510.0),
+                &mut self.parallel_mirrors,
+                "Download parts from verified mirrors in parallel",
+                editable,
+                Some(o.x + 467.0),
+            );
             fit(
                 ui,
                 11.0,
-                520.0,
+                548.0,
                 crate::i18n::t("Set a trusted SHA-256 or SHA-512 hash in Verify checksum."),
             );
         }
@@ -546,10 +620,14 @@ impl Properties {
 }
 
 fn mirror_editor(item: &Item) -> bool {
+    connection_editor(item) && item.context.post.is_none()
+}
+
+pub(crate) fn connection_editor(item: &Item) -> bool {
     matches!(item.url.scheme(), "http" | "https")
-        && item.context.post.is_none()
         && item.video.is_none()
         && item.gallery.is_none()
+        && item.zip_pick.is_none()
         && item.torrent.is_none()
         && item.remote.is_none()
         && item.site.is_none()

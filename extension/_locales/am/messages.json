@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "ንዑስ ርእሶች ብቻ"
+  },
   "name": {
     "message": "Swoopdl"
   },

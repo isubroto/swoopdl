@@ -1738,7 +1738,10 @@ function answerFile(d) {
   let name = dispositionName(headerText(cd)) || addressName(d.url);
   name = name.split(/[\\/]/).pop() || "";
   // The size the file will have: the length of an answer that isn't compressed on the way.
-  const size = get("content-encoding") ? 0 : Number(get("content-length")) || 0;
+  // Identity preserves the length. Check every field because servers can split coding lists.
+  const coded = headers.some((h) => h.name.toLowerCase() === "content-encoding"
+    && (h.value || "").split(",").some((part) => part.trim() && part.trim().toLowerCase() !== "identity"));
+  const size = coded ? 0 : Number(get("content-length")) || 0;
   return { name, size, mime, opened };
 }
 
@@ -2100,16 +2103,18 @@ async function pageMessage(m, sender) {
     // A playing stream or file of its own still goes as `src`, with the page for its Referer.
     const named = await videoAddress(m, page, sender);
     if (!named && !src) return { ok: false, why: "unnamed" };
+    // Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
     const own = named || page;
     const reply = await native({
       video: true,
+      ...(m.subsOnly === true ? { subsOnly: true } : {}),
       url: own,
-      ...(src ? { src } : {}),
+      ...(src && !m.subsOnly ? { src } : {}),
       title: typeof m.title === "string" ? m.title.slice(0, 300) : "",
       referrer: tab.url && tab.url !== own ? tab.url : "",
       // The cookies of what yt-dlp is given (the app files them under its host): the stream's
       // own server may not be the page's, and the page's cookies are not for it.
-      ...(await videoCookies(src || own, { incognito: tab.incognito, storeId: tab.cookieStoreId })),
+      ...(await videoCookies(m.subsOnly ? own : src || own, { incognito: tab.incognito, storeId: tab.cookieStoreId })),
       ...(tab.incognito ? { private: true } : {}),
     });
     return { ok: Boolean(reply.ok), why: reply.why };

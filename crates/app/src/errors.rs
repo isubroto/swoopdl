@@ -25,6 +25,7 @@ pub fn describe(e: &Error) -> String {
             t("the server sent an unexpected part of the file ({detail})"),
             &[("detail", &ltr(what))],
         ),
+        Error::ListingTooLarge => t("directory listing exceeds 8 MiB").to_owned(),
         Error::ShortBody => t("the connection closed before the part was complete").to_owned(),
         Error::FileChanged => t("the file changed on the server").to_owned(),
         Error::NoRanges => {

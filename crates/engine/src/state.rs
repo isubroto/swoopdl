@@ -39,10 +39,16 @@ pub struct ResumeState {
     /// The hash the finished file must have (the user's or the server's), if known.
     #[serde(default)]
     pub checksum: Option<crate::verify::Hash>,
+    /// A failed checksum may require rebuilding from the primary alone after resume.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) used_mirror: bool,
     /// The first run got past a refusal by asking with `Options::agent_fallback` instead of the
     /// browser's User-Agent (#372): a resume asks the same way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asked_as_sdl: bool,
+    /// Representation-selecting site or download overrides, without their values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_digest: Option<String>,
     /// A POST download (`Options::post`, its body not stored) whose redirects turned it into
     /// a GET (301, 302, 303): `final_url` is asked with GET.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -53,6 +59,14 @@ pub struct ResumeState {
     /// Kelpie stores this task's partial block map in the shared session.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) shared_ed2k: bool,
+}
+
+/// Allocate an empty staging file without filling gaps between saved ranges.
+pub fn prepare_sparse(file: &File, size: u64) -> io::Result<()> {
+    if size >= crate::sparse::MIN_SIZE {
+        crate::sparse::set(file, true);
+    }
+    file.set_len(size)
 }
 
 impl ResumeState {
@@ -68,7 +82,9 @@ impl ResumeState {
             segments: Vec::new(),
             content_type: None,
             checksum: None,
+            used_mirror: false,
             asked_as_sdl: false,
+            request_digest: None,
             final_get: false,
             ed2k_hash: None,
             shared_ed2k: false,
@@ -79,21 +95,31 @@ impl ResumeState {
         self.shared_ed2k
     }
 
+    /// Portable packages only support regular segmented downloads.
+    pub fn portable(&self) -> bool {
+        self.version == VERSION && self.ed2k_hash.is_none() && !self.shared_ed2k && !self.final_get
+    }
+
+    /// Prepare a newly created staging file for non-contiguous ranges.
+    pub fn prepare_part(&self, file: &File) -> io::Result<()> {
+        prepare_sparse(file, self.size)
+    }
+
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut s: ResumeState =
-            serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::decode(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Decode a bounded snapshot with the same migration and version checks as a disk resume.
+    pub fn decode(text: &[u8]) -> Result<Self, String> {
+        let mut s: ResumeState = serde_json::from_slice(text).map_err(|e| e.to_string())?;
         if let Some(v) = s.legacy_validator.take()
             && s.validators == Validators::default()
         {
             s.validators = Validators::migrate(&v, s.final_url.host_str());
         }
         if s.version != VERSION {
-            return Err(format!(
-                "{}: unsupported version {}",
-                path.display(),
-                s.version
-            ));
+            return Err(format!("unsupported version {}", s.version));
         }
         Ok(s)
     }

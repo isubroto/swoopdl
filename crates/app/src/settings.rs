@@ -127,6 +127,7 @@ pub struct Settings {
     pub ed2k: sdl_engine::Ed2kOptions,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub host_profiles: Vec<HostProfile>,
+    pub site_rules: Vec<sdl_engine::siterules::SiteRule>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub creators: Vec<crate::creators::Profile>,
     /// Hub browser preferences; never includes a token.
@@ -150,8 +151,10 @@ pub struct Settings {
     /// Beyond IDM (issue #12): "Allow more than 32 connections" raises the ceiling of that
     /// number and of the exceptions from `MAX_CONNECTIONS` to `MAX_CONNECTIONS_UNLOCKED`.
     pub many_connections: bool,
+    pub balance_by_speed: bool,
     /// Show the "Download complete" dialog (Options → Downloads).
     pub show_complete: bool,
+    pub hold_popups: bool,
     /// List right-click → On Double click: Open (true) or Properties (IDM default).
     pub double_click_open: bool,
     /// Ask before deleting downloads ("Don't show this dialog again" clears it).
@@ -168,6 +171,7 @@ pub struct Settings {
     /// The Categories pane shown, its branches open (All, Unfinished, Finished, Queues),
     /// and the node last shown.
     pub show_categories: bool,
+    pub show_preview: bool,
     pub branches: [bool; 4],
     pub view: Option<crate::app::View>,
     /// View → Compact workspace: give the transfer list more room.
@@ -321,6 +325,24 @@ pub struct Settings {
     pub remote_on: bool,
     /// Its port.
     pub remote_port: u16,
+    /// Click'n'Load is desktop-only. Disabling it forgets site decisions.
+    pub cnl_on: bool,
+    pub cnl_sites: Vec<(String, bool)>,
+    /// Options → Remote → aria2 RPC... (#2171, beyond IDM): programs that speak aria2's RPC
+    /// (AriaNg, browser add-ons that send to aria2, scripts) hand downloads to SDL
+    /// (crates/aria2). Off by default.
+    pub aria2_on: bool,
+    /// Its port (aria2's own, 6800, by default).
+    pub aria2_port: u16,
+    /// The secret every call carries (`token:<secret>`): made the first time it is turned on.
+    /// In the system's keychain on disk, as the other passwords (`for_disk`), else sealed.
+    #[serde(with = "sealed")]
+    pub aria2_token: String,
+    /// Calls from the local network too, on Remote's Listen on addresses (else 127.0.0.1 only).
+    pub aria2_network: bool,
+    /// Web pages of other sites may call it (AriaNg in a browser tab), with the secret.
+    pub aria2_pages: bool,
+
     /// Where it listens: "" every local network address, `127.0.0.1` this computer only, or
     /// one address (`sdl_remote::addrs::chosen`).
     pub remote_listen: String,
@@ -329,6 +351,9 @@ pub struct Settings {
     pub torrent_keep_sharing: bool,
     /// Windows opens magnet links and .torrent files with SDL (D-018: opt-in, current user).
     pub torrent_associations: bool,
+    /// Empty disables the watcher. Automatic starts require a separate opt-in.
+    pub torrent_watch_dir: String,
+    pub torrent_watch_quiet: bool,
     /// Torrent settings → Network (#40, `torrent_config`): accept incoming connections, map
     /// the port with the router's UPnP, a fixed port (0: any, picked at each start), the DHT,
     /// finding peers on the local network.
@@ -337,6 +362,8 @@ pub struct Settings {
     pub torrent_port: u16,
     pub torrent_dht: bool,
     pub torrent_lsd: bool,
+    pub torrent_encryption: sdl_torrent::Encryption,
+    pub torrent_web_seeds: bool,
     /// Torrents go through Proxy / Socks' SOCKS5 proxy (a manual `socks5://` one only).
     pub torrent_proxy: bool,
     /// A blocklist's address (empty: none), fetched again every `BLOCKLIST_DAYS`.
@@ -365,6 +392,8 @@ pub struct Settings {
     /// others are as shipped. Their folders stay in `category_dirs`.
     pub builtin_categories: Vec<crate::model::BuiltinEdit>,
     /// Tasks → Show drop target: shown, and where (screen, logical points).
+    pub mini_size: [u32; 2],
+    pub mini_on_top: bool,
     pub drop_target: bool,
     pub drop_target_pos: Option<(i32, i32)>,
     /// Download video from a page: the subtitles last chosen (#68), offered again for the
@@ -379,6 +408,8 @@ pub struct Settings {
     /// Options → Archives (#37): extract an archive when its download completes (a Link grabber
     /// package says so itself). Off, as a browser leaves archives alone.
     pub extract_auto: bool,
+    /// Verify supported archives up to 4 GiB when the download completes.
+    pub verify_archives: bool,
     /// Then move the archive (every volume of it) to the Recycle Bin (the Trash). Off.
     pub extract_delete: bool,
     /// Into a folder named after the archive: 0 when it holds several things at its top (smart),
@@ -466,7 +497,9 @@ impl Default for Settings {
             global_only_active: false,
             max_connections: 8,
             many_connections: false,
+            balance_by_speed: true,
             show_complete: true,
+            hold_popups: true,
             double_click_open: false,
             confirm_delete: true,
             delete_files_too: false,
@@ -474,6 +507,7 @@ impl Default for Settings {
             window: None,
             window_maximized: false,
             show_categories: true,
+            show_preview: false,
             branches: [true, false, false, false],
             view: None,
             compact_workspace: false,
@@ -522,6 +556,7 @@ impl Default for Settings {
             scanner_program: String::new(),
             conn_exceptions: Vec::new(),
             host_profiles: Vec::new(),
+            site_rules: Vec::new(),
             proxy_from_browser: true,
             proxy_mode: 0,
             proxy_script: String::new(),
@@ -549,14 +584,26 @@ impl Default for Settings {
             automation_api: false,
             remote_on: false,
             remote_port: sdl_remote::PORT,
+            cnl_on: false,
+            cnl_sites: Vec::new(),
+            aria2_on: false,
+            aria2_port: sdl_aria2::PORT,
+            aria2_token: String::new(),
+            aria2_network: false,
+            aria2_pages: false,
+
             remote_listen: String::new(),
             torrent_keep_sharing: false,
             torrent_associations: false,
+            torrent_watch_dir: String::new(),
+            torrent_watch_quiet: false,
             torrent_incoming: true,
             torrent_upnp: true,
             torrent_port: 0,
             torrent_dht: true,
             torrent_lsd: true,
+            torrent_encryption: sdl_torrent::Encryption::Prefer,
+            torrent_web_seeds: true,
             torrent_proxy: false,
             torrent_blocklist: String::new(),
             torrent_stop_idle: true,
@@ -570,12 +617,15 @@ impl Default for Settings {
             update_checked: 0,
             custom_categories: Vec::new(),
             builtin_categories: Vec::new(),
+            mini_size: [420, 300],
+            mini_on_top: true,
             drop_target: false,
             drop_target_pos: None,
             video_subs: Default::default(),
             video_cookies: String::new(),
             video_cookies_profile: String::new(),
             extract_auto: false,
+            verify_archives: true,
             extract_delete: false,
             extract_subfolder: 0,
             grabber_check: true,
@@ -610,6 +660,11 @@ impl Settings {
                 .unwrap_or_else(|| sealed::seal(secret))
         };
         // Their names in the system's keychain (Credential Manager, the keyring).
+        disk.aria2_token = kept(
+            "aria2/token".into(),
+            &|| "aria2 RPC secret".into(),
+            &self.aria2_token,
+        );
         disk.proxy_pass = kept(
             "proxy".into(),
             &|| {
@@ -740,6 +795,7 @@ impl Settings {
     ) {
         use sdl_engine::Proxy;
         let profile = self.host_profile(url);
+        opts.balance_by_speed = self.balance_by_speed;
         opts.max_connections = self.connections_for(url);
         opts.priority = None;
         if self.bandwidth_down_mbps != 0
@@ -822,6 +878,8 @@ impl Settings {
             port: (self.torrent_port != 0).then_some(self.torrent_port),
             dht: self.torrent_dht,
             lsd: self.torrent_lsd,
+            encryption: self.torrent_encryption,
+            web_seeds: self.torrent_web_seeds,
             proxy,
             blocklist,
             // The chosen network adapter (#35, #143); the session takes it again when it starts.
@@ -1023,6 +1081,7 @@ impl Settings {
             ratio: self
                 .torrent_stop_ratio_on
                 .then(|| f64::from(self.torrent_stop_ratio.max(1)) / 100.0),
+            idle_secs: None,
             secs: self
                 .torrent_stop_minutes_on
                 .then(|| u64::from(self.torrent_stop_minutes.max(1)) * 60),
@@ -1650,6 +1709,7 @@ pub(crate) mod sealed {
         #[test]
         fn the_proxy_password_and_debrid_secrets_are_sealed_on_disk() {
             let s = crate::settings::Settings {
+                aria2_token: "aria2-token-s3cret-long".into(),
                 proxy_pass: "proxy-s3cret".into(),
                 debrid_accounts: vec![crate::settings::DebridAccount {
                     id: 1,
@@ -1661,9 +1721,11 @@ pub(crate) mod sealed {
             };
             let json = serde_json::to_string(&s).unwrap();
             if cfg!(windows) {
+                assert!(!json.contains("aria2-token-s3cret"));
                 assert!(!json.contains("proxy-s3cret") && !json.contains("rd-s3cret"));
             }
             let back: crate::settings::Settings = serde_json::from_str(&json).unwrap();
+            assert_eq!(back.aria2_token, "aria2-token-s3cret-long");
             assert_eq!(back.proxy_pass, "proxy-s3cret");
             assert!(back.debrid_accounts[0].account().is_some());
             // Never in a debug dump either.

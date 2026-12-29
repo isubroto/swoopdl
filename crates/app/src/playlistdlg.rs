@@ -254,34 +254,47 @@ impl PlaylistView {
             self.title = t;
         }
         if p.done {
-            let n = self.entries.len();
-            self.capped |= p.capped;
-            // More to list: a channel's page that came full (or broke off), a list short of the
-            // size the site says (yt-dlp failed part-way). Never past SDL's most.
-            let page_full = self.taken as u64 >= PAGE && self.total.is_none_or(|t| (n as u64) < t);
-            self.more = n < sdl_tools::playlist::MAX_ENTRIES
-                && if self.paged {
-                    page_full || p.error.is_some()
-                } else {
-                    self.short()
-                };
-            self.error = match p.error {
-                // What was listed stays; where it stopped and why is said, never silently.
-                Some(e) if n > 0 => Some(crate::i18n::fmt(
-                    // i18n: in Download video, yt-dlp stopped part-way through a playlist; {n} = how many were listed, {error} = why
-                    crate::i18n::t("Listing stopped after {n} videos: {error}"),
-                    &[("n", &crate::i18n::integer(n as u64)), ("error", &e)],
-                )),
-                Some(e) => Some(e),
-                // i18n: in Download video, a playlist or channel that lists no video
-                None if n == 0 => Some(crate::i18n::t("This list has no videos").into()),
-                None => None,
-            };
+            self.ended(p.capped, p.error, p.warning);
             self.listing = None;
         } else {
             // Entries keep coming: draw again soon, not on the next mouse move.
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
+    }
+
+    fn ended(&mut self, capped: bool, error: Option<String>, warning: Option<String>) {
+        let n = self.entries.len();
+        self.capped |= capped;
+        // More to list: a channel's page that came full (or broke off), a list short of the
+        // size the site says (yt-dlp failed part-way). Never past SDL's most.
+        let page_full = self.taken as u64 >= PAGE && self.total.is_none_or(|t| (n as u64) < t);
+        // An empty channel page ends pagination even if yt-dlp warned.
+        let came_short = if self.paged {
+            self.taken > 0
+                && (self.taken as u64) < PAGE
+                && self.total.is_none_or(|t| (n as u64) < t)
+        } else {
+            self.short()
+        };
+        let why = error.or(warning.filter(|_| came_short && !self.capped));
+        self.more = n < sdl_tools::playlist::MAX_ENTRIES
+            && if self.paged {
+                page_full || why.is_some()
+            } else {
+                self.short()
+            };
+        self.error = match why {
+            // What was listed stays; where it stopped and why is said, never silently.
+            Some(e) if n > 0 => Some(crate::i18n::fmt(
+                // i18n: in Download video, yt-dlp stopped part-way through a playlist; {n} = how many were listed, {error} = why
+                crate::i18n::t("Listing stopped after {n} videos: {error}"),
+                &[("n", &crate::i18n::integer(n as u64)), ("error", &e)],
+            )),
+            Some(e) => Some(e),
+            // i18n: in Download video, a playlist or channel that lists no video
+            None if n == 0 => Some(crate::i18n::t("This list has no videos").into()),
+            None => None,
+        };
     }
 
     pub fn chosen(&self) -> usize {
@@ -669,6 +682,36 @@ mod tests {
 
     /// The qualities for a whole list: with ffmpeg the merged ones and MP3, without it only
     /// single files; heights as "at most".
+    #[test]
+    fn playlist_warning_only_explains_a_short_listing() {
+        let mut v = PlaylistView::sample("");
+        let n = v.entries.len();
+        let warning = || Some("Giving up after 3 retries".to_owned());
+        v.paged = false;
+        v.total = Some(n as u64 + 1);
+        v.ended(false, None, warning());
+        let message = v.error.as_deref().unwrap();
+        assert!(message.contains(&n.to_string()) && message.contains("Giving up after 3 retries"));
+        assert!(v.more);
+        v.ended(false, Some("HTTP 429".into()), warning());
+        assert!(v.error.as_deref().unwrap().contains("HTTP 429"));
+        v.total = Some(n as u64);
+        v.ended(false, None, warning());
+        assert!(v.error.is_none() && !v.more);
+
+        v.paged = true;
+        v.total = None;
+        v.taken = n;
+        v.ended(false, None, warning());
+        assert!(v.error.is_some() && v.more);
+        v.taken = 0;
+        v.ended(false, None, warning());
+        assert!(v.error.is_none() && !v.more);
+        v.taken = PAGE as usize;
+        v.ended(false, None, warning());
+        assert!(v.error.is_none() && v.more);
+    }
+
     #[test]
     fn qualities_for_a_list() {
         let m = picks(true);

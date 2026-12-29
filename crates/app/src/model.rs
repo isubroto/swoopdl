@@ -347,6 +347,18 @@ pub struct Item {
     #[serde(skip)]
     pub site: Option<sdl_grabber::jobs::SiteDownloadRequest>,
     pub id: u64,
+    /// Added by a program that speaks aria2's RPC (#2171, aria2.rs), or shown to one: the GID
+    /// it was given, and whether its result was cleared from aria2's view (SDL's list keeps it).
+    /// Saved with the list, so a program asks for the same GID after a restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aria2: Option<Aria2Tag>,
+
+    /// Original destination if a list restore had to relocate this row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_origin: Option<PathBuf>,
+    /// A portable history row that depends on a local Site Grabber project or debrid account.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub backup_history_only: bool,
     pub url: Url,
     pub file_name: String,
     pub dest: PathBuf,
@@ -364,11 +376,23 @@ pub struct Item {
     #[serde(default)]
     pub checksum: Option<sdl_engine::verify::Hash>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_source: Option<sdl_engine::repair::Source>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archive_damaged: bool,
+    #[serde(skip)]
+    pub archive_busy: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scan_result: Option<crate::scanner::ScanResult>,
     #[serde(skip)]
     pub scan_pending: Option<crate::scanner::Pending>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirrors: Vec<Url>,
+    #[serde(default)]
+    pub mirrors_fallback_only: bool,
+    #[serde(default)]
+    pub renew_from_page: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<sdl_engine::siterules::SiteRule>,
     /// When the download was added ("Added" column), as `Last Try Date` is written. Downloads
     /// added before the column existed have none.
     #[serde(default)]
@@ -387,6 +411,8 @@ pub struct Item {
     /// the folder its files go into.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gallery: Option<GallerySpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zip_pick: Option<crate::remote_zip::Pick>,
     /// The event log: (unix seconds, what happened), oldest first, the last `LOG` entries.
     #[serde(default)]
     pub log: Vec<(i64, String)>,
@@ -450,6 +476,7 @@ pub struct PackageTag {
 /// image gallery, #58), or librqbit (a torrent).
 pub enum Job {
     File(Download),
+    Zip(crate::remote_zip::Run),
     Video {
         job: sdl_tools::video::VideoJob,
         url: Url,
@@ -540,6 +567,7 @@ impl Job {
     ) -> sdl_engine::Snapshot {
         match self {
             Job::File(d) => d.snapshot(),
+            Job::Zip(run) => tool_snapshot(run.progress(), &run.url),
             Job::Torrent(t) => t.snapshot(scan_files, fetched),
             Job::Remote(r) => r.snapshot(),
             Job::Video { job, url } => tool_snapshot(job.progress(), url),
@@ -550,6 +578,7 @@ impl Job {
     pub fn cancel(&self) {
         match self {
             Job::File(d) => d.cancel(),
+            Job::Zip(run) => run.cancel.cancel(),
             Job::Video { job, .. } => job.stop(),
             Job::Gallery { job, .. } => job.stop(),
             Job::Torrent(t) => t.cancel(),
@@ -564,6 +593,7 @@ impl Job {
             Job::File(d) => d.set_speed_limit(rate),
             Job::Torrent(t) => t.set_speed_limit(rate),
             Job::Remote(r) => r.set_speed_limit(rate),
+            Job::Zip(run) => run.limit.set(rate),
             Job::Video { .. } | Job::Gallery { .. } => {}
         }
     }
@@ -572,6 +602,7 @@ impl Job {
         match self {
             Job::File(d) => d.speed_limit(),
             Job::Torrent(t) => t.speed_limit(),
+            Job::Zip(run) => run.limit.get(),
             Job::Remote(_) | Job::Video { .. } | Job::Gallery { .. } => None,
         }
     }
@@ -622,6 +653,8 @@ pub struct VideoSpec {
 
 /// A running download and its speed measurement.
 pub struct Live {
+    pub started: Instant,
+    pub initial_bytes: u64,
     pub dl: Job,
     pub rate: f64,
     /// An already complete torrent can run again just to seed.
@@ -638,6 +671,8 @@ impl Live {
         let sample = (!matches!(&dl, Job::Torrent(_))).then(|| (Instant::now(), downloaded));
         Live {
             dl,
+            started: Instant::now(),
+            initial_bytes: downloaded,
             seed_only: false,
             seen: 0,
             rate: 0.0,
@@ -737,6 +772,8 @@ impl Item {
             huggingface: None,
             site: None,
             id,
+            backup_origin: None,
+            backup_history_only: false,
             url,
             file_name: dest
                 .file_name()
@@ -753,14 +790,22 @@ impl Item {
             error: None,
             resumable: None,
             checksum: None,
+            archive_source: None,
+            archive_damaged: false,
+            archive_busy: false,
             scan_result: None,
             scan_pending: None,
             mirrors: Vec::new(),
+            mirrors_fallback_only: false,
+            renew_from_page: false,
+            connection: None,
             added: Some(now_stamp()),
             own_limit: None,
             video: None,
+            aria2: None,
             torrent: None,
             gallery: None,
+            zip_pick: None,
             log: Vec::new(),
             name_from_url: false,
             package: None,
@@ -877,10 +922,22 @@ impl Item {
                 if status == Status::Complete {
                     self.downloaded = self.size.unwrap_or(self.downloaded);
                     if !live.seed_only {
+                        self.archive_source = match &live.dl {
+                            Job::File(dl) => dl.repair_source(),
+                            _ => None,
+                        };
+                        self.archive_damaged = false;
                         self.scan_result = None;
                         if let Some(files) = scan_files {
                             match &live.dl {
                                 Job::File(_) => files.push(self.dest.clone()),
+                                Job::Zip(_) => {
+                                    if let Some(pick) = &self.zip_pick {
+                                        files.extend(
+                                            pick.files.iter().map(|f| self.dest.join(&f.name)),
+                                        );
+                                    }
+                                }
                                 Job::Video { job, .. } => {
                                     files.push(self.dest.clone());
                                     files.extend(job.progress().side_files);
@@ -1083,6 +1140,9 @@ impl Item {
         let mut notices = self.notices.clone();
         if let Some(result) = self.scan_result {
             notices.insert(0, result.text().into());
+        }
+        if self.archive_damaged {
+            notices.insert(0, crate::i18n::t("Damaged archive").into());
         }
         notices
     }
@@ -1488,4 +1548,18 @@ mod finished_file_gone_tests {
         ));
         std::fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+/// A download's part in the aria2 RPC (#2171): [`Item::aria2`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Aria2Tag {
+    /// Its GID, when an aria2 program's add gave it one (else it is made from its id,
+    /// `sdl_ipc::aria2::gid_of`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gid: Option<String>,
+    /// `aria2.removeDownloadResult` / `purgeDownloadResult` cleared it from aria2's view while
+    /// it was finished or failed; shown again once it runs again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }

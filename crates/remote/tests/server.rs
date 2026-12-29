@@ -49,6 +49,7 @@ fn start(
         port: 0,
         listen: "127.0.0.1".into(),
         hosts: vec!["sdl.example".into()],
+        ..Config::default()
     });
     let Status::Listening(addrs) = remote.status() else {
         panic!("not listening: {:?}", remote.status());
@@ -288,6 +289,7 @@ fn never_every_address() {
             port: 0,
             listen: listen.into(),
             hosts: Vec::new(),
+            ..Config::default()
         });
         assert_eq!(remote.status(), Status::NoAddress, "{listen}");
     }

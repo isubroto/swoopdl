@@ -84,6 +84,8 @@ pub struct Options {
     pub priority: Option<DownloadPriority>,
     /// Smallest half a split may leave. IDM split pieces down to ≤ 12.6 KB (lab S4, D-007).
     pub min_split: u64,
+    /// Share remaining ranges in proportion to observed connection speeds.
+    pub balance_by_speed: bool,
     pub connect_timeout: Duration,
     /// Max silence on a connection before it is considered dead.
     pub read_timeout: Duration,
@@ -93,6 +95,8 @@ pub struct Options {
     /// The first retry is immediate (as IDM, lab S5); then this delay, doubling, capped at 30 s.
     pub retry_delay: Duration,
     pub user_agent: String,
+    /// Custom request fields must stay on their original origin.
+    pub scoped_request: bool,
     /// Asked with instead of `user_agent` when the server refuses the first request with 403
     /// (#372): a browser's User-Agent on a connection that isn't a browser's trips some sites'
     /// bot checks (Cloudflare, seen on a public PDF), while SDL's own passes. Set when
@@ -130,6 +134,10 @@ pub struct Options {
     pub checksum: Option<crate::verify::Hash>,
     /// Ordered fallback URLs for an HTTP(S) GET with an explicit destination and checksum.
     pub mirrors: Vec<Url>,
+    /// Share range workers with verified explicit mirrors. Disable for failover only.
+    pub parallel_mirrors: bool,
+    /// Original browser page to consult when a range URL expires. Opt-in.
+    pub renewal_page: Option<Url>,
     /// HTTPS proxy bases for public GitHub files with an explicit SHA-256 or SHA-512.
     pub github_mirror_bases: Vec<Url>,
     /// Reconnect a connection far slower than the others (see `SHED_*`). Beyond IDM's rule.
@@ -263,11 +271,13 @@ impl Default for Options {
             max_connections: 8,
             priority: None,
             min_split: 12 * 1024,
+            balance_by_speed: true,
             connect_timeout: Duration::from_secs(30),
             read_timeout: Duration::from_secs(30),
             max_retries: 5,
             retry_delay: Duration::from_secs(1),
             user_agent: DEFAULT_USER_AGENT.to_owned(),
+            scoped_request: false,
             agent_fallback: None,
             decode_raw_deflate: false,
             save_interval: Duration::from_secs(2),
@@ -282,6 +292,8 @@ impl Default for Options {
             queue_limit: None,
             checksum: None,
             mirrors: Vec::new(),
+            parallel_mirrors: true,
+            renewal_page: None,
             github_mirror_bases: Vec::new(),
             shed_slow: true,
             host_limits: None,
@@ -325,6 +337,8 @@ pub struct Request {
 /// failure itself for an interface to word in its own language (`Snapshot::failure`).
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum Error {
+    #[error("directory listing exceeds 8 MiB")]
+    ListingTooLarge,
     #[error("{}", describe_http(.0))]
     Http(Arc<reqwest::Error>),
     #[error("server answered {0}")]
@@ -457,7 +471,7 @@ impl Error {
 
     /// A failure of the first request that a later try may not have: a busy server (429, 503),
     /// a server error (500, 502, 504), a network that failed to connect or went quiet.
-    fn transient(&self) -> bool {
+    pub(crate) fn transient(&self) -> bool {
         match self {
             Error::Throttled(..) => true,
             Error::Status(s) => matches!(s.as_u16(), 500 | 502 | 504),
@@ -484,7 +498,7 @@ impl Error {
 /// How long to wait before try number `failures + 1` after `e`: the first retry at once (IDM
 /// reconnects within ~12 ms, lab S5), then `retry_delay` doubling up to 30 s; a busy server's
 /// Retry-After wins (capped at 5 minutes). One policy for the first request and every connection.
-fn retry_wait(opts: &Options, failures: u32, e: &Error) -> Option<Duration> {
+pub(crate) fn retry_wait(opts: &Options, failures: u32, e: &Error) -> Option<Duration> {
     match e {
         Error::Throttled(_, Some(after)) => Some((*after).min(Duration::from_secs(300))),
         _ if failures > 1 => {
@@ -592,6 +606,13 @@ impl From<disk::Refusal> for Error {
 /// hosts (`sites::same_party`: a Drive link's cookies go to Drive's file host).
 pub(crate) fn scoped_headers(headers: &HeaderMap, from: &Url, to: &Url) -> HeaderMap {
     let mut h = headers.clone();
+    if from.origin() != to.origin() {
+        for (name, value) in headers {
+            if value.is_sensitive() {
+                h.remove(name);
+            }
+        }
+    }
     let same_host = (from.host_str() == to.host_str()
         && from.port_or_known_default() == to.port_or_known_default())
         || sites::same_party(from, to);
@@ -1121,6 +1142,10 @@ impl Download {
                         )
                         .await;
                     }
+                    sh.used_mirror.store(saved.used_mirror, Ordering::Relaxed);
+                    if opts.checksum.is_none() && saved.used_mirror {
+                        opts.checksum.clone_from(&saved.checksum);
+                    }
                     let fallback = MirrorFallback::new(
                         &saved.url,
                         &Destination::File(saved.dest.clone()),
@@ -1147,6 +1172,7 @@ impl Download {
     {
         let cancel = CancellationToken::new();
         let shared = Arc::new(Shared {
+            used_mirror: Default::default(),
             capture: Default::default(),
             view: Mutex::new(Snapshot {
                 state: State::Probing,
@@ -1163,6 +1189,7 @@ impl Download {
                 server: None,
             }),
             seen: Default::default(),
+            repair_source: Default::default(),
             planner: Mutex::new(None),
             limiter: Arc::new(Limiter::new(None)),
             queue_limit: tokio::sync::watch::Sender::new(queue_limit),
@@ -1179,6 +1206,11 @@ impl Download {
 
     pub fn snapshot(&self) -> Snapshot {
         self.shared.snapshot()
+    }
+
+    /// The identity of the HTTP ZIP that just finished, for selective repair.
+    pub fn repair_source(&self) -> Option<crate::repair::Source> {
+        self.shared.repair_source.lock().unwrap().clone()
     }
 
     pub fn cancel(&self) {
@@ -1257,8 +1289,10 @@ pub async fn fetch(
 }
 
 struct Shared {
+    used_mirror: std::sync::atomic::AtomicBool,
     capture: std::sync::atomic::AtomicBool,
     view: Mutex<Snapshot>,
+    repair_source: Mutex<Option<crate::repair::Source>>,
     /// What the download's client learnt of its server (#140); the look's when it went on
     /// from the look's answer.
     seen: Mutex<Arc<crate::server::ServerSeen>>,
@@ -1376,6 +1410,7 @@ struct Target {
     /// A POST download's body for this address (None: GET; see `post_for`).
     post: Option<Bytes>,
     generation: u64,
+    from_page: bool,
 }
 
 /// After asking the original address didn't help, how long until it may be asked again.
@@ -1383,6 +1418,7 @@ const REFRESH_EVERY: Duration = Duration::from_secs(120);
 
 /// What every connection needs to fetch a segment.
 struct Ctx {
+    sources: Vec<parallel::Source>,
     /// The download's client: every connection's requests go through its pool.
     client: Client,
     /// The file's version; each range request's `If-Range` is chosen from them.
@@ -1475,7 +1511,7 @@ impl Ctx {
     /// today's target (once for all connections, at most every `REFRESH_EVERY`) and switch to
     /// it if it is the same file. True when there is a newer target to retry with.
     async fn refresh_target(&self, generation: u64) -> bool {
-        let Some((origin, headers)) = &self.origin else {
+        if self.origin.is_none() && self.opts.renewal_page.is_none() {
             return false;
         };
         let mut failed_at = self.refreshed.lock().await;
@@ -1487,25 +1523,36 @@ impl Ctx {
         if failed_at.is_some_and(|t| t.elapsed() < REFRESH_EVERY) {
             return false;
         }
-        let Some((url, mut headers)) = refresh_final_url(
-            &self.client,
-            origin,
-            headers,
-            self.opts.post.as_ref(),
-            &self.opts.user_agent,
-            self.size,
-            &self.cancel,
-            self.opts.unlocker.as_ref(),
-            &self.opts,
-        )
-        .await
-        .filter(|(u, _)| *u != self.target.lock().unwrap().url) else {
+        let old = self.target();
+        let mut found = if let Some((origin, headers)) = &self.origin {
+            refresh_final_url(
+                &self.client,
+                origin,
+                headers,
+                self.opts.post.as_ref(),
+                &self.opts.user_agent,
+                self.size,
+                &self.cancel,
+                self.opts.unlocker.as_ref(),
+                &self.opts,
+            )
+            .await
+            .filter(|(u, _)| *u != old.url)
+        } else {
+            None
+        };
+        let from_page = found.is_none();
+        if from_page {
+            found = self.fresh_from_page(&old).await;
+        }
+        let Some((url, mut headers)) = found else {
             *failed_at = Some(std::time::Instant::now());
             return false;
         };
-        *failed_at = None;
+        // A page may rotate through URLs that answer probes but refuse real ranges.
+        *failed_at = from_page.then(std::time::Instant::now);
         self.shared.event(format!(
-            "The address stopped working; the original address now leads to {}",
+            "The address stopped working; renewed the link at {}",
             url.host_str().unwrap_or("?")
         ));
         let post = post_for(&self.opts, self.as_get.contains(&url), &mut headers);
@@ -1513,6 +1560,7 @@ impl Ctx {
         t.headers = headers;
         t.post = post;
         t.url = url;
+        t.from_page = from_page;
         t.generation += 1;
         true
     }
@@ -1699,12 +1747,21 @@ fn client_builder(
         Some(_) => as_get.policy(),
         None => get_policy(),
     };
-    let builder = if route.is_any() {
+    let scoped = opts.scoped_request;
+    let builder = if route.is_any() && !scoped {
         builder.redirect(inner)
     } else {
         let route = route.clone();
         let stay_here = to_this_computer && !through_local_proxy;
         builder.redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if scoped
+                && attempt
+                    .previous()
+                    .last()
+                    .is_some_and(|u| u.origin() != attempt.url().origin())
+            {
+                return attempt.stop();
+            }
             let refused = net::check_url(&route, attempt.url()).err().or_else(|| {
                 (stay_here && !net::is_this_computer(attempt.url().host_str().unwrap_or(""))).then(
                     || net::NetError::Unbound {
@@ -1775,9 +1832,28 @@ async fn run(
 pub(crate) mod ed2k;
 pub use ed2k::{Ed2kNetwork, Ed2kOptions, Ed2kSession, Ed2kStatus};
 mod mirrors;
+mod parallel;
+mod renewal;
 mod wrapped_link;
 use mirrors::MirrorFallback;
 pub use mirrors::{github_mirror_bases_from_env, is_mirror_checksum, is_mirror_url};
+
+fn request_digest(headers: &HeaderMap) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut fields: Vec<_> = headers.iter().filter(|(_, v)| v.is_sensitive()).collect();
+    if fields.is_empty() {
+        return None;
+    }
+    fields.sort_by_key(|(k, _)| k.as_str());
+    let mut hash = Sha256::new();
+    for (name, value) in fields {
+        hash.update(name.as_str());
+        hash.update([0]);
+        hash.update(value.as_bytes());
+        hash.update([0]);
+    }
+    Some(hex::encode(hash.finalize()))
+}
 
 async fn run_fresh(
     req: Request,
@@ -1788,7 +1864,11 @@ async fn run_fresh(
     display_dest: Option<&Path>,
 ) -> Result<Outcome, Error> {
     let mut opts = opts;
+    if !matches!(req.dest, Destination::File(_)) {
+        opts.parallel_mirrors = false;
+    }
     // The first request had to give up the browser's User-Agent (#372).
+    let digest = request_digest(&req.headers);
     let mut asked_as_sdl = false;
     shared.limiter.set(opts.speed_limit);
     let (shared, cancel) = (&shared, &cancel);
@@ -1925,7 +2005,7 @@ async fn run_fresh(
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
-    let (dest, _reservation, file) = open_destination(&req.dest, size, &opts, || {
+    let (dest, _reservation, file, _space) = open_destination(&req.dest, size, &opts, || {
         let cd = header_text(resp.headers(), header::CONTENT_DISPOSITION);
         name_for(cd.as_deref(), &final_url, unlocked.as_ref())
     })
@@ -1937,6 +2017,7 @@ async fn run_fresh(
     // requests or a resume file. Missing Accept-Ranges still leaves range support unknown.
     let size = if let Some(size) = size.filter(|_| ranges != RANGES_NO) {
         let mut planner = Planner::new(size, opts.min_split);
+        planner.balance_by_speed = opts.balance_by_speed;
         planner.set_preempt_after(preempt_after);
         *shared.planner.lock().unwrap() = Some(planner);
         let mut saved = ResumeState::new(
@@ -1950,7 +2031,9 @@ async fn run_fresh(
         saved.checksum = checksum.clone();
         saved.final_get = opts.post.is_some() && post.is_none();
         saved.asked_as_sdl = asked_as_sdl;
+        saved.request_digest = digest;
         let ctx = Arc::new(Ctx {
+            sources: Vec::new(),
             client: client0.clone(),
             validators: Mutex::new(validators),
             target: Mutex::new(Target {
@@ -1958,6 +2041,7 @@ async fn run_fresh(
                 headers: headers.clone(),
                 post: post.clone(),
                 generation: 0,
+                from_page: false,
             }),
             origin: (req.url != final_url).then(|| (req.url.clone(), req.headers.clone())),
             refreshed: Default::default(),
@@ -2008,7 +2092,7 @@ async fn run_fresh(
         single_stream(body, &file, shared, opts.global.as_ref(), cancel).await?
     };
     verify_part(shared, &dest, checksum.as_ref()).await?;
-    finish(shared, file, &dest, size, stamp)
+    finish(shared, file, &dest, size, stamp, opts.post.is_none())
 }
 
 /// Prepare the destination of a new download of `size` bytes (if known), named `name()` in a
@@ -2020,7 +2104,7 @@ async fn open_destination(
     size: Option<u64>,
     opts: &Options,
     name: impl FnOnce() -> String,
-) -> Result<(PathBuf, naming::Reservation, File), Error> {
+) -> Result<(PathBuf, naming::Reservation, File, Option<disk::Promise>), Error> {
     // The folder must exist: we create it, but a removed drive or offline share can't be.
     let folder = match dest {
         Destination::File(p) => p.parent().unwrap_or(Path::new("")).to_owned(),
@@ -2033,12 +2117,10 @@ async fn open_destination(
         return Err(Error::PathTooLong(p.clone()));
     }
     // Will it fit? Refuse now rather than fail half-way (a drive we can't identify is skipped).
-    if let Some(size) = size {
-        // Off the async threads, and bounded: a stale network drive can hang the volume probe.
-        if let Some(volume) = disk::probe(folder).await {
-            disk::check(&volume, size)?;
-        }
-    }
+    let space = match size {
+        Some(size) => disk::promise(folder, size).await?,
+        None => None,
+    };
     let (dest, reservation, file) = match dest {
         Destination::File(p) => {
             let r = naming::reserve(p).ok_or_else(|| Error::InUse(p.clone()))?;
@@ -2087,7 +2169,10 @@ async fn open_destination(
         }
         file.set_len(size)?;
     }
-    Ok((dest, reservation, file))
+    if let Some(space) = &space {
+        space.part(&naming::part_path(&dest));
+    }
+    Ok((dest, reservation, file, space))
 }
 
 /// The download has its file and is receiving it.
@@ -2137,13 +2222,14 @@ async fn run_fresh_ftp(
         ..Validators::default()
     };
     let stamp = opts.server_time.then_some(facts.modified).flatten();
-    let (dest, _reservation, file) =
+    let (dest, _reservation, file, _space) =
         open_destination(&req.dest, size, &opts, || naming::file_name(None, &req.url)).await?;
     downloading(shared, &dest, size, ranges);
     let file = Arc::new(file);
     let first = Body::Ftp(first);
     let size = if let Some(size) = size {
         let mut planner = Planner::new(size, opts.min_split);
+        planner.balance_by_speed = opts.balance_by_speed;
         planner.set_preempt_after(preempt_after);
         *shared.planner.lock().unwrap() = Some(planner);
         // No password on disk: whoever resumes gives the login again.
@@ -2157,6 +2243,7 @@ async fn run_fresh_ftp(
         );
         saved.checksum = opts.checksum.clone();
         let ctx = Arc::new(Ctx {
+            sources: Vec::new(),
             // FTP's connections are its own (`ftp`): this client's are none of the server's.
             client: client(&opts, &req.url, &AsGet::default(), &Default::default())?,
             validators: Mutex::new(validators),
@@ -2165,6 +2252,7 @@ async fn run_fresh_ftp(
                 headers: HeaderMap::new(),
                 post: None,
                 generation: 0,
+                from_page: false,
             }),
             origin: None,
             refreshed: Default::default(),
@@ -2197,7 +2285,7 @@ async fn run_fresh_ftp(
         single_stream(first, &file, shared, opts.global.as_ref(), cancel).await?
     };
     verify_part(shared, &dest, opts.checksum.as_ref()).await?;
-    finish(shared, file, &dest, size, stamp)
+    finish(shared, file, &dest, size, stamp, false)
 }
 
 async fn run_resume(
@@ -2215,6 +2303,14 @@ async fn run_resume(
             .0
             .check_url(&saved.final_url)
             .map_err(Error::BadState)?;
+    }
+    let changed_request =
+        saved.downloaded() > 0 && saved.request_digest != request_digest(&headers);
+    if changed_request {
+        if saved.validators.etag.is_none() && saved.checksum.is_none() && opts.checksum.is_none() {
+            return Err(Error::BadState("Request headers changed without a strong ETag or checksum. Restore the previous settings to resume.".into()));
+        }
+        opts.scoped_request = true;
     }
     if saved.asked_as_sdl
         && let Some(agent) = opts.agent_fallback.take()
@@ -2268,6 +2364,14 @@ async fn run_resume(
         Some((url, h)) => (url.clone(), as_get.contains(&url), Some(h)),
         None => (saved.final_url.clone(), saved.final_get, None),
     };
+    if changed_request
+        && saved.checksum.is_none()
+        && opts.checksum.is_none()
+        && (saved.validators.etag_host.as_deref() != url.host_str()
+            || saved.final_url.origin() != url.origin())
+    {
+        return Err(Error::FileChanged);
+    }
     let origin = (saved.url != url).then(|| (saved.url.clone(), headers.clone()));
     // Credentials stay with the host they were given for (the refresh's own way there scoped
     // them as it went).
@@ -2281,6 +2385,7 @@ async fn run_resume(
     if file.metadata()?.len() != saved.size {
         return Err(bad("part file has the wrong size"));
     }
+    let _space = disk::resume(&part, saved.size).await?;
     // FTP: the server's size and modification time must still be those of the data on disk.
     let ftp = if crate::ftp::is_ftp(&url) {
         let site = Arc::new(crate::ftp::Site::new(&url, &headers, &opts)?);
@@ -2311,6 +2416,7 @@ async fn run_resume(
     ));
     let mut planner = Planner::resume(saved.size, opts.min_split, &saved.segments)
         .map_err(|_| bad("segments do not cover the file"))?;
+    planner.balance_by_speed = opts.balance_by_speed;
     planner.set_preempt_after(PREEMPT_MIN);
     *shared.planner.lock().unwrap() = Some(planner);
     {
@@ -2325,6 +2431,7 @@ async fn run_resume(
     let checksum = opts.checksum.clone().or_else(|| saved.checksum.clone());
     let web_page_ok = expects_web_page(&dest, saved.content_type.as_deref());
     let ctx = Arc::new(Ctx {
+        sources: Vec::new(),
         client,
         validators: Mutex::new({
             let mut v = saved.validators.clone();
@@ -2341,6 +2448,7 @@ async fn run_resume(
             headers,
             post,
             generation: 0,
+            from_page: false,
         }),
         origin,
         refreshed: Default::default(),
@@ -2363,9 +2471,10 @@ async fn run_resume(
         .then(|| ctx.validators.lock().unwrap().last_modified.clone())
         .flatten()
         .and_then(|lm| httpdate::parse_http_date(&lm).ok());
+    let repairable = ctx.opts.post.is_none() && !saved.final_get;
     segmented(ctx, saved, None).await?;
     verify_part(&shared, &dest, checksum.as_ref()).await?;
-    finish(&shared, file, &dest, size, stamp)
+    finish(&shared, file, &dest, size, stamp, repairable)
 }
 
 /// Follow the original address again (with its own headers, and a POST download's body) as the
@@ -2440,6 +2549,7 @@ fn finish(
     dest: &Path,
     size: u64,
     stamp: Option<std::time::SystemTime>,
+    repairable: bool,
 ) -> Result<Outcome, Error> {
     shared.set_state(State::Completing);
     let file = Arc::try_unwrap(file).map_err(|_| io::Error::other("part file still in use"))?;
@@ -2478,25 +2588,46 @@ fn finish(
     craft_atomic::retry_rename(craft_atomic::RenameRetry::platform(), || {
         std::fs::rename(&part, &dest)
     })?;
-    // Only now is the resume state obsolete.
-    let _ = std::fs::remove_file(state_path(original));
+    // Retain the original representation's identity before removing its resume state.
+    let state = state_path(original);
+    if repairable
+        && dest
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+        && shared.view.lock().unwrap().resumable != Some(false)
+        && let Ok(saved) = ResumeState::load(&state)
+        && saved.size == size
+        && saved.downloaded() == size
+    {
+        *shared.repair_source.lock().unwrap() = crate::repair::Source::from_state(saved);
+    }
+    let _ = std::fs::remove_file(state);
     Ok(Outcome { path: dest, size })
 }
 
 /// Run the connections with the resume state saved every `save_interval`, and once more when
 /// they stop. The state file is removed when the download completes.
 async fn segmented(
-    ctx: Arc<Ctx>,
+    mut ctx: Arc<Ctx>,
     mut saved: ResumeState,
     first: Option<Body>,
 ) -> Result<(), Error> {
     let path = state_path(&saved.dest);
+    if ctx.opts.parallel_mirrors
+        && !ctx.opts.mirrors.is_empty()
+        && ctx.opts.checksum.as_ref().is_some_and(is_mirror_checksum)
+    {
+        saved.checksum.clone_from(&ctx.opts.checksum);
+    }
     let mut synced = Synced {
         at: std::time::Instant::now(),
         bytes: 0,
         took: Duration::ZERO,
     };
     save_state(&ctx, &mut saved, &path, &mut synced, true).await?;
+    if let Some(unique) = Arc::get_mut(&mut ctx) {
+        unique.sources = parallel::verify(unique, &saved).await?;
+    }
     let interval = ctx.opts.save_interval;
     let result = {
         // Saves until told to stop or a save fails (resolving to that error). It stops only
@@ -2592,6 +2723,7 @@ async fn save_state(
     force: bool,
 ) -> Result<(), Error> {
     let segments = ctx.shared.with_planner(|p| p.save());
+    saved.used_mirror |= ctx.shared.used_mirror.load(Ordering::Relaxed);
     let validators = ctx.validators.lock().unwrap().clone();
     let target = ctx.target();
     let (final_url, final_get) = (target.url, ctx.opts.post.is_some() && target.post.is_none());
@@ -2717,10 +2849,16 @@ async fn get(
             && party_hops < MAX_REDIRECTS
             && let Some(next) = header_str(resp.headers(), header::LOCATION)
                 .and_then(|l| from.join(l).ok())
-                .filter(|next| sites::same_party(&from, next))
+                .filter(|next| {
+                    sites::same_party(&from, next)
+                        || (headers.values().any(HeaderValue::is_sensitive)
+                            && matches!(next.scheme(), "http" | "https"))
+                })
         {
             headers = scoped_headers(&scoped_headers(&headers, &url, &from), &from, &next);
-            if !(from.scheme() == "https" && next.scheme() != "https") {
+            if sites::same_party(&from, &next)
+                && !(from.scheme() == "https" && next.scheme() != "https")
+            {
                 add_cookies(&mut headers, &set_cookies(resp.headers()));
             }
             url = next;
@@ -2834,6 +2972,52 @@ const MAX_PAGE_REDIRECTS: usize = 5;
 const PAGE_PEEK: usize = 256 << 10;
 /// The longest wait a page asks for before it leads on that is kept.
 const PAGE_WAIT: Duration = Duration::from_secs(10);
+
+pub(crate) const PAGE_LINKS_MAX: usize = 8 << 20;
+
+pub(crate) async fn web_page(
+    url: Url,
+    headers: HeaderMap,
+    opts: &Options,
+    max: usize,
+) -> Result<(Url, Option<String>), Error> {
+    let client = metadata_client(opts, &url)?;
+    let mut at = url;
+    loop {
+        let resp = client
+            .get(at.clone())
+            .headers(headers.clone())
+            .send()
+            .await?;
+        let status = resp.status();
+        if status.is_redirection()
+            && !at.path().ends_with('/')
+            && let Some(next) =
+                header_str(resp.headers(), header::LOCATION).and_then(|s| at.join(s).ok())
+            && next.origin() == at.origin()
+            && next.path() == format!("{}/", at.path())
+            && next.username() == at.username()
+            && next.password() == at.password()
+        {
+            at = next;
+            continue;
+        }
+        if matches!(status.as_u16(), 429 | 503) {
+            return Err(Error::Throttled(status, retry_after(resp.headers())));
+        }
+        if !status.is_success() {
+            return Err(Error::Status(status));
+        }
+        if !is_web_page(resp.headers()) {
+            return Ok((at, None));
+        }
+        let bytes = read_up_to(resp, max + 1, &CancellationToken::new()).await?;
+        if bytes.len() > max {
+            return Err(Error::ListingTooLarge);
+        }
+        return Ok((at, Some(String::from_utf8_lossy(&bytes).into_owned())));
+    }
+}
 
 /// The first `max` bytes of `resp`'s body (all of it when shorter).
 async fn read_up_to(
@@ -3159,17 +3343,33 @@ async fn worker(ctx: Arc<Ctx>, id: WorkerId, mut first: Option<Body>) -> Result<
         } else {
             a.written.min(ctx.opts.verify_overlap)
         };
-        let result = match first.take() {
-            Some(body) if a.from == 0 => Ok(body),
-            Some(_) => Err(Error::BadRange(
+        let source = if whole {
+            None
+        } else {
+            parallel::source_for(id, &ctx.sources)
+        };
+        let result = match (first.take(), source) {
+            (None, Some(source)) => {
+                ctx.shared.used_mirror.store(true, Ordering::Relaxed);
+                source.range(&ctx, a.from - overlap, a.to).await
+            }
+            (Some(body), _) if a.from == 0 => Ok(body),
+            (Some(_), _) => Err(Error::BadRange(
                 "probe segment no longer starts at 0".into(),
             )),
-            None => request(&ctx, &target, a.from - overlap, a.to).await,
+            (None, None) => request(&ctx, &target, a.from - overlap, a.to).await,
         };
         let result = match result {
             Ok(body) => receive(&ctx, id, body, a.from, a.to, overlap, whole).await,
             Err(e) => Err(e),
         };
+        if let (Some(source), Err(error)) = (source, &result)
+            && parallel::mirror_fault(error)
+        {
+            ctx.shared.with_planner(|p| p.release(id));
+            source.drop_from(&ctx);
+            continue;
+        }
         match result {
             Ok(Some(end)) => {
                 failures = 0;
@@ -3212,15 +3412,22 @@ async fn worker(ctx: Arc<Ctx>, id: WorkerId, mut first: Option<Body>) -> Result<
                 if e.link_dead() {
                     // A redirected address that expired (signed CDN links): go where the
                     // original address leads now, if that is still this file.
-                    if !matches!(e, Error::LinkExpired)
+                    if (!matches!(e, Error::LinkExpired) || ctx.opts.renewal_page.is_some())
                         && ctx.refresh_target(target.generation).await
                     {
                         refusals = 0;
                         ctx.shared.conn(id, |c| c.status = ConnStatus::Connecting);
                         continue;
                     }
+                    if ctx.cancel.is_cancelled() {
+                        return Err(Error::Cancelled);
+                    }
                     let e = match e {
-                        Error::Status(_) if ctx.origin.is_some() => Error::LinkExpired,
+                        Error::Status(_)
+                            if ctx.origin.is_some() || ctx.opts.renewal_page.is_some() =>
+                        {
+                            Error::LinkExpired
+                        }
                         e => e,
                     };
                     ctx.shared
@@ -3341,6 +3548,16 @@ async fn request(ctx: &Ctx, target: &Target, from: u64, to: u64) -> Result<Body,
     }
     match resp.status() {
         StatusCode::PARTIAL_CONTENT => {
+            // Some servers ignore If-Range. Check the renewed source on every range.
+            if (target.from_page || ctx.opts.scoped_request)
+                && (resp.url().origin() != target.url.origin()
+                    || if_range.as_ref().is_some_and(|sent| {
+                        sent.as_bytes().starts_with(b"\"")
+                            && resp.headers().get(header::ETAG) != Some(sent)
+                    }))
+            {
+                return Err(Error::FileChanged);
+            }
             ctx.learn_ranges(true);
             ctx.range_answered.notify_one();
         }
@@ -3753,7 +3970,7 @@ fn write_all_at(file: &File, mut at: u64, mut data: &[u8]) -> io::Result<()> {
 }
 
 /// `Content-Range: bytes a-b/total` → `(a, b, total)`; `total` is `None` for `*`.
-fn parse_content_range(h: &HeaderMap) -> Result<(u64, u64, Option<u64>), Error> {
+pub(crate) fn parse_content_range(h: &HeaderMap) -> Result<(u64, u64, Option<u64>), Error> {
     let raw = h
         .get(header::CONTENT_RANGE)
         .and_then(|v| v.to_str().ok())
@@ -3772,7 +3989,7 @@ fn parse_content_range(h: &HeaderMap) -> Result<(u64, u64, Option<u64>), Error> 
 }
 
 /// `Retry-After`: delay in seconds, or an HTTP date.
-fn retry_after(h: &HeaderMap) -> Option<Duration> {
+pub(crate) fn retry_after(h: &HeaderMap) -> Option<Duration> {
     let v = h.get(header::RETRY_AFTER)?.to_str().ok()?.trim();
     if let Ok(secs) = v.parse::<u64>() {
         return Some(Duration::from_secs(secs));

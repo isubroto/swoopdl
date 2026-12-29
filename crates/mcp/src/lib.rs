@@ -3,6 +3,7 @@
 //! pauses, resumes or removes them. A thin bridge to the app's automation API
 //! (docs/command-line.md): nothing here downloads by itself. Guide: docs/ai-assistants.md.
 
+// Swoopdl, modified 2026-12-23. Adapted from MDM (GPL-3.0-or-later).
 use std::sync::Arc;
 
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
@@ -27,7 +28,8 @@ const API_OFF: &str = "Swoopdl's automation API is off. Ask the user to turn it 
 const INSTRUCTIONS: &str = "Controls Swoopdl, the download manager running on \
     this computer. list_downloads shows its downloads with their ids; pause_downloads, \
     resume_downloads and remove_downloads act on those ids; add_download adds an address \
-    (http, https, ftp, ftps or a magnet link); start_queue starts the main download queue. \
+    (http, https, ftp, ftps or a magnet link); download_video opens the quality picker for any web page; \
+ start_queue starts the main download queue. \
     Listing and acting on downloads needs the app's automation API, which the user turns on \
     with `swoopdl-cli api on`. Sizes and speeds are in bytes and bytes per second.";
 
@@ -68,6 +70,12 @@ pub struct RemoveArgs {
     /// true: delete the downloaded files from the disk too; false (the default): keep them.
     #[serde(default)]
     pub delete_files: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct VideoArgs {
+    /// The HTTP or HTTPS page where the video plays.
+    pub url: String,
 }
 
 #[derive(Clone)]
@@ -162,6 +170,42 @@ impl Server {
         } else {
             format!("Added {url} and started it. list_downloads shows its progress.")
         })
+    }
+
+    #[tool(
+        description = "Open the Download video window for any HTTP or HTTPS page, even if its \
+                       address is not recognized as a video. The user chooses quality and starts \
+                       the download or cancels in Swoopdl.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn download_video(
+        &self,
+        Parameters(args): Parameters<VideoArgs>,
+    ) -> Result<String, String> {
+        let url = args.url.trim();
+        if !url::Url::parse(url)
+            .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+        {
+            return Err("Give an HTTP or HTTPS web page address.".into());
+        }
+        let answer = self
+            .call(Command {
+                video_page: Some(url.to_owned()),
+                video_page_answer: true,
+                ..Default::default()
+            })
+            .await?;
+        if answer != "video-opened" {
+            return Err(
+                "Swoopdl did not confirm opening the picker. Check its window before retrying."
+                    .into(),
+            );
+        }
+        Ok("Opened the Download video window. Choose quality and start the download there.".into())
     }
 
     #[tool(

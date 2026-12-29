@@ -5,6 +5,7 @@
 //! Only connections from 127.0.0.1 with the right token are accepted.
 
 pub mod api;
+pub mod aria2;
 pub mod browsers;
 pub mod capture;
 pub mod extension;
@@ -21,6 +22,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Command {
+    #[serde(skip)]
+    pub aria2: Option<aria2::Ask>,
     /// The URL to download (`/d`).
     pub url: Option<String>,
     /// Save folder (`/p`) and file name (`/f`).
@@ -83,6 +86,11 @@ pub struct Command {
     /// from a request line: no window opens for it, and it may only add, list and act.
     #[serde(skip)]
     pub remote: bool,
+    #[serde(skip)]
+    pub received: Option<Received>,
+    /// Set only by the authenticated download handoff endpoint.
+    #[serde(skip)]
+    pub from_peer: bool,
     /// The remote control: an uploaded .torrent file's bytes (never read from a request line).
     #[serde(skip)]
     pub torrent_file: Option<Vec<u8>>,
@@ -106,6 +114,12 @@ pub struct Command {
     /// From the browser's download button over a video: open the Download video window for this
     /// page (its address; an embedded player's own).
     pub video_page: Option<String>,
+    /// Ask the desktop to confirm the picker opened before reporting success to MCP.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub video_page_answer: bool,
+    // Swoopdl, modified 2026-12-23. Subtitle-only downloads adapted from MDM (GPL-3.0-or-later).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub subs_only: bool,
     /// The title of the page the button was clicked on: a video yt-dlp knows only by its address
     /// is named by it.
     pub video_title: Option<String>,
@@ -144,7 +158,11 @@ pub struct BrowserCookie {
 impl Command {
     /// Asks for an answer (a JSON line) rather than "ok".
     pub fn wants_reply(&self) -> bool {
-        self.query.is_some() || self.api.is_some() || self.action.is_some() || self.pair
+        self.query.is_some()
+            || self.api.is_some()
+            || self.action.is_some()
+            || self.pair
+            || self.video_page_answer
     }
 }
 
@@ -768,6 +786,22 @@ mod tests {
     }
 
     #[test]
+    fn video_picker_waits_for_the_desktop() {
+        let (port, rx) = test_server("secret");
+        std::thread::spawn(move || {
+            let inc = rx.recv().unwrap();
+            assert_eq!(
+                inc.cmd.video_page.as_deref(),
+                Some("https://example.org/course")
+            );
+            assert!(inc.cmd.url.is_none());
+            inc.reply.unwrap().send("video-opened".into()).unwrap();
+        });
+        let line = b"{\"token\":\"secret\",\"video_page\":\"https://example.org/course\",\"video_page_answer\":true}\n";
+        assert_eq!(exchange(port, line), "video-opened\n");
+    }
+
+    #[test]
     fn secrets_compare_whole() {
         assert!(same_secret("abc", "abc"));
         assert!(!same_secret("abc", "abd") && !same_secret("abc", "ab"));
@@ -778,4 +812,19 @@ mod tests {
         assert_ne!(random_token(), random_token());
         assert_eq!(random_token().len(), 64);
     }
+}
+
+// Adapted for Swoopdl on 2026-12-21 from upstream 1783656 (GPL-3.0-or-later).
+/// A file a paired SDL hands over (#2141, crates/remote's files.rs), as the app is asked about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Received {
+    /// Which folder a file of this name goes in (its category's): answered `{"dir": …}`.
+    Where { name: String },
+    /// The file was checked and placed at `path`: a finished download of the list, from
+    /// `from` (the device's name). Answered as an add ([`api::AddAnswer`]).
+    Placed {
+        path: PathBuf,
+        size: u64,
+        from: String,
+    },
 }

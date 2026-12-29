@@ -9,6 +9,8 @@ use crate::{
 
 pub struct TorrentFiles {
     pub id: u64,
+    picker: crate::torrentdlg::PriorityTree,
+    editing: bool,
     rows: Vec<(usize, sdl_torrent::FileEntry, bool, u64)>,
     base: PathBuf,
     complete: bool,
@@ -46,6 +48,8 @@ impl TorrentFiles {
         // `folder` already holds a torrent of several files' own folder (Meta::folder_in).
         let root = spec.folder.clone();
         let complete = item.status == Status::Complete;
+        let picker =
+            crate::torrentdlg::PriorityTree::new(&item.file_name, &files, &spec.priorities);
         let rows: Vec<_> = files
             .into_iter()
             .enumerate()
@@ -76,12 +80,18 @@ impl TorrentFiles {
         );
         Some(Self {
             id: item.id,
+            picker,
+            editing: false,
             heading,
             rows,
             base: root,
             complete,
             pending: None,
         })
+    }
+
+    pub fn take_priorities(&mut self) -> Option<Vec<u8>> {
+        std::mem::take(&mut self.picker.changed).then(|| self.picker.levels())
     }
 
     pub fn take_selection(&mut self) -> Option<(Vec<usize>, bool, u64)> {
@@ -135,69 +145,108 @@ impl TorrentFiles {
                         last.2 = true;
                     }
                 }
-                let table_rows: Vec<Vec<String>> = self
-                    .rows
-                    .iter()
-                    .map(|(_, f, on, done)| {
-                        vec![
-                            f.path.display().to_string(),
-                            crate::model::size(f.size),
-                            if !on {
-                                // i18n: status of a torrent file the user chose not to download
-                                crate::i18n::t("Skipped").into()
-                            } else {
-                                crate::i18n::percent(
-                                    if f.size == 0 {
-                                        1.0
-                                    } else {
-                                        *done as f64 / f.size as f64
-                                    },
-                                    1,
-                                )
-                            },
-                        ]
-                    })
-                    .collect();
-                let ticks: Vec<bool> = self.rows.iter().map(|r| r.2).collect();
-                if let Some(row) = crate::progress::files_table(
+                if winui::button(
                     ui,
-                    &p,
-                    table_o,
-                    "torrent-files",
-                    &table_rows,
-                    &ticks,
-                    SHOWN,
-                ) {
-                    self.rows[row].2 = !self.rows[row].2;
-                    if !self.rows.iter().any(|row| row.2) {
-                        self.rows[row].2 = true;
-                    }
-                }
-                let double = ui.input(|i| {
-                    i.pointer
-                        .button_double_clicked(egui::PointerButton::Primary)
-                        .then(|| i.pointer.interact_pos())
-                        .flatten()
-                });
-                if self.complete
-                    && let Some(pos) = double
+                    r(o, 113.0, 407.0, 135.0, 22.0),
+                    if self.editing {
+                        "File progress"
+                    } else {
+                        "Set priorities"
+                    },
+                    ButtonKind::Normal,
+                    false,
+                    None,
+                )
+                .clicked()
                 {
-                    let viewport = ui.ctx().viewport_id();
-                    let table_id = egui::Id::unique(("torrent-table", "torrent-files", viewport));
-                    let first = ui
-                        .ctx()
-                        .data(|d| d.get_temp::<usize>(table_id))
-                        .unwrap_or(0);
-                    let row = ((pos.y - body_top) / 17.0).floor() as isize + first as isize;
-                    // Past the row's check box and short of the scroll bar.
-                    let on_a_name = pos.x >= o.x + 42.0 && pos.x < o.x + 511.0;
-                    if on_a_name
-                        && pos.y >= body_top
-                        && pos.y < body_bottom
-                        && row >= 0
-                        && let Some((_, file, _, _)) = self.rows.get(row as usize)
+                    self.editing = !self.editing;
+                }
+                let before = self.rows.iter().map(|r| r.2).collect::<Vec<_>>();
+                if self.editing {
+                    for row in &self.rows {
+                        self.picker.chosen[row.0] = row.2;
+                    }
+                    // PriorityTree lays out logical coordinates, mirroring each widget once.
+                    let head = egui::Rect::from_min_size(
+                        o + egui::vec2(18.0, 36.0),
+                        egui::vec2(511.0, 20.0),
+                    );
+                    let body = egui::Rect::from_min_size(
+                        o + egui::vec2(18.0, 56.0),
+                        egui::vec2(511.0, 222.0),
+                    );
+                    self.picker.draw(ui, body, head);
+                    if self.picker.chosen.iter().any(|&on| on) {
+                        for row in &mut self.rows {
+                            row.2 = self.picker.chosen[row.0];
+                        }
+                    }
+                } else {
+                    let table_rows: Vec<Vec<String>> = self
+                        .rows
+                        .iter()
+                        .map(|(_, f, on, done)| {
+                            vec![
+                                f.path.display().to_string(),
+                                crate::model::size(f.size),
+                                if !on {
+                                    // i18n: status of a torrent file the user chose not to download
+                                    crate::i18n::t("Skipped").into()
+                                } else {
+                                    crate::i18n::percent(
+                                        if f.size == 0 {
+                                            1.0
+                                        } else {
+                                            *done as f64 / f.size as f64
+                                        },
+                                        1,
+                                    )
+                                },
+                            ]
+                        })
+                        .collect();
+                    let ticks: Vec<bool> = self.rows.iter().map(|r| r.2).collect();
+                    if let Some(row) = crate::progress::files_table(
+                        ui,
+                        &p,
+                        table_o,
+                        "torrent-files",
+                        &table_rows,
+                        &ticks,
+                        SHOWN,
+                    ) {
+                        self.rows[row].2 = !self.rows[row].2;
+                        if !self.rows.iter().any(|row| row.2) {
+                            self.rows[row].2 = true;
+                        }
+                    }
+                    let double = ui.input(|i| {
+                        i.pointer
+                            .button_double_clicked(egui::PointerButton::Primary)
+                            .then(|| i.pointer.interact_pos())
+                            .flatten()
+                    });
+                    if self.complete
+                        && let Some(pos) = double
                     {
-                        dialogs::open_file(&self.base.join(&file.path));
+                        let viewport = ui.ctx().viewport_id();
+                        let table_id =
+                            egui::Id::unique(("torrent-table", "torrent-files", viewport));
+                        let first = ui
+                            .ctx()
+                            .data(|d| d.get_temp::<usize>(table_id))
+                            .unwrap_or(0);
+                        let row = ((pos.y - body_top) / 17.0).floor() as isize + first as isize;
+                        // Past the row's check box and short of the scroll bar.
+                        let on_a_name = pos.x >= o.x + 42.0 && pos.x < o.x + 511.0;
+                        if on_a_name
+                            && pos.y >= body_top
+                            && pos.y < body_bottom
+                            && row >= 0
+                            && let Some((_, file, _, _)) = self.rows.get(row as usize)
+                        {
+                            dialogs::open_file(&self.base.join(&file.path));
+                        }
                     }
                 }
                 let (open_at, folder_at, close_at) = (18.0, 380.0, 458.0);
@@ -248,7 +297,7 @@ impl TorrentFiles {
                 if winui::escape_pressed(ui) || close {
                     Outcome::Closed
                 } else if response.changed()
-                    || !ticks.iter().zip(&self.rows).all(|(a, b)| *a == b.2)
+                    || !before.iter().zip(&self.rows).all(|(a, b)| *a == b.2)
                 {
                     let chosen = self.rows.iter().filter(|r| r.2);
                     let files = chosen.clone().map(|r| r.0).collect::<Vec<_>>();

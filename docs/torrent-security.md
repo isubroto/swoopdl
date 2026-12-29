@@ -10,7 +10,9 @@ A torrent comes from other people's computers, not from one website. That change
 - **What you download, on your local network.** SDL tells other computers on your network which torrents it has, so they can share faster. On public Wi-Fi, turn off **Find peers on the local network**.
 - **That you use SDL.** Peers see the name "Swoopdl" and its major version, not the exact build.
 
-SDL's torrents don't use **encryption** (sometimes called "protocol encryption"). That kind of encryption only hides the traffic from simple filters. It never hides who you are, so SDL doesn't claim to offer it. Some peers that require it won't connect.
+In **Torrent settings**, SDL prefers encrypted peer connections (MSE/PE) and can fall back to plain BitTorrent. Choose **Require encrypted connections** to refuse plain peers in both directions. Choose **Disable peer encryption** to use plain connections only. Changes affect new connections. MSE/PE obscures traffic from simple filters. Your IP address remains visible to peers. Requiring encryption can reduce the number of available peers.
+
+**Allow HTTP web seeds** lets a torrent supply HTTP or HTTPS sources through its URL list or a magnet’s `ws` parameter. A web seed sees your requests. Peer encryption does not protect HTTP requests. SDL checks piece hashes before counting pieces as complete. The address filter rejects local IP literals and local names such as localhost, including on redirects. It does not check the IP address a public domain resolves to. Disable web seeds before opening untrusted torrents and restart the torrent engine to apply the change.
 
 ## What reaches your computer
 
@@ -41,13 +43,13 @@ A `.torrent` file fetched from a web address goes through the same checks as one
 
 ## Proxies
 
-SDL's Proxy / Socks settings are for web and FTP downloads. Torrents can use a SOCKS5 one too: set a `socks5://` proxy in **Options → Proxy / Socks** and turn on **Use the proxy** in Torrent settings. The proxy covers connections to peers and web trackers only, so with it SDL turns off the DHT, local peer discovery, incoming connections and UDP trackers; it opens no UDP socket toward the network at all. If the proxy is gone from Proxy / Socks while that switch is on, torrents don't start rather than go around it.
+SDL's Proxy / Socks settings are for web and FTP downloads. Torrents can use a SOCKS5 one too: set a `socks5://` proxy in **Options → Proxy / Socks** and turn on **Use the proxy** in Torrent settings. The proxy covers connections to peers, web trackers and web seeds, so with it SDL turns off the DHT, local peer discovery, incoming connections and UDP trackers; it opens no UDP socket toward the network at all. If the proxy is gone from Proxy / Socks while that switch is on, torrents don't start rather than go around it.
 
 To route *everything* through another network, use a VPN for the whole computer.
 
 ## A network adapter
 
-**Options → Proxy / Socks → Network adapter** holds SDL's connections to one adapter, usually a VPN's ([Options](options.md#proxy--socks)). The torrent engine binds every socket to it: peers (TCP, and through a SOCKS proxy), HTTP and UDP trackers, the DHT and the listening port. On Linux and macOS it binds the adapter itself. On Windows it binds the adapter's address (its IPv4 one when it has one), and Windows sends a packet only through the adapter that has its source address. UPnP and local peer discovery are turned off then, because they talk to the local network rather than through the adapter.
+**Options → Proxy / Socks → Network adapter** holds SDL's connections to one adapter, usually a VPN's ([Options](options.md#proxy--socks)). The torrent engine binds every socket to it: peers (TCP, and through a SOCKS proxy), HTTP and UDP trackers, web seeds, the DHT and the listening port. On Linux and macOS it binds the adapter itself. On Windows it binds the adapter's address (its IPv4 one when it has one), and Windows sends a packet only through the adapter that has its source address. UPnP and local peer discovery are turned off then, because they talk to the local network rather than through the adapter.
 
 It works as a kill switch. When the adapter disconnects, running torrents stop with "… is not connected; it goes on when it is back", and they start again through the adapter when it is. Until SDL notices (within a second), the engine's sockets are still bound to an address that is gone, so nothing can leave another way. A torrent added while the adapter isn't connected doesn't start, and says why. Tracker names are still looked up by the system's DNS.
 

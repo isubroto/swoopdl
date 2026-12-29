@@ -110,13 +110,25 @@ impl Extracts {
             None => settings.extract_auto,
         };
         if wanted {
-            self.offer(item, items, settings, false);
+            // A fresh download can reuse the path of a previously extracted archive.
+            self.enqueue(item, items, settings, false, true);
         }
     }
 
     /// Right-click → Extract (or a download finishing): queue `item`'s archive. Extract
     /// (`by_hand`) tries again an archive already extracted.
     pub fn offer(&mut self, item: &Item, items: &[Item], settings: &Settings, by_hand: bool) {
+        self.enqueue(item, items, settings, by_hand, by_hand);
+    }
+
+    fn enqueue(
+        &mut self,
+        item: &Item,
+        items: &[Item],
+        settings: &Settings,
+        by_hand: bool,
+        again: bool,
+    ) {
         if item.status != Status::Complete
             || item.torrent.is_some()
             || item.video.is_some()
@@ -127,7 +139,9 @@ impl Extracts {
         let set = volume_set(item, items);
         // Every volume downloaded, numbered from 1 with none missing in between (a later one
         // may still be to come: the extractor says so then).
-        if set.iter().any(|(_, i)| i.status != Status::Complete)
+        if set
+            .iter()
+            .any(|(_, i)| i.status != Status::Complete || i.archive_busy || i.archive_damaged)
             || (!by_hand
                 && set.iter().any(|(_, i)| {
                     i.scan_result
@@ -144,7 +158,7 @@ impl Extracts {
                 .running
                 .as_ref()
                 .is_some_and(|r| r.job.archive == archive);
-        if by_hand && !waiting {
+        if again && !waiting {
             self.seen.remove(&archive);
         }
         if !self.seen.insert(archive.clone()) {
@@ -169,6 +183,10 @@ impl Extracts {
         self.running
             .as_ref()
             .is_some_and(|r| r.job.ids.contains(&id))
+    }
+
+    pub fn scheduled(&self, id: u64) -> bool {
+        self.extracting(id) || self.queue.iter().any(|job| job.ids.contains(&id))
     }
 
     /// Stop extracting the archive of any of `ids` (they are being deleted), and forget the
@@ -706,6 +724,85 @@ mod tests {
         }
         for n in ["a.exe", "zip", ".zip", "notes.txt", "movie.mkv"] {
             assert!(!archive_name(n), "{n}");
+        }
+    }
+
+    #[test]
+    fn the_same_name_downloaded_again_is_extracted_again() {
+        use std::fs;
+        use std::io::Write;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.zip");
+        let settings = Settings {
+            extract_auto: true,
+            ..Default::default()
+        };
+        let mut items = vec![item(1, "archive.zip", Status::Complete, None)];
+        items[0].dest = path.clone();
+        let mut q = Extracts::default();
+        let mut outputs = Vec::new();
+        for (id, name) in [(1, "first.txt"), (2, "second.txt")] {
+            items[0].id = id;
+            let mut zip = zip::ZipWriter::new(fs::File::create_new(&path).unwrap());
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zip.start_file(name, options).unwrap();
+            zip.write_all(name.as_bytes()).unwrap();
+            drop(zip.finish().unwrap());
+
+            q.finished(id, &items, &settings);
+            q.finished(id, &items, &settings);
+            assert_eq!(q.queue.len(), 1, "queued once while it waits");
+            let job = q.queue.pop_front().unwrap();
+            assert!(!job.by_hand);
+            assert_eq!(job.ids, [id]);
+            let report = run(&job, &AtomicBool::new(false)).unwrap();
+            outputs.push((report.folder.join(name), name));
+            q.finish(job, Ok(report), None, &mut items);
+            fs::remove_file(&path).unwrap();
+        }
+        for (output, expected) in outputs {
+            assert_eq!(fs::read_to_string(output).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn failed_and_cancelled_archives_can_retry_at_the_same_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.zip");
+        let mut items = vec![item(1, "archive.zip", Status::Complete, None)];
+        items[0].dest = path.clone();
+        let settings = Settings {
+            extract_auto: true,
+            ..Default::default()
+        };
+        let mut q = Extracts::default();
+        std::fs::write(&path, b"broken").unwrap();
+        q.finished(1, &items, &settings);
+        let job = q.queue.pop_front().unwrap();
+        let result = run(&job, &AtomicBool::new(false));
+        assert!(result.is_err());
+        q.finish(job, result, None, &mut items);
+        assert_eq!(std::fs::read(&path).unwrap(), b"broken");
+
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("retry.txt", options).unwrap();
+        drop(zip.finish().unwrap());
+        let original = std::fs::read(&path).unwrap();
+        for cancel in [true, false] {
+            q.finished(1, &items, &settings);
+            let job = q.queue.pop_front().unwrap();
+            let result = run(&job, &AtomicBool::new(cancel));
+            if cancel {
+                assert!(matches!(result, Err(Error::Cancelled)));
+            } else {
+                assert!(result.as_ref().unwrap().folder.join("retry.txt").exists());
+            }
+            q.finish(job, result, None, &mut items);
+            assert_eq!(std::fs::read(&path).unwrap(), original);
         }
     }
 

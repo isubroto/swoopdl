@@ -53,6 +53,8 @@ pub struct Progress {
     /// More were there than [`MAX_ENTRIES`]: the listing stopped there.
     pub capped: bool,
     pub error: Option<String>,
+    /// Last warning on a successful exit. Only meaningful if the list came up short.
+    pub warning: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -154,7 +156,6 @@ impl Listing {
             "-j",
             "--playlist-items",
             &range,
-            "--no-warnings",
         ]
         .map(String::from)
         .to_vec();
@@ -182,20 +183,24 @@ impl Listing {
                     s.kill();
                 }
                 // Polled with the lock free in between, so `cancel` never waits on it.
-                let failure = loop {
+                let (failure, warning) = loop {
                     let mut slot = child.lock().unwrap_or_else(|e| e.into_inner());
                     let Some(s) = slot.as_mut() else {
-                        break None;
+                        break (None, None);
                     };
                     match s.child.try_wait() {
                         // Its last words read outside the lock (`failure` may wait for them).
                         Ok(Some(st)) => {
                             let ended = slot.take().expect("checked");
                             drop(slot);
-                            break (!st.success()).then(|| ended.failure().to_string());
+                            break if st.success() {
+                                (None, ended.last_warning())
+                            } else {
+                                (Some(ended.failure().to_string()), None)
+                            };
                         }
                         Ok(None) => {}
-                        Err(_) => break None,
+                        Err(e) => break (Some(e.to_string()), None),
                     }
                     drop(slot);
                     std::thread::sleep(std::time::Duration::from_millis(100));
@@ -204,8 +209,9 @@ impl Listing {
                 let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
                 // Told even part-way (a site that stopped answering): what was listed stays, and
                 // the window says where it stopped. Stopped by us (capped, cancelled): no error.
-                if !sh.progress.capped {
+                if !sh.progress.capped && !sh.progress.done {
                     sh.progress.error = failure;
+                    sh.progress.warning = warning;
                 }
                 sh.progress.done = true;
             });

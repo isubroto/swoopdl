@@ -43,9 +43,9 @@ enum Cmd {
         #[arg(short, long, default_value = ".")]
         output: PathBuf,
         /// Maximum connections (1 to 128).
-        #[arg(short, long, default_value_t = Options::default().max_connections,
+        #[arg(short, long,
               value_parser = clap::value_parser!(u32).range(1..=MAX_CONNECTIONS_UNLOCKED as i64))]
-        connections: u32,
+        connections: Option<u32>,
         /// Extra request header, e.g. "Referer: https://example.com/" (repeatable).
         #[arg(short = 'H', long = "header")]
         headers: Vec<String>,
@@ -233,9 +233,9 @@ enum Cmd {
         /// The `<file>.sdl.json` next to the unfinished download.
         state: PathBuf,
         /// Maximum connections (1 to 128).
-        #[arg(short, long, default_value_t = Options::default().max_connections,
+        #[arg(short, long,
               value_parser = clap::value_parser!(u32).range(1..=MAX_CONNECTIONS_UNLOCKED as i64))]
-        connections: u32,
+        connections: Option<u32>,
         /// Extra request header, e.g. "Cookie: id=1" (repeatable).
         #[arg(short = 'H', long = "header")]
         headers: Vec<String>,
@@ -499,7 +499,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             } else {
                 Destination::File(output)
             };
-            let headers = parse_headers(&headers)?;
+            let mut headers = parse_headers(&headers)?;
             let opts = Options {
                 ed2k: if url.scheme() == "ed2k" {
                     ed2k.options()
@@ -512,9 +512,10 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                 route: adapter.map_or(sdl_engine::Route::Any, |a| {
                     sdl_engine::net::route_for(&a, &sdl_engine::net::adapters())
                 }),
-                ..opts(connections)
+                ..opts(connections.unwrap_or_else(|| Options::default().max_connections))
             };
-            let opts = through_account(accounts, &url, direct, opts, json).await?;
+            let mut opts = through_account(accounts, &url, direct, opts, json).await?;
+            site_settings(&url, connections, &mut headers, &mut opts)?;
             let req = Request { url, headers, dest };
             watch(Download::start(req, opts), json).await
         }
@@ -1123,9 +1124,12 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
         } => {
             // Through the account its address goes through (#44): the link a service gave
             // expires, and the service gives a new one.
+            let mut headers = parse_headers(&headers)?;
+            let default_count = connections.unwrap_or_else(|| Options::default().max_connections);
             let mut opts = match sdl_engine::state::ResumeState::load(&state) {
                 Ok(saved) => {
-                    let mut options = opts(connections);
+                    let mut options = opts(default_count);
+                    site_settings(&saved.url, connections, &mut headers, &mut options)?;
                     if saved.url.scheme() == "ed2k" {
                         options.ed2k = ed2k.options();
                         if saved.uses_shared_ed2k() {
@@ -1140,11 +1144,11 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                     through_account(accounts, &saved.url, direct, options, json).await?
                 }
                 // Download::resume says what is wrong with it.
-                Err(_) => opts(connections),
+                Err(_) => opts(default_count),
             };
             opts.checksum = checksum;
             let session = opts.ed2k_session.clone();
-            let dl = Download::resume(state, parse_headers(&headers)?, opts)?;
+            let dl = Download::resume(state, headers, opts)?;
             let result = watch(dl, json).await;
             if let Some(session) = session {
                 session.shutdown().await;
@@ -1173,6 +1177,65 @@ fn subs_arg(langs: &str, automatic: bool, embed: bool) -> sdl_tools::video::Subs
         automatic,
         embed,
     }
+}
+
+fn site_settings(
+    url: &url::Url,
+    count: Option<u32>,
+    headers: &mut HeaderMap,
+    options: &mut Options,
+) -> anyhow::Result<()> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Ok(());
+    }
+    let Some(dir) = sdl_ipc::data_dir() else {
+        return Ok(());
+    };
+    let file = match std::fs::File::open(dir.join("downloads.json")) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    apply_site_settings(file, url, count, headers, options)
+}
+
+fn apply_site_settings(
+    file: std::fs::File,
+    url: &url::Url,
+    count: Option<u32>,
+    headers: &mut HeaderMap,
+    options: &mut Options,
+) -> anyhow::Result<()> {
+    // Skip the download list while decoding, even for a large history.
+    #[derive(Default, serde::Deserialize)]
+    #[serde(default)]
+    struct ConnectionSettings {
+        site_rules: Vec<sdl_engine::siterules::SiteRule>,
+        many_connections: bool,
+    }
+    #[derive(serde::Deserialize)]
+    struct Store {
+        #[serde(default)]
+        settings: ConnectionSettings,
+    }
+    let store: Store = serde_json::from_reader(std::io::BufReader::new(file))?;
+    let mut rule = sdl_engine::siterules::for_url(&store.settings.site_rules, url);
+    rule.headers
+        .retain(|(n, _)| !headers.contains_key(n.as_str()));
+    if headers.contains_key("user-agent") {
+        rule.user_agent.clear();
+    }
+    if count.is_some() {
+        rule.connections = None;
+    }
+    rule.validate().map_err(anyhow::Error::msg)?;
+    let limit = if store.settings.many_connections {
+        MAX_CONNECTIONS_UNLOCKED
+    } else {
+        sdl_engine::download::MAX_CONNECTIONS
+    };
+    rule.apply(headers, options, limit);
+    Ok(())
 }
 
 fn opts(connections: u32) -> Options {
@@ -1445,6 +1508,40 @@ mod tests {
         assert_eq!(via(&host, false, None).await, None);
         let broken: &'static Fake = Box::leak(Box::new(Fake { broken: true }));
         assert_eq!(via(&host, false, Some(broken)).await, None);
+    }
+
+    #[test]
+    fn site_rules_respect_explicit_cli_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("downloads.json");
+        std::fs::write(&path, r#"{"items":[{}],"settings":{"site_rules":[{"site":"*.example.org","user_agent":"Site","connections":2,"headers":[["X-Test","site"]]}]}}"#).unwrap();
+        let url = url::Url::parse("https://a.example.org/file").unwrap();
+        let mut headers = HeaderMap::new();
+        let mut options = opts(8);
+        apply_site_settings(
+            std::fs::File::open(&path).unwrap(),
+            &url,
+            None,
+            &mut headers,
+            &mut options,
+        )
+        .unwrap();
+        assert_eq!(headers["user-agent"], "Site");
+        assert_eq!(headers["x-test"], "site");
+        assert_eq!(options.max_connections, 2);
+        let mut options = opts(4);
+        let mut headers = parse_headers(&["user-agent: CLI".into(), "x-test: own".into()]).unwrap();
+        apply_site_settings(
+            std::fs::File::open(&path).unwrap(),
+            &url,
+            Some(4),
+            &mut headers,
+            &mut options,
+        )
+        .unwrap();
+        assert_eq!(headers["user-agent"], "CLI");
+        assert_eq!(headers["x-test"], "own");
+        assert_eq!(options.max_connections, 4);
     }
 
     fn args(a: &[&str]) -> Vec<OsString> {

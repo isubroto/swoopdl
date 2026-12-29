@@ -47,6 +47,7 @@ pub struct FtpConfig {
     pub max_sessions: Option<usize>,
     /// `REST` works (and `FEAT` says so).
     pub rest: bool,
+    pub mlsd: bool,
 }
 
 impl Default for FtpConfig {
@@ -60,6 +61,7 @@ impl Default for FtpConfig {
             cut: None,
             max_sessions: None,
             rest: true,
+            mlsd: true,
         }
     }
 }
@@ -78,6 +80,7 @@ struct Shared {
     config: FtpConfig,
     tls: Option<(TlsAcceptor, Vec<u8>)>,
     modified: Mutex<String>,
+    asked: Mutex<Vec<String>>,
     sending: AtomicUsize,
     peak: AtomicUsize,
     sessions: AtomicUsize,
@@ -97,6 +100,7 @@ impl FtpServer {
         let shared = Arc::new(Shared {
             config,
             tls,
+            asked: Mutex::default(),
             modified: Mutex::new(MODIFIED.to_owned()),
             sending: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
@@ -117,6 +121,10 @@ impl FtpServer {
             }
         });
         Ok(FtpServer { addr, shared, task })
+    }
+
+    pub fn asked(&self) -> Vec<String> {
+        self.shared.asked.lock().unwrap().clone()
     }
 
     pub fn addr(&self) -> SocketAddr {
@@ -208,7 +216,29 @@ fn certificate() -> Result<(TlsAcceptor, Vec<u8>), String> {
 }
 
 /// `/gen/{size}[/s{seed}][/{name}]` → (seed, size).
+/// The folder of `tree.rs` at `path` (`tree/docs/`, with or without its `/`): its tree and what
+/// it holds.
+fn folder_of(path: &str) -> Option<(String, Vec<crate::tree::Item>)> {
+    let trimmed = path.trim_start_matches('/');
+    let (tree, rest) = trimmed.split_once('/').unwrap_or((trimmed, ""));
+    let rest = if rest.is_empty() || rest.ends_with('/') {
+        rest.to_owned()
+    } else {
+        format!("{rest}/")
+    };
+    match crate::tree::node(tree, &rest)? {
+        crate::tree::Node::Dir(items) => Some((tree.to_owned(), items)),
+        crate::tree::Node::File { .. } => None,
+    }
+}
 fn file_of(path: &str) -> Option<(u64, u64)> {
+    let trimmed = path.trim_start_matches('/');
+    if let Some((tree, rest)) = trimmed.split_once('/')
+        && let Some(crate::tree::Node::File { seed, size }) = crate::tree::node(tree, rest)
+    {
+        return Some((seed, size));
+    }
+
     let mut parts = path.trim_start_matches('/').split('/');
     if parts.next()? != "gen" {
         return None;
@@ -431,6 +461,52 @@ where
                             reply(200, "EPRT OK")
                         }
                         _ => reply(501, "Bad EPRT"),
+                    }
+                }
+                "MLSD" if !config.mlsd => reply(500, "MLSD not understood"),
+                "MLSD" | "LIST" => {
+                    sh.asked.lock().unwrap().push(format!("{verb} {arg}"));
+                    let Some((tree, items)) = folder_of(&arg) else {
+                        let _ = write
+                            .write_all(reply(550, "No such folder").as_bytes())
+                            .await;
+                        continue;
+                    };
+                    let text = crate::tree::ftp_lines(&tree, &items, verb == "MLSD");
+                    let conn = match std::mem::replace(&mut s.data, Data::None) {
+                        Data::Passive(l) => l.accept().await.map(|(c, _)| c),
+                        Data::Active(a) => TcpStream::connect(a).await,
+                        Data::None => Err(io::Error::other("no data connection")),
+                    };
+                    let Ok(mut conn) = conn else {
+                        let _ = write
+                            .write_all(reply(425, "Can't open data connection").as_bytes())
+                            .await;
+                        continue;
+                    };
+                    if write
+                        .write_all(reply(150, "Here comes the listing").as_bytes())
+                        .await
+                        .is_err()
+                    {
+                        return None;
+                    }
+                    let sent = match (&sh.tls, s.protect) {
+                        (Some((acceptor, _)), true) => match acceptor.accept(conn).await {
+                            Ok(mut tls) => match tls.write_all(text.as_bytes()).await {
+                                Ok(()) => tls.shutdown().await,
+                                Err(e) => Err(e),
+                            },
+                            Err(e) => Err(e),
+                        },
+                        _ => match conn.write_all(text.as_bytes()).await {
+                            Ok(()) => conn.shutdown().await,
+                            Err(e) => Err(e),
+                        },
+                    };
+                    match sent {
+                        Ok(()) => reply(226, "Directory send OK"),
+                        Err(_) => reply(426, "Connection closed; transfer aborted"),
                     }
                 }
                 "RETR" => {

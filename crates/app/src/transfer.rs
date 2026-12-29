@@ -18,6 +18,10 @@ pub struct Imported {
     /// From a private window's page: kept out of the saved list.
     pub private: bool,
     pub metalink: Option<Metalink>,
+    /// Links from one post share this allocation even when another post has the same title.
+    pub package: Option<std::sync::Arc<str>>,
+    pub password: Option<String>,
+    pub from_page: bool,
 }
 
 /// One address per line.
@@ -197,6 +201,9 @@ mod tests {
             import(&text),
             vec![
                 Imported {
+                    from_page: false,
+                    package: None,
+                    password: None,
                     url: "https://x.org/a.zip".into(),
                     referer: Some("https://x.org/".into()),
                     cookies: Some("sid=1".into()),

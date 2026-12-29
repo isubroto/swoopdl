@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "फक्त उपशीर्षके"
+  },
   "name": {
     "message": "Swoopdl"
   },

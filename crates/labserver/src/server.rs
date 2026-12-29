@@ -334,6 +334,7 @@ impl LabServer {
         let simple = Router::new()
             .route("/robots.txt", get(crate::crawl::robots))
             .route("/capture/{*name}", get(crate::crawl::page))
+            .route("/idx/{style}/{*rest}", get(index))
             .route("/page", get(pages::page))
             .route("/leadon", get(pages::leadon))
             .route("/formpage", get(pages::formpage))
@@ -384,6 +385,44 @@ impl LabServer {
             .route("/pm/api/account/info", get(debrid::pm_account))
             .route("/pm/api/services/list", get(debrid::pm_services))
             .route("/pm/api/transfer/directdl", post(debrid::pm_directdl))
+            .route("/md/api.php", post(debrid::md_api))
+            .route("/tb/v1/api/user/me", get(crate::debrid_torrents::tb_user))
+            .route(
+                "/tb/v1/api/user/auth/device/start",
+                get(crate::debrid_torrents::tb_device_start),
+            )
+            .route(
+                "/tb/v1/api/user/auth/device/token",
+                post(crate::debrid_torrents::tb_device_token),
+            )
+            .route(
+                "/tb/v1/api/webdl/hosters",
+                get(crate::debrid_torrents::tb_hosters),
+            )
+            .route(
+                "/tb/v1/api/webdl/createwebdownload",
+                post(crate::debrid_torrents::tb_web_create),
+            )
+            .route(
+                "/tb/v1/api/torrents/createtorrent",
+                post(crate::debrid_torrents::tb_torrent_create),
+            )
+            .route(
+                "/tb/v1/api/{kind}/mylist",
+                get(crate::debrid_torrents::tb_list),
+            )
+            .route(
+                "/tb/v1/api/{kind}/requestdl",
+                get(crate::debrid_torrents::tb_requestdl),
+            )
+            .route(
+                "/tb/v1/api/webdl/controlwebdownload",
+                post(crate::debrid_torrents::tb_control),
+            )
+            .route(
+                "/tb/v1/api/torrents/controltorrent",
+                post(crate::debrid_torrents::tb_control),
+            )
             // Torrents through the fake services (#44, `debrid_torrents`).
             .route(
                 "/rd/rest/1.0/torrents/addMagnet",
@@ -818,6 +857,72 @@ fn file_path(route: &str, params: &HashMap<String, String>) -> (String, Option<S
     (size, name, path)
 }
 
+/// `GET /idx/{style}/{tree}/{path}` (#1774, `tree`): a folder of a made-up tree as the web server
+/// `style` lists it (`apache`, `nginx`, `iis`), a folder without its `/` redirected to it, a file
+/// the generator's bytes (ranges and the file params as `/gen`'s).
+async fn index(
+    State(shared): State<Arc<Shared>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    method: Method,
+    Path((style, rest)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let logged = format!("/idx/{style}/{rest}");
+    let entry = shared.begin(peer, &method, logged.clone(), query.clone(), &headers, &[]);
+    let (tree, path) = rest.split_once('/').unwrap_or((rest.as_str(), ""));
+    let known_style = matches!(style.as_str(), "apache" | "nginx" | "iis");
+    let is_root = !rest.contains('/');
+    if known_style
+        && (is_root || crate::tree::is_dir_without_slash(tree, path))
+        && crate::tree::node(tree, "").is_some()
+    {
+        shared.record(entry, 301, "complete");
+        let to = format!("/idx/{style}/{}/", url_path(&rest));
+        return (StatusCode::MOVED_PERMANENTLY, [(header::LOCATION, to)]).into_response();
+    }
+    match crate::tree::node(tree, path).filter(|_| known_style) {
+        Some(crate::tree::Node::Dir(items)) => {
+            let base = format!("/idx/{style}/{tree}/{path}");
+            let page = crate::tree::page(&style, tree, &base, &items);
+            let mut entry = entry;
+            entry.body_len = page.len() as u64;
+            entry.bytes_sent = page.len() as u64;
+            shared.record(entry, 200, "complete");
+            ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response()
+        }
+        Some(crate::tree::Node::File { seed, size }) => {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let query = match query.as_deref().filter(|q| !q.is_empty()) {
+                Some(q) => format!("seed={seed}&{q}"),
+                None => format!("seed={seed}"),
+            };
+            serve(
+                shared,
+                entry,
+                &method,
+                &size.to_string(),
+                Some(name),
+                &query,
+            )
+            .await
+        }
+        None => {
+            shared.record(entry, 404, "error");
+            (StatusCode::NOT_FOUND, "no such folder or file\n").into_response()
+        }
+    }
+}
+/// `path` (decoded, `/`-separated) as an address's path, each segment encoded.
+fn url_path(path: &str) -> String {
+    path.split('/')
+        .map(|s| {
+            percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 async fn generated(
     State(shared): State<Arc<Shared>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -841,7 +946,18 @@ async fn files(
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Response {
+    let faults = shared.faults();
+    if let Some(ms) = faults
+        .range_latency_ms
+        .filter(|_| headers.contains_key(header::RANGE))
+    {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+    }
     let entry = shared.begin(peer, &method, format!("/files/{name}"), None, &headers, &[]);
+    if faults.fail_first.is_some_and(|limit| entry.req <= limit) {
+        shared.record(entry, 503, "fault:fail_first");
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     let inside = !name
         .split(['/', '\\'])
         .any(|c| c == ".." || c.contains(':'));
@@ -854,9 +970,11 @@ async fn files(
         return (StatusCode::NOT_FOUND, "no such file\n").into_response();
     };
     let size = data.len() as u64;
+    let etag = format!("\"{}\"", hex::encode(Sha256::digest(&data)));
     let range = entry
         .range
         .as_deref()
+        .filter(|_| entry.if_range.as_deref().is_none_or(|sent| sent == etag))
         .and_then(|r| http_range_header::parse_range_header(r).ok())
         .and_then(|r| r.validate(size).ok())
         .filter(|v| v.len() == 1)
@@ -869,6 +987,7 @@ async fn files(
         .status(status)
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(header::CONTENT_LENGTH, end - start)
+        .header(header::ETAG, etag)
         .header(header::ACCEPT_RANGES, "bytes");
     if status == StatusCode::PARTIAL_CONTENT {
         builder = builder.header(

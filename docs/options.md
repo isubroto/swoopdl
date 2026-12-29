@@ -127,7 +127,7 @@ The passwords (these, the proxy's and the debrid accounts') are kept in the syst
 ![Options on its Accounts page: debrid service accounts](images/help/options-accounts.webp)
 *Accounts: your debrid accounts.*
 
-Your debrid service accounts (Real-Debrid, AllDebrid, Premiumize; experimental): **Add...** signs in by code in the browser or with your API token or key; a link from a host the service supports is then downloaded through it. The list's order is the order accounts are asked. See [Debrid service accounts](debrid.md).
+Your debrid service accounts (Real-Debrid, AllDebrid, Premiumize, TorBox and Mega-Debrid; experimental): **Add...** signs in by code in the browser or with your API token or key. Mega-Debrid also accepts a user name and password. A link from a host the service supports is then downloaded through it. The list's order is the order accounts are asked. See [Debrid service accounts](debrid.md).
 
 ## Sounds
 
@@ -153,6 +153,9 @@ How dates and times are written in the list of downloads and the Scheduler.
 
 Archives (zip, 7z, rar, tar, gz, xz), and [Link grabber](link-grabber.md).
 
+- **Verify ZIP, 7z and RAR on completion (up to 4 GiB)** is on by default. To check a completed archive by hand, including a larger one, right-click the download and choose **Verify archive**. Install 7-Zip for 7z, RAR, and spanned ZIP verification. Password-protected archives can require a password to check.
+- **Repair ZIP** appears when Swoopdl can locate the damaged entries in a single-file HTTP(S) ZIP and has a validator from the original download. The server must still serve the same file and honor byte ranges. Repair needs free space for a temporary copy, which replaces the original after verification succeeds. Repair uses your connection retry settings.
+- Right-click the download and choose **Cancel archive operation** to stop a queued or running verification or repair. Run **Verify archive** again to check the file or retry an eligible repair.
 - **Extract archives when their download completes** (off by default) — every archive downloaded, as soon as it (or a split archive's last volume) is in. A Link grabber package has its own **Extract when done**.
 - **Then move the archives to the Recycle Bin** (off by default; the Trash on macOS and Linux) — after a successful extraction only. This is also the default of a new package's **Delete archives after extracting**.
 - **What an archive holds goes** — into a folder named after it when it holds several things (the default), always into such a folder, or straight into the archive's folder.

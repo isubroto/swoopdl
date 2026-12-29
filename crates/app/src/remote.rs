@@ -17,6 +17,13 @@ pub fn start(
     let dir = sdl_ipc::data_dir()?.join("remote");
     let texts: sdl_remote::Texts = Arc::new(|langs: &str| page_texts(langs));
     let remote = sdl_remote::Remote::new(rt.clone(), dir, sink, texts);
+    remote.set_mark(Arc::new(|path, origin| {
+        let source = origin.unwrap_or("https://swoopdl.invalid/");
+        #[cfg(windows)]
+        crate::win32::mark_downloaded(path, source, None);
+        #[cfg(unix)]
+        crate::unix::mark_downloaded(path, source, None);
+    }));
     remote.apply(config(settings));
     Some(remote)
 }
@@ -56,6 +63,7 @@ pub fn config(settings: &Settings) -> sdl_remote::Config {
         port: settings.remote_port,
         listen: settings.remote_listen.clone(),
         hosts,
+        ..Default::default()
     }
 }
 
@@ -260,6 +268,8 @@ pub type Slot = Arc<Mutex<Option<Result<sdl_torrent::Meta, String>>>>;
 /// A torrent a paired device sent: its files looked up on the runtime, then added as Add
 /// torrent would with everything chosen.
 pub struct Lookup {
+    pub aria2: Option<crate::app::aria2::Lookup>,
+    pub dir: Option<std::path::PathBuf>,
     pub slot: Slot,
     pub category: Option<Category>,
     /// The queue it waits in (by index), or None to start now.

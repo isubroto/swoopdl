@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "僅字幕"
+  },
   "name": {
     "message": "Swoopdl"
   },

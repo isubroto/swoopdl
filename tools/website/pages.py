@@ -1,5 +1,5 @@
 """Additional first-class website pages and practical help guides."""
-from content import FEATURES, HELP
+from content import FEATURES, HELP, UNFINISHED_DOWNLOAD_PREVIEW
 from localization import languages
 
 LIVE_RECORDING_PREVIEW = (
@@ -77,6 +77,7 @@ GUIDES = {
     'guide-resume-broken-download': ('Pick up where you left off.', 'Give an interrupted file another chance.', [
         ('Keep the partial file', 'Do not delete or move the partial download and its saved state. Swoopdl uses that information to continue a supported transfer.'),
         ('Check the original source', 'Confirm that the original link still works and the file has not changed. Refresh an expired link using the original source.'),
+        ('Edit connection settings', 'In the development build, open Options > Connection > Site rules to set request headers and User-Agent by site. For one stopped HTTP or HTTPS download, open File Properties > Connection. Keep secrets out of these plain-text fields.'),
         ('Choose resume', 'Select the download and resume it. If the server cannot resume or the source changed, you may need a new transfer.')]),
     'guide-find-in-long-list': ('Find that one file.', 'Keep a long download list useful.', [
         ('Use the list search', 'Search for a recognizable part of the file name. Check categories and completion state if the file is not immediately visible.'),
@@ -87,6 +88,7 @@ GUIDES = {
         ('Pause before unplugging', 'Stop active transfers and quit Swoopdl before safely ejecting a removable drive.')]),
     'guide-video-from-page': ('Save a supported video.', 'Choose an available format from the original page.', [
         ('Paste a page link', 'Copy the address of a supported video page and add it in Swoopdl. Only download content you are allowed to save.'),
+        ('Save subtitles only', 'In the development build, select Subtitles only in Download video. You can also open the picker from the browser video menu. Review the suggested language and choose Download Now. Swoopdl saves the subtitle file without downloading the video.'),
         ('Choose a format', 'Review the formats and quality levels that the source makes available. Video support uses yt-dlp, with FFmpeg for supported merging tasks.'),
         ('Let the tools finish', 'Helper tools may need to be downloaded on first use. Keep enough space for video, audio, and their merged output.')]),
     'keyboard-shortcuts': ('Keep your hands on the keys.', 'Move through the application with the keyboard.', [
@@ -134,6 +136,7 @@ def extra_pages(write, article, icon, esc):
         'Development status', 'Swoopdl releases and platform availability.', [
             ('Published packages', '[[PACKAGE_HELP]]'),
             ('Current source version', 'The source checkout is at version [[VERSION]].'),
+            UNFINISHED_DOWNLOAD_PREVIEW,
             DOWNLOAD_LIST_BACKUP_PREVIEW,
             ARCHIVE_PREVIEW,
             ARXIV_PREVIEW,

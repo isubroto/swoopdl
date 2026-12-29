@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod archive_check;
 mod arxivdlg;
 mod backup;
 mod batch;
@@ -24,8 +25,10 @@ mod file_refresh;
 mod fileicons;
 mod find;
 mod gallerydlg;
+mod cnl;
 mod grabber;
 mod headless;
+mod hold;
 mod help;
 mod helpers;
 mod huggingface;
@@ -34,6 +37,7 @@ mod icons;
 mod langpick;
 mod launch;
 mod list;
+mod listbackup;
 mod media_library;
 mod model;
 mod native;
@@ -41,13 +45,16 @@ mod netwatch;
 mod options;
 mod pacfetch;
 mod palette;
+mod partpack;
 mod playlistdlg;
+mod preview;
 mod progress;
 mod properties;
 mod queue;
 mod quota;
 mod regional;
 mod remote;
+mod send_to;
 mod remote_zip;
 mod renderer;
 mod rss;
@@ -60,6 +67,8 @@ mod scrollbar;
 mod secrets;
 mod selection;
 mod settings;
+mod sharefiles;
+mod sharelimits;
 mod site_grabber;
 mod site_grabber_jobs;
 mod statistics;
@@ -68,6 +77,7 @@ mod theme;
 mod themefile;
 mod themeicons;
 mod torrentdlg;
+mod torrentwatch;
 mod torrentfiles;
 mod torrents;
 mod transfer;
@@ -419,7 +429,11 @@ fn app() -> eframe::Result {
     };
     let result = renderer::run("swoopdl", &plan, options, move |cc| {
         #[cfg(windows)]
-        win32::set_main_window(cc);
+        {
+            win32::set_main_window(cc);
+            let ctx = cc.egui_ctx.clone();
+            win32::watch_session_lock(move || ctx.request_repaint());
+        }
         scale::start(&cc.egui_ctx, z);
         let _ = window.set(cc.egui_ctx.clone());
         renderer::test_slow_start();

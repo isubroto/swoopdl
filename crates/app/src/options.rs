@@ -18,6 +18,7 @@ use crate::winui::{
 
 mod ed2k;
 mod host_profiles;
+pub(crate) mod requests;
 
 pub const DUPLICATE: [&str; 4] = [
     crate::i18n::mark("Show a dialog and ask what to do."),
@@ -41,6 +42,7 @@ enum Sub {
     /// Connection → New / Edit exception: (row, server, number).
     Exception(Option<usize>, String, String),
     HostProfiles(host_profiles::Edit),
+    SiteRules(requests::Edit),
     Ed2k(ed2k::Edit),
     Scanner(String),
     /// General → Download panels → Edit...: (the button over videos on, the sites it stays off).
@@ -58,6 +60,13 @@ enum Sub {
     Account(AccountEdit),
     /// Remote → Pair a device...: the code shown, until a device pairs or it is closed.
     Pair,
+    Aria2 {
+        on: bool,
+        port: String,
+        token: String,
+        network: bool,
+        pages: bool,
+    },
 }
 
 /// Options → Remote's page number (the tabs' numbers).
@@ -221,6 +230,8 @@ pub struct OptionsDialog {
     /// Remote (#141): the running remote control (its state, paired devices, pairing), the
     /// port as typed, and the paired devices list's scroll and selection.
     remote: Option<sdl_remote::Remote>,
+    aria2: Option<sdl_aria2::Server>,
+    sender: crate::send_to::Dialog,
     port: String,
     device_rows: winui::RowList,
     /// Test browser integration → Set it up's runs seen finished (crate::extension).
@@ -239,6 +250,11 @@ impl OptionsDialog {
     }
 
     /// With the app's remote control (Remote: its state, devices and pairing).
+    pub fn with_aria2(mut self, server: Option<sdl_aria2::Server>) -> Self {
+        self.aria2 = server;
+        self
+    }
+
     pub fn with_remote(mut self, remote: Option<sdl_remote::Remote>) -> Self {
         self.remote = remote;
         self
@@ -307,6 +323,8 @@ impl OptionsDialog {
             seven_zip: crate::extractq::seven_zip(),
             adapters: None,
             remote: None,
+            sender: Default::default(),
+            aria2: None,
             port: settings.remote_port.to_string(),
             device_rows: Default::default(),
             cookie_browser: cookie_browser_at(settings),
@@ -321,6 +339,9 @@ impl OptionsDialog {
         rt: &tokio::runtime::Handle,
         ed2k: Option<&sdl_engine::Ed2kSession>,
     ) -> Outcome<Settings> {
+        if let Some(remote) = &self.remote {
+            self.sender.show(ctx, remote, &[]);
+        }
         let modal = self.sub.is_some() || self.cat_edit.is_some() || self.restore_ask.is_some();
         // The Fluent design keeps the original twelve page painters, but presents them
         // inside a spacious, separate navigation shell. Other themes remain pixel-identical.
@@ -1680,20 +1701,13 @@ impl OptionsDialog {
             false,
         );
         settings_card(ui, o, 880.0, 125.0);
-        winui::text_font(
-            &p,
-            winui::segoe(),
-            o.x + 32.0,
-            o.y + 910.0,
-            crate::i18n::t("Customize \"Download progress\" dialog"),
-            LIGHT_DISABLED(),
-        );
-        winui::button_light(
+        fluent_setting(
             ui,
-            r(o, 548.0, 890.0, 112.0, 34.0),
-            "Edit...",
-            ButtonKind::Disabled,
-            false,
+            pos2(o.x + 16.0, o.y + 882.0),
+            &mut s.hold_popups,
+            "Delay automatic pop-ups",
+            "Wait during fullscreen use, presentations and screen lock.",
+            true,
         );
         winui::text_font(
             &p,
@@ -1736,21 +1750,12 @@ impl OptionsDialog {
         // Edit... as wide as its label in this language (#192), its caption before it.
         let (edit_x, edit_w) =
             winui::buttons_to_right(&p, 392.0, 0.0, &[("Edit...", 73.0)], 160.0)[0];
-        winui::text_right(
-            &p,
-            o.x + edit_x - 13.0,
-            o.y + 104.0,
-            crate::i18n::t("Customize \"Download progress\" dialog"),
-            LIGHT_DISABLED(),
-        );
-        // The progress dialog customisation dialog is not built yet.
-        winui::button_light(
+        winui::checkbox_light(
             ui,
-            r(o, edit_x, 89.0, edit_w, 21.0),
-            // i18n: verb: edit the item
-            "Edit...",
-            ButtonKind::Disabled,
-            false,
+            o + vec2(24.0, 94.0),
+            &mut s.hold_popups,
+            "Delay pop-ups during fullscreen, presentations or lock",
+            true,
         );
         winui::checkbox_light(
             ui,
@@ -1910,6 +1915,13 @@ impl OptionsDialog {
             // i18n: checkbox under the number of connections per download; {n} is 32
             crate::i18n::t("Allow more than {n} connections"),
             &[("n", &crate::i18n::integer(locked as u64))],
+        );
+        winui::checkbox_light(
+            ui,
+            settings_form_pos(o, 239.0, 142.0),
+            &mut self.s.balance_by_speed,
+            crate::i18n::t("Balance by speed"),
+            true,
         );
         let was = self.s.many_connections;
         winui::checkbox_light(
@@ -2128,10 +2140,14 @@ impl OptionsDialog {
 
     /// Opens the profile editor on either Connection layout.
     fn profile_button(&mut self, ui: &mut Ui, rect: Rect) {
+        let rules = Rect::from_min_max(rect.min + vec2(rect.width() - 90.0, 0.0), rect.max);
+        if winui::button_light(ui, rules, "Site rules", ButtonKind::Normal, false).clicked() {
+            self.sub = Some(Sub::SiteRules(requests::Edit::sites(&self.s.site_rules)));
+        }
         if winui::button_light(
             ui,
-            rect,
-            "Per-host download profiles",
+            Rect::from_min_max(rect.min, rect.max - vec2(95.0, 0.0)),
+            "Host profiles",
             ButtonKind::Normal,
             false,
         )
@@ -2181,6 +2197,13 @@ impl OptionsDialog {
         let line = crate::i18n::fmt(
             crate::i18n::t("Allow more than {n} connections"),
             &[("n", &crate::i18n::integer(locked as u64))],
+        );
+        winui::checkbox_light(
+            ui,
+            o + vec2(216.0, 219.0),
+            &mut self.s.balance_by_speed,
+            crate::i18n::t("Balance by speed"),
+            true,
         );
         let was = self.s.many_connections;
         winui::checkbox_light(
@@ -2920,6 +2943,17 @@ impl OptionsDialog {
         )
         .clicked()
             || del_key;
+        if winui::button_light(
+            ui,
+            r(o, 382.0, 753.0, 220.0, 35.0),
+            "Send to devices...",
+            ButtonKind::Normal,
+            false,
+        )
+        .clicked()
+        {
+            self.sender.manage();
+        }
         if pair && on {
             self.pair();
         }
@@ -4025,6 +4059,13 @@ impl OptionsDialog {
             true,
         );
         modern_field_label(ui, o, 298.0, "What an archive holds goes:");
+        winui::checkbox_light(
+            ui,
+            o + vec2(32.0, 266.0),
+            &mut s.verify_archives,
+            "Verify ZIP, 7z and RAR on completion (up to 4 GiB)",
+            true,
+        );
         const INTO: [&str; 3] = [
             crate::i18n::mark("Into a folder named after it, when it holds several things"),
             crate::i18n::mark("Always into a folder named after it"),
@@ -4576,6 +4617,13 @@ impl OptionsDialog {
             },
             true,
         );
+        winui::checkbox_light(
+            ui,
+            settings_form_pos(o, 30.0, 154.0),
+            &mut s.verify_archives,
+            "Verify ZIP, 7z and RAR on completion (up to 4 GiB)",
+            true,
+        );
         text(
             &p,
             settings_form_x(o.x, 30.0),
@@ -4642,7 +4690,7 @@ impl OptionsDialog {
             "opt-rar-tool",
         );
         // i18n: Options → Archives: group box title
-        group(ui, o, 16.0, 300.0, 392.0, 100.0, "Link grabber");
+        group(ui, o, 16.0, 300.0, 392.0, 116.0, "Link grabber");
         winui::checkbox_light(
             ui,
             settings_form_pos(o, 30.0, 318.0),
@@ -4658,10 +4706,17 @@ impl OptionsDialog {
             "Hide web pages",
             true,
         );
+        winui::checkbox_light(
+            ui,
+            settings_form_pos(o, 30.0, 363.0),
+            &mut s.cnl_on,
+            "Accept Click'n'Load from web pages",
+            true,
+        );
         winui::paragraph(
             &p,
             settings_form_x(o.x, 30.0),
-            o.y + 380.0,
+            o.y + 385.0,
             crate::i18n::t(
                 "Tasks → Link grabber, or the browser's \"Download all links\": a split\narchive's volumes are one package, the other links of a page another.",
             ),
@@ -5081,6 +5136,32 @@ impl OptionsDialog {
     /// Remote (#141, ours): phones and computers on the local network add and control
     /// downloads from a page SDL serves, once paired with a code shown here.
     fn remote_page(&mut self, ui: &mut Ui, o: Pos2) {
+        let y = if crate::theme::layout().modern_settings() {
+            74.0
+        } else {
+            51.0
+        };
+        if winui::button_light(
+            ui,
+            r(o, 72.0, y, 102.0, 24.0),
+            "aria2 RPC...",
+            ButtonKind::Normal,
+            false,
+        )
+        .clicked()
+        {
+            self.sub = Some(Sub::Aria2 {
+                on: self.s.aria2_on,
+                port: self.s.aria2_port.to_string(),
+                token: if self.s.aria2_token.is_empty() {
+                    crate::app::aria2::new_secret()
+                } else {
+                    self.s.aria2_token.clone()
+                },
+                network: self.s.aria2_network,
+                pages: self.s.aria2_pages,
+            });
+        }
         if crate::theme::layout().modern_settings_forms() {
             self.remote_page_modern(ui, o);
             return;
@@ -5325,6 +5406,17 @@ impl OptionsDialog {
             || del_key;
         if pair && on {
             self.pair();
+        }
+        if winui::button_light(
+            ui,
+            settings_form_rect(o, 252.0, 398.0, 148.0, 21.0),
+            "Send to devices...",
+            ButtonKind::Normal,
+            false,
+        )
+        .clicked()
+        {
+            self.sender.manage();
         }
         // Unpaired at once (not on OK): a lost phone is refused from its next request on.
         if remove
@@ -5589,10 +5681,153 @@ impl OptionsDialog {
                     Outcome::Closed => {}
                 }
             }
+            Sub::SiteRules(mut edit) => match edit.show(ctx, self.s.connection_limit()) {
+                Outcome::Open => self.sub = Some(Sub::SiteRules(edit)),
+                Outcome::Done(rules) => self.s.site_rules = rules,
+                Outcome::Closed => {}
+            },
             Sub::HostProfiles(mut edit) => {
                 match edit.show(ctx, &self.queue_names, self.s.connection_limit()) {
                     Outcome::Open => self.sub = Some(Sub::HostProfiles(edit)),
                     Outcome::Done(profiles) => self.s.host_profiles = profiles,
+                    Outcome::Closed => {}
+                }
+            }
+            Sub::Aria2 {
+                mut on,
+                mut port,
+                mut token,
+                mut network,
+                mut pages,
+            } => {
+                let status = self
+                    .aria2
+                    .as_ref()
+                    .map(|s| s.status())
+                    .unwrap_or(sdl_aria2::Status::Off);
+                match window(
+                    ctx,
+                    "opt-aria2",
+                    "aria2 RPC",
+                    [475.0, 300.0],
+                    false,
+                    LIGHT_BG(),
+                    |ui, o| {
+                        let p = ui.painter().clone();
+                        winui::checkbox_light(
+                            ui,
+                            pos2(o.x + 16.0, o.y + 16.0),
+                            &mut on,
+                            "Accept aria2 RPC clients",
+                            true,
+                        );
+                        text(&p, o.x + 16.0, o.y + 61.0, "Port", LIGHT_TEXT());
+                        winui::edit_light(ui, r(o, 60.0, 44.0, 67.0, 24.0), &mut port, true, true);
+                        text(
+                            &p,
+                            o.x + 137.0,
+                            o.y + 61.0,
+                            &format!("http://127.0.0.1:{port}/jsonrpc"),
+                            LIGHT_TEXT(),
+                        );
+                        text(
+                            &p,
+                            o.x + 16.0,
+                            o.y + 88.0,
+                            "Secret token (at least 16 characters, no spaces)",
+                            LIGHT_TEXT(),
+                        );
+                        ui.put(
+                            r(o, 16.0, 96.0, 285.0, 25.0),
+                            egui::TextEdit::singleline(&mut token).password(true),
+                        );
+                        if winui::button_light(
+                            ui,
+                            r(o, 308.0, 96.0, 70.0, 25.0),
+                            "Copy",
+                            ButtonKind::Normal,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            ctx.copy_text(token.clone());
+                        }
+                        if winui::button_light(
+                            ui,
+                            r(o, 385.0, 96.0, 74.0, 25.0),
+                            "New",
+                            ButtonKind::Normal,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            token = crate::app::aria2::new_secret();
+                        }
+                        winui::checkbox_light(
+                            ui,
+                            pos2(o.x + 16.0, o.y + 137.0),
+                            &mut network,
+                            "Allow LAN access on Remote control interfaces",
+                            true,
+                        );
+                        winui::checkbox_light(
+                            ui,
+                            pos2(o.x + 16.0, o.y + 165.0),
+                            &mut pages,
+                            "Allow browser pages from other sites",
+                            true,
+                        );
+                        text(
+                            &p,
+                            o.x + 16.0,
+                            o.y + 207.0,
+                            "Clients can control all downloads. Use only trusted networks.",
+                            LIGHT_TEXT(),
+                        );
+                        let state = match status {
+                            sdl_aria2::Status::Listening(_) => "Listening",
+                            sdl_aria2::Status::Off => "Off",
+                            sdl_aria2::Status::PortInUse(_) => "Port in use",
+                            _ => "Unavailable",
+                        };
+                        text(
+                            &p,
+                            o.x + 16.0,
+                            o.y + 235.0,
+                            &format!("Current status: {state}. Save Options to apply changes."),
+                            LIGHT_TEXT(),
+                        );
+                        ok_cancel(
+                            ui,
+                            o,
+                            305.0,
+                            260.0,
+                            !on || (port.parse::<u16>().is_ok_and(|p| p > 0)
+                                && token.len() >= crate::app::aria2::MIN_SECRET
+                                && !token.contains(char::is_whitespace)),
+                        )
+                    },
+                ) {
+                    Outcome::Open => {
+                        self.sub = Some(Sub::Aria2 {
+                            on,
+                            port,
+                            token,
+                            network,
+                            pages,
+                        })
+                    }
+                    Outcome::Done(()) => {
+                        self.s.aria2_on = on;
+                        self.s.aria2_port = port
+                            .parse()
+                            .ok()
+                            .filter(|p| *p > 0)
+                            .unwrap_or(self.s.aria2_port);
+                        self.s.aria2_token = token;
+                        self.s.aria2_network = network;
+                        self.s.aria2_pages = pages;
+                    }
                     Outcome::Closed => {}
                 }
             }
@@ -6400,9 +6635,73 @@ fn dns_dialog(ui: &mut Ui, o: Pos2, e: &mut DnsEdit) -> Outcome<()> {
 /// Accounts → Add...: the service, a token typed in, and the sign-in on its thread (#44).
 #[derive(Default)]
 struct AccountEdit {
+    user: String,
+    password: String,
     service: sdl_debrid::ServiceKind,
     token: String,
     signin: crate::debrid::SignIn,
+}
+
+fn password_signin(
+    ui: &mut egui::Ui,
+    o: egui::Pos2,
+    e: &mut AccountEdit,
+    busy: bool,
+    modern: bool,
+) {
+    let (x, y, width, height, step) = if modern {
+        (32.0, 160.0, 610.0, 36.0, 48.0)
+    } else {
+        (14.0, 44.0, 390.0, 23.0, 31.0)
+    };
+    let field = x + 118.0;
+    for (row, label) in [(0.0, "User name"), (step, "Password")] {
+        winui::label(
+            ui.painter(),
+            o.x + x,
+            o.y + y + row + height * 0.7,
+            crate::i18n::t(label),
+            !busy,
+        );
+    }
+    winui::edit_light(
+        ui,
+        r(o, field, y, width - 118.0, height),
+        &mut e.user,
+        !busy,
+        false,
+    );
+    winui::password_light(
+        ui,
+        r(o, field, y + step, width - 118.0, height),
+        &mut e.password,
+        !busy,
+    );
+    let enabled = !busy && !e.user.trim().is_empty() && !e.password.is_empty();
+    if winui::button_light(
+        ui,
+        r(o, field, y + step * 2.0, 174.0, height),
+        "Sign in",
+        if enabled {
+            ButtonKind::Normal
+        } else {
+            ButtonKind::Disabled
+        },
+        false,
+    )
+    .clicked()
+        && enabled
+    {
+        e.signin
+            .stop
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        e.signin.by_password(
+            e.service,
+            e.user.trim().to_owned(),
+            std::mem::take(&mut e.password),
+            ui.ctx(),
+        );
+    }
 }
 
 /// Accounts → Add...: sign in by code in the browser (Real-Debrid's device flow, AllDebrid's PIN),
@@ -6436,6 +6735,8 @@ fn account_dialog(ui: &mut Ui, o: Pos2, e: &mut AccountEdit) -> Outcome<settings
         // Another service: what was signed in to (or typed) belongs to the one before.
         e.service = all[i];
         e.token.clear();
+        e.user.clear();
+        e.password.clear();
         *e.signin.state.lock().unwrap() = S::Idle;
     }
     let by_code = e.service.signs_in_by_code();
@@ -6447,7 +6748,9 @@ fn account_dialog(ui: &mut Ui, o: Pos2, e: &mut AccountEdit) -> Outcome<settings
         }
     };
     // i18n: button: sign in to the debrid service in the browser, by typing a code there
-    if winui::button_light(
+    if e.service.signs_in_with_password() {
+        password_signin(ui, o, e, busy, false);
+    } else if winui::button_light(
         ui,
         r(o, 14.0, 44.0, 220.0, 23.0),
         "Sign in in the browser",
@@ -6659,6 +6962,8 @@ fn modern_account_dialog(
     {
         e.service = all[i];
         e.token.clear();
+        e.user.clear();
+        e.password.clear();
         *e.signin.state.lock().unwrap() = S::Idle;
     }
     let by_code = e.service.signs_in_by_code();
@@ -6669,7 +6974,9 @@ fn modern_account_dialog(
             ButtonKind::Disabled
         }
     };
-    if winui::button_light(
+    if e.service.signs_in_with_password() {
+        password_signin(ui, o, e, busy, true);
+    } else if winui::button_light(
         ui,
         r(o, 32.0, 160.0, 252.0, 36.0),
         "Sign in in the browser",

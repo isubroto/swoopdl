@@ -1,4 +1,7 @@
 {
+  "video_subs_only": {
+    "message": "Apenas legendas"
+  },
   "name": {
     "message": "Swoopdl"
   },

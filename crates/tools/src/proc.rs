@@ -252,13 +252,12 @@ pub fn cookie_trouble(line: &str) -> bool {
 
 /// Options -> Proxy / Socks for the helpers (#363): yt-dlp and gallery-dl go through the same proxy
 /// as SDL's downloads. The app shares it as it changes ([`set_proxy`]).
-static PROXY: std::sync::RwLock<sdl_engine::Proxy> =
-    std::sync::RwLock::new(sdl_engine::Proxy::None);
+static PROXY: std::sync::RwLock<Option<sdl_engine::Proxy>> = std::sync::RwLock::new(None);
 
 /// The proxy every helper run goes through (the app's setting).
 pub fn set_proxy(proxy: sdl_engine::Proxy) {
-    if *PROXY.read().unwrap() != proxy {
-        *PROXY.write().unwrap() = proxy;
+    if PROXY.read().unwrap().as_ref() != Some(&proxy) {
+        *PROXY.write().unwrap() = Some(proxy);
     }
 }
 
@@ -272,12 +271,11 @@ enum ProxyGiven {
     Argument(String),
     /// `HTTP_PROXY` and the like: the address with its login.
     Environment(String),
+    Direct,
 }
 
-/// The proxy for `url` under `proxy`, as a helper takes it. `None` proxy and an address the
-/// setting doesn't cover (Manual with its scheme unticked; a script that says DIRECT): nothing,
-/// so the helper does what it did before. A script that gives no usable answer leaves it to the
-/// system's settings, as for a download.
+/// Explicit No proxy/socks overrides inherited proxies. Uncovered manual schemes
+/// and PAC results retain their existing helper behavior.
 fn proxy_given(proxy: &sdl_engine::Proxy, url: Option<&url::Url>) -> ProxyGiven {
     use sdl_engine::{Proxy, pac};
     let system = |url: Option<&url::Url>| {
@@ -287,7 +285,7 @@ fn proxy_given(proxy: &sdl_engine::Proxy, url: Option<&url::Url>) -> ProxyGiven 
     };
     let plain = |p: Option<String>| p.map_or(ProxyGiven::Nothing, ProxyGiven::Argument);
     match proxy {
-        Proxy::None => ProxyGiven::Nothing,
+        Proxy::None => ProxyGiven::Direct,
         Proxy::System => plain(system(url)),
         Proxy::Pac { script } => {
             let first = url.and_then(|u| {
@@ -332,20 +330,38 @@ fn proxy_given(proxy: &sdl_engine::Proxy, url: Option<&url::Url>) -> ProxyGiven 
 }
 
 /// Give `helper` the proxy for `url`: returns the arguments to pass (before `--`).
-fn through_proxy(cmd: &mut Command, url: Option<&str>) -> Vec<String> {
+const PROXY_VARS: [&str; 6] = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+];
+
+fn through_proxy(cmd: &mut Command, helper: Helper, url: Option<&str>) -> Vec<String> {
     let page = url.and_then(|u| url::Url::parse(u).ok());
-    match proxy_given(&PROXY.read().unwrap(), page.as_ref()) {
+    // Standalone callers without app settings keep their own proxy arguments.
+    let settings = PROXY.read().unwrap();
+    let Some(proxy) = settings.as_ref() else {
+        return Vec::new();
+    };
+    match proxy_given(proxy, page.as_ref()) {
+        // Adapted from upstream crates/tools/src/proc.rs (06d7ec44, GPL-3.0-or-later).
+        ProxyGiven::Direct => {
+            for var in PROXY_VARS {
+                cmd.env_remove(var);
+            }
+            cmd.env("NO_PROXY", "*").env("no_proxy", "*");
+            match helper {
+                Helper::YtDlp => vec!["--proxy".into(), String::new()],
+                Helper::GalleryDl => vec!["-o".into(), "proxy-env=false".into()],
+            }
+        }
         ProxyGiven::Nothing => Vec::new(),
         ProxyGiven::Argument(p) => vec!["--proxy".into(), p],
         ProxyGiven::Environment(p) => {
-            for var in [
-                "HTTP_PROXY",
-                "HTTPS_PROXY",
-                "ALL_PROXY",
-                "http_proxy",
-                "https_proxy",
-                "all_proxy",
-            ] {
+            for var in PROXY_VARS {
                 cmd.env(var, &p);
             }
             cmd.env_remove("NO_PROXY").env_remove("no_proxy");
@@ -395,18 +411,11 @@ fn through_adapter(
 ) -> Result<Vec<String>, ProcError> {
     match route() {
         // No adapter: Options -> Proxy / Socks (#363).
-        sdl_engine::Route::Any => Ok(through_proxy(cmd, url)),
+        sdl_engine::Route::Any => Ok(through_proxy(cmd, helper, url)),
         sdl_engine::Route::Down { label } => Err(sdl_engine::NetError::Down { label }.into()),
         sdl_engine::Route::Bound(_) => {
             let url = relay()?.url();
-            for var in [
-                "HTTP_PROXY",
-                "HTTPS_PROXY",
-                "ALL_PROXY",
-                "http_proxy",
-                "https_proxy",
-                "all_proxy",
-            ] {
+            for var in PROXY_VARS {
                 cmd.env(var, &url);
             }
             cmd.env_remove("NO_PROXY").env_remove("no_proxy");
@@ -907,15 +916,34 @@ impl Spawned {
         self.warnings.lock().unwrap().clone()
     }
 
+    /// A late retry warning can fall outside the first WARNINGS_KEPT messages.
+    pub(crate) fn last_warning(&self) -> Option<String> {
+        self.settle();
+        let from_tail = self
+            .tail
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|l| l.strip_prefix("WARNING:").map(|w| w.trim().to_owned()));
+        from_tail
+            .or_else(|| self.warnings.lock().unwrap().last().cloned())
+            .filter(|w| !w.is_empty())
+    }
+
+    fn settle(&self) {
+        let end = Instant::now() + Duration::from_secs(2);
+        while !self.stderr_done.load(std::sync::atomic::Ordering::Acquire) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// A failure with what the tool said (its last `ERROR:` line, else its last line). Called
     /// once it has ended: its last lines are waited for (the stderr reader is another thread, and
     /// on a busy machine it came after the exit was seen: "stopped without saying why"), up to
     /// two seconds, as something it started may keep stderr open.
     pub fn failure(&self) -> ProcError {
-        let end = Instant::now() + Duration::from_secs(2);
-        while !self.stderr_done.load(std::sync::atomic::Ordering::Acquire) && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        self.settle();
         let tail = self.tail.lock().unwrap();
         let message = tail
             .iter()
@@ -1070,6 +1098,32 @@ pub(crate) fn output_limited(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playlist_warning_survives_a_real_process_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("messages.txt");
+        std::fs::write(
+            &file,
+            "WARNING: page timed out\n".to_owned() + &"progress\n".repeat(TAIL + 1),
+        )
+        .unwrap();
+        #[cfg(windows)]
+        let mut cmd = Command::new("cmd.exe");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.raw_arg("/d /c type messages.txt 1>&2");
+        }
+        #[cfg(not(windows))]
+        let mut cmd = Command::new("sh");
+        #[cfg(not(windows))]
+        cmd.args(["-c", "cat messages.txt >&2"]);
+        cmd.current_dir(dir.path());
+        let mut run = spawn(cmd, "playlist").unwrap();
+        assert!(run.child.wait().unwrap().success());
+        assert_eq!(run.last_warning().as_deref(), Some("page timed out"));
+    }
 
     #[test]
     fn the_browsers_context_for_ytdlp() {
@@ -1269,7 +1323,7 @@ mod tests {
         let youtube = url::Url::parse("https://www.youtube.com/watch?v=x").unwrap();
         assert_eq!(
             proxy_given(&Proxy::None, Some(&youtube)),
-            ProxyGiven::Nothing
+            ProxyGiven::Direct
         );
         assert_eq!(
             proxy_given(&manual(None, true, true), Some(&youtube)),
@@ -1333,6 +1387,41 @@ mod tests {
             Some("http://me:secret@127.0.0.1:10808/")
         );
         set_proxy(Proxy::None);
+        let user = ["--proxy".into(), "http://localhost:1".into()];
+        let yt = ytdlp(exe, &user, &[], url).unwrap();
+        let info = ytdlp_info(exe, &user, &[], Path::new("info.json")).unwrap();
+        let tool = crate::Installed {
+            version: "1.30".into(),
+            exe: "gallery-dl".into(),
+        };
+        let gallery = gallery_dl(&tool, &[], url).unwrap();
+        *PROXY.write().unwrap() = None;
+        for (cmd, flag, value, end) in [
+            (&yt, "--proxy", "", "--"),
+            (&info, "--proxy", "", "--load-info-json"),
+            (&gallery, "-o", "proxy-env=false", "--"),
+        ] {
+            let args = args_of(cmd);
+            let at = args.iter().rposition(|a| a == flag).unwrap();
+            assert_eq!(args[at + 1], value);
+            assert!(at + 1 < args.iter().position(|a| a == end).unwrap());
+            if flag == "--proxy" {
+                assert!(args.iter().position(|a| a == flag).unwrap() < at);
+            }
+            for key in PROXY_VARS.into_iter().chain(["no_proxy", "NO_PROXY"]) {
+                let (_, value) = cmd
+                    .get_envs()
+                    .find(|(name, _)| {
+                        *name == key || (cfg!(windows) && name.eq_ignore_ascii_case(key))
+                    })
+                    .unwrap();
+                assert_eq!(
+                    value,
+                    key.eq_ignore_ascii_case("no_proxy")
+                        .then_some(std::ffi::OsStr::new("*"))
+                );
+            }
+        }
         let none = args_of(&ytdlp(exe, &[], &["-J".into()], url).unwrap());
         assert!(!none.iter().any(|a| a == "--proxy"));
     }

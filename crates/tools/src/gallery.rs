@@ -393,6 +393,7 @@ impl Default for Progress {
             events: Vec::new(),
             side_files: Vec::new(),
             sub_problems: Vec::new(),
+            preview: None,
         }
     }
 }

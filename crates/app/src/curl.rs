@@ -97,7 +97,7 @@ fn set_url(url: &mut Option<Url>, value: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn add_header(
+pub(crate) fn add_header(
     headers: &mut Vec<(String, String)>,
     name: &str,
     value: &str,
@@ -255,6 +255,7 @@ pub fn can_export(item: &crate::model::Item) -> bool {
         && item.context.post.is_none()
         && item.video.is_none()
         && item.gallery.is_none()
+        && item.zip_pick.is_none()
         && item.torrent.is_none()
         && item.remote.is_none()
         && item.site.is_none()

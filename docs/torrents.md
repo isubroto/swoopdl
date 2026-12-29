@@ -4,17 +4,24 @@
 
 SDL downloads BitTorrent files from magnet links and `.torrent` files. Torrents appear in the same list as other downloads, marked **Torrent** in the **Source** column, and can be queued and scheduled like them.
 
+## Peer encryption and web seeds
+
+Open **Torrent settings** to prefer, require or disable peer encryption. The default prefers encryption and accepts plain peers. In the **Peers** tab, MSE/PE identifies encrypted connections. Web seed rows show the server, activity and bytes received. SDL uses HTTP and HTTPS web seeds by default. Changing the web seed switch takes effect next time the torrent engine starts. [Privacy and connection settings](torrent-security.md) explain what servers and peers can see.
+
 ## Add a torrent
 
 1. Click **Add Torrent** on the toolbar to choose a `.torrent` file. Or click the arrow next to it and choose **Open torrent file...** or **Add magnet link...** (also under **Tasks**).
 2. **Add torrent** opens. Paste a magnet link into **Torrent**, or click **...** to choose a `.torrent` file, then click **Look up**.
 3. SDL reads the torrent and shows its files as a folder tree. A `.torrent` file is read at once. A magnet link first has to get the file list from other peers, usually within seconds. While it waits, **Add torrent** shows how many peers it found, from the trackers, the DHT or your local network, and how many answered. After 30 seconds without an answer, it says what may be in the way: a link with no trackers while the DHT is off, or a firewall, a VPN or a network that blocks BitTorrent.
 4. Untick the folders or files you don't want. **Select all** and **Select none** help with big torrents. **Selected** shows how many files and how much data you picked.
+   Click a **Priority** value to cycle from **Normal** to **High** to **Maximum** and back. A folder button applies to every file inside it, including skipped files. Clicking **Mixed** or **Skip** selects the contents at Normal priority. Uncheck a file or folder to skip it.
 5. Check **Save to**. **Files go to** shows the exact folder. Torrents have their own category, so by default this is `Downloads\Torrents`.
 6. To watch a video while it downloads, tick **Download in order** (see [Download in order](#download-in-order)).
 7. Click **Download Now**, or **Later** to add it to the list without starting.
 
 <!-- steps -->
+
+To change priorities later, open **Torrent files** and choose **Set priorities**. Changes apply immediately. Choose **File progress** to return to the progress table. Each peer sends the highest-priority pieces it can supply first. Requests already in flight may finish first.
 
 1. ![Add torrent with a torrent's files as a folder tree, the folder they go to, and Download Now](images/help/torrent-add.webp)
    *Untick what you don't want, then Download Now.*
@@ -54,6 +61,11 @@ The **Speed Limiter** tab of a torrent's window has, besides its download limit,
 ## Torrent commands
 
 Right-click a torrent in the list and open **Torrent**:
+
+- **Share limits...** opens the limits for this torrent. Older torrents use the limits in Torrent settings until you choose their own. Select any combination of share ratio, minutes shared and minutes shared without uploading. Uploading resets the idle timer. Time spent paused does not count. The first limit reached applies once the torrent finishes. Choosing your own limits with all three unchecked disables the limits for this torrent. **Keep sharing** still controls whether finished torrents automatically seed.
+  - **Stop sharing** keeps the entry and files. **Remove it from the list** keeps the files.
+  - **Remove it and its files** asks for confirmation when selected. A limit already reached can trigger removal immediately. SwoopDL checks the selected torrent data against the original pieces before deleting files it created. It preserves existing files, unselected files and files without an ownership record, including downloads from older versions. If verification fails, the entry stays and the action resets to Stop sharing. Review the files before selecting removal again.
+  - Restoring a download list backup resets automatic removal to Stop sharing.
 
 - **Recheck files** — reads every piece of the torrent's files and checks it, for example after you moved files in or a disk had errors. A running torrent goes on afterwards and fetches what is missing. A stopped one stays stopped. Its event log says how much was found: a finished torrent with a damaged piece becomes stopped, and resuming it fetches the piece again.
 - **Reannounce** — asks the torrent's trackers for peers again now, instead of waiting for their next round. It works while the torrent runs or is shared.

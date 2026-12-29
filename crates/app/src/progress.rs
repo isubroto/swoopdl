@@ -1365,7 +1365,7 @@ fn dismiss_control(item: &Item) -> (&'static str, Action) {
 }
 
 /// Right end for text on the tab page (its frame is x 18..529).
-fn pause_control(item: &Item, accent: bool) -> (&'static str, ButtonKind, Action) {
+pub(crate) fn pause_control(item: &Item, accent: bool) -> (&'static str, ButtonKind, Action) {
     if is_recording(item) && item.status == Status::Downloading {
         let finalizing = item
             .snap
@@ -1614,7 +1614,11 @@ fn status_page(
     }
     // Where its server is (#140): a file download's (a torrent, a video or a gallery has no
     // single server of SDL's own). As the running download sees it, else as its last run did.
-    if item.torrent.is_none() && item.video.is_none() && item.gallery.is_none() {
+    if item.torrent.is_none()
+        && item.video.is_none()
+        && item.gallery.is_none()
+        && item.zip_pick.is_none()
+    {
         // i18n: label before where a download's server is (its country and round trip)
         let label = crate::i18n::t("Server");
         let base = o.y + if show_telemetry { 155.0 } else { 161.0 };
@@ -1770,11 +1774,32 @@ impl Progress {
                     .map(|q| {
                         vec![
                             q.addr.clone(),
-                            q.client.clone().unwrap_or_default(),
+                            if q.encrypted {
+                                format!("MSE/PE {}", q.client.as_deref().unwrap_or(""))
+                                    .trim_end()
+                                    .to_owned()
+                            } else {
+                                q.client.clone().unwrap_or_default()
+                            },
                             model::size(q.fetched),
                             model::size(q.uploaded),
                         ]
                     })
+                    .chain(d.web_seeds.iter().map(|w| {
+                        let status = if w.failed {
+                            crate::i18n::t("Web seed (error)")
+                        } else if w.busy {
+                            crate::i18n::t("Web seed (active)")
+                        } else {
+                            crate::i18n::t("Web seed (idle)")
+                        };
+                        vec![
+                            w.origin.clone(),
+                            status.to_owned(),
+                            model::size(w.fetched),
+                            String::new(),
+                        ]
+                    }))
                     .collect();
                 table_sized(
                     ui,
@@ -1914,7 +1939,17 @@ impl Progress {
                     vec![
                         // i18n: noun: sharing the torrent with others after it is downloaded
                         t("Sharing"),
-                        if self.keep_sharing {
+                        if let Some(policy) = spec.and_then(|s| s.share)
+                            && item.status == crate::model::Status::Complete
+                            && spec.is_some_and(|s| {
+                                crate::torrents::sharing_limit_reached(s, done, policy.limits())
+                                    .is_some()
+                            })
+                        {
+                            t("Share limit reached")
+                        } else if self.keep_sharing && spec.is_some_and(|s| s.share.is_some()) {
+                            t("Uses this torrent's share limits")
+                        } else if self.keep_sharing {
                             // i18n: a torrent's sharing, when Torrent settings keep it on
                             t("Goes on after the download finishes")
                         } else {
@@ -2299,7 +2334,7 @@ fn connection_details(
         egui::Stroke::new(1.0, c.component_color("connections.border", c.list_frame)),
         egui::StrokeKind::Inside,
     );
-    let aggregate = item.video.is_some() || item.gallery.is_some();
+    let aggregate = item.video.is_some() || item.gallery.is_some() || item.zip_pick.is_some();
     let label = if aggregate {
         crate::i18n::t("Download telemetry")
     } else {

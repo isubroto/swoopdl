@@ -233,6 +233,22 @@ async fn fetch(s: &LabServer, path: &str, seed: u64, opts: Options) -> (Vec<LogE
     (s.log(), out.size)
 }
 
+#[tokio::test]
+async fn speed_balancing_preserves_file_with_unequal_connections() {
+    for balance_by_speed in [true, false] {
+        let s = server("rate=4M&slow_every=2&slow_rate=1M").await;
+        let opts = Options {
+            max_connections: 2,
+            balance_by_speed,
+            ..fast_opts()
+        };
+        let (log, size) = fetch(&s, "/gen/8M/balance.bin?seed=71", 71, opts).await;
+        assert_eq!(size, 8 << 20);
+        assert!(log.iter().any(|r| r.rate == Some(1 << 20)));
+        assert!(log.iter().filter(|r| r.range.is_some()).count() >= 2);
+    }
+}
+
 fn max_concurrent(log: &[LogEntry]) -> usize {
     let mut edges: Vec<(u64, i32)> = log
         .iter()
@@ -2199,5 +2215,438 @@ async fn a_refused_browser_agent_is_asked_again_as_sdl() {
             .filter(|e| e.status == 200 || e.status == 206)
             .all(|e| e.user_agent.as_deref() == Some("SDL-test")),
         "{log:?}"
+    );
+}
+
+fn mirror_job(
+    s: &LabServer,
+    dest: &std::path::Path,
+    mirrors: &[String],
+) -> (Request, Options, Vec<u8>) {
+    use sha2::{Digest, Sha256};
+    let mut data = vec![0; 2 << 20];
+    content::fill(17, 0, &mut data);
+    let mut opts = fast_opts();
+    opts.max_connections = 3;
+    opts.checksum = Some(sdl_engine::verify::Hash {
+        algo: sdl_engine::verify::Algo::Sha256,
+        value: Sha256::digest(&data).to_vec(),
+    });
+    opts.mirrors = mirrors.iter().map(|m| m.parse().unwrap()).collect();
+    let req = Request {
+        url: s.url("/gen/2M/main.bin?seed=17").parse().unwrap(),
+        dest: Destination::File(dest.to_owned()),
+        headers: [
+            (reqwest::header::COOKIE, "session=private".parse().unwrap()),
+            (
+                reqwest::header::AUTHORIZATION,
+                "Bearer private".parse().unwrap(),
+            ),
+            (
+                reqwest::header::REFERER,
+                "https://private.test/".parse().unwrap(),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    (req, opts, data)
+}
+
+#[tokio::test]
+async fn parallel_mirrors_transfer_overlapping_in_time_without_credentials() {
+    let primary = server("rate=2M").await;
+    let a = server("rate=1M").await;
+    let b = server("rate=1M").await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("out.bin");
+    let (req, opts, expected) = mirror_job(
+        &primary,
+        &dest,
+        &[a.url("/gen/2M/a?seed=17"), b.url("/gen/2M/b?seed=17")],
+    );
+    Download::start(req, opts).wait().await.unwrap();
+    assert_eq!(std::fs::read(dest).unwrap(), expected);
+    let mut periods = vec![];
+    for server in [&a, &b] {
+        tokio::time::timeout(SETTLE, server.settled())
+            .await
+            .unwrap();
+        let log = server.log();
+        assert!(log.iter().all(|e| e.cookie.is_none()
+            && e.authorization.is_none()
+            && e.referer.is_none()
+            && e.if_range.is_none()));
+        let part = log
+            .iter()
+            .find(|e| e.status == 206 && e.bytes_sent > 16384)
+            .unwrap();
+        periods.push((part.t_start_ms, part.t_end_ms));
+    }
+    assert!(periods[0].0 < periods[1].1 && periods[1].0 < periods[0].1);
+}
+
+#[tokio::test]
+async fn parallel_mirrors_reject_bad_samples_and_reassign_dropped_ranges() {
+    let primary = server("rate=2M").await;
+    let bad = server("").await;
+    let flaky = server("drop_after=64K").await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("out.bin");
+    let (req, opts, expected) = mirror_job(
+        &primary,
+        &dest,
+        &[
+            bad.url("/gen/2M/wrong?seed=19"),
+            bad.url("/gen/2M/whole?seed=17&no_range=1"),
+            bad.url("/gen/3M/wrong-size?seed=17"),
+            flaky.url("/gen/2M/flaky?seed=17"),
+        ],
+    );
+    Download::start(req, opts).wait().await.unwrap();
+    assert_eq!(std::fs::read(dest).unwrap(), expected);
+    bad.settled().await;
+    assert_eq!(bad.log().len(), 5);
+    assert!(flaky.log().iter().any(|e| e.outcome == "dropped"));
+}
+
+#[tokio::test]
+async fn parallel_mirrors_recheck_after_cancellation_and_respect_opt_out() {
+    let primary = server("rate=2M").await;
+    let mirror = server("rate=1M").await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("out.bin");
+    let (req, mut opts, expected) = mirror_job(&primary, &dest, &[mirror.url("/gen/2M/m?seed=17")]);
+    let dl = Download::start(req.clone(), opts.clone());
+    tokio::time::timeout(SETTLE, async {
+        while dl.snapshot().downloaded < 256 * 1024 || mirror.log().len() < 3 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    dl.cancel();
+    assert!(matches!(dl.wait().await, Err(sdl_engine::Error::Cancelled)));
+    assert!(!dest.exists());
+    mirror.settled().await;
+    let before = mirror.log().len();
+    let mut resume = opts.clone();
+    resume.checksum = None;
+    Download::resume(
+        sdl_engine::state::state_path(&dest),
+        req.headers.clone(),
+        resume,
+    )
+    .unwrap()
+    .wait()
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), expected);
+    mirror.settled().await;
+    let after = mirror.log().len();
+    assert!(after >= before + 3);
+    opts.parallel_mirrors = false;
+    let out = Download::start(
+        Request {
+            dest: Destination::File(dir.path().join("second.bin")),
+            ..req
+        },
+        opts,
+    )
+    .wait()
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(out.path).unwrap(), expected);
+    assert_eq!(mirror.log().len(), after);
+}
+
+#[tokio::test]
+async fn parallel_mirror_corruption_outside_samples_retries_primary_alone() {
+    let primary = server("rate=2M").await;
+    let dir = tempfile::tempdir().unwrap();
+    let mirror = LabServer::start(Config {
+        files: Some(dir.path().to_owned()),
+        ..Config::default()
+    })
+    .await
+    .unwrap();
+    let dest = dir.path().join("out.bin");
+    let (req, mut opts, expected) = mirror_job(&primary, &dest, &[mirror.url("/files/copy.bin")]);
+    opts.max_connections = 2;
+    let mut corrupt = expected.clone();
+    corrupt[(1 << 20) + 16384..(2 << 20) - 16384].fill(0);
+    std::fs::write(dir.path().join("copy.bin"), corrupt).unwrap();
+    Download::start(req, opts).wait().await.unwrap();
+    assert_eq!(std::fs::read(dest).unwrap(), expected);
+    assert!(mirror.log().len() >= 4);
+    assert_eq!(
+        primary
+            .log()
+            .iter()
+            .filter(|e| e.range.is_none() && e.cookie.is_some())
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn parallel_mirror_cancel_during_checks_preserves_state_and_existing_file() {
+    let primary = server("rate=2M").await;
+    let slow = server("range_latency_ms=10000").await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("out.bin");
+    let existing = dir.path().join("other.bin");
+    std::fs::write(&existing, b"existing user data").unwrap();
+    let (req, opts, _) = mirror_job(&primary, &dest, &[slow.url("/gen/2M/slow?seed=17")]);
+    let dl = Download::start(req, opts);
+    tokio::time::timeout(SETTLE, async {
+        while primary.log().iter().filter(|e| e.status == 206).count() < 3 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    dl.cancel();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(2), dl.wait())
+        .await
+        .unwrap();
+    assert!(matches!(result, Err(sdl_engine::Error::Cancelled)));
+    assert!(!dest.exists());
+    assert!(sdl_engine::state::state_path(&dest).exists());
+    assert!(sdl_engine::naming::part_path(&dest).exists());
+    assert_eq!(std::fs::read(existing).unwrap(), b"existing user data");
+}
+
+async fn renewal_fixture(
+    seed: u64,
+    stall: bool,
+) -> (
+    LabServer,
+    tempfile::TempDir,
+    std::path::PathBuf,
+    Options,
+    tokio::task::JoinHandle<tokio::net::TcpStream>,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = server("rate=4M").await;
+    let path = "/gen/8M/renew.bin?seed=14";
+    let (dir, state) = paused(&s, path).await;
+    let mut saved = sdl_engine::state::ResumeState::load(&state).unwrap();
+    saved.url = format!("{}&expires=1", s.url(path)).parse().unwrap();
+    saved.final_url = saved.url.clone();
+    saved.write(&state).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut opts = fast_opts();
+    opts.renewal_page = Some(
+        format!("http://{}/original", listener.local_addr().unwrap())
+            .parse()
+            .unwrap(),
+    );
+    let body = format!(
+        "<a href=\"{}\">file</a>",
+        s.url(&format!("/gen/8M/renew.bin?seed={seed}"))
+    );
+    let task = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0; 8192];
+        let n = socket.read(&mut buf).await.unwrap();
+        let request = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+        assert!(request.starts_with("get /original "));
+        assert!(!request.contains("authorization:") && !request.contains("cookie:"));
+        let len = if stall { body.len() + 100 } else { body.len() };
+        socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n{body}").as_bytes()).await.unwrap();
+        socket
+    });
+    (s, dir, state, opts, task)
+}
+
+#[tokio::test]
+async fn page_renewal_resumes_exact_file() {
+    let (_s, _dir, state, opts, page) = renewal_fixture(14, false).await;
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(reqwest::header::COOKIE, "secret=value".parse().unwrap());
+    let result = Download::resume(state.clone(), headers, opts)
+        .unwrap()
+        .wait()
+        .await
+        .unwrap();
+    page.await.unwrap();
+    let mut expected = vec![0; 8 << 20];
+    content::fill(14, 0, &mut expected);
+    assert!(std::fs::read(result.path).unwrap() == expected);
+    assert!(!state.exists());
+}
+
+#[tokio::test]
+async fn page_renewal_rejects_same_length_different_etag() {
+    let (_s, _dir, state, opts, page) = renewal_fixture(15, false).await;
+    let original = sdl_engine::state::ResumeState::load(&state).unwrap();
+    let part = sdl_engine::naming::part_path(&original.dest);
+    let before = std::fs::read(&part).unwrap();
+    let result = Download::resume(state.clone(), Default::default(), opts)
+        .unwrap()
+        .wait()
+        .await;
+    assert!(matches!(result, Err(sdl_engine::Error::LinkExpired)));
+    page.await.unwrap();
+    assert!(std::fs::read(part).unwrap() == before);
+    assert_eq!(
+        sdl_engine::state::ResumeState::load(&state)
+            .unwrap()
+            .final_url,
+        original.final_url
+    );
+}
+
+#[tokio::test]
+async fn page_renewal_cancel_during_page_read() {
+    let (_s, _dir, state, opts, page) = renewal_fixture(14, true).await;
+    let dl = Download::resume(state.clone(), Default::default(), opts).unwrap();
+    let _socket = tokio::time::timeout(std::time::Duration::from_secs(6), page)
+        .await
+        .unwrap()
+        .unwrap();
+    dl.cancel();
+    let result = dl.wait().await;
+    assert!(matches!(result, Err(sdl_engine::Error::Cancelled)));
+    assert!(state.exists());
+}
+
+#[tokio::test]
+async fn page_renewal_mid_transfer_after_dropped_connection() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = server("rate=1M&drop_after=256K").await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut opts = fast_opts();
+    opts.renewal_page = Some(
+        format!("http://{}/original", listener.local_addr().unwrap())
+            .parse()
+            .unwrap(),
+    );
+    let body = format!(
+        "<a href=\"{}\">file</a>",
+        s.url("/gen/4M/active.bin?seed=23")
+    );
+    let page = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0; 8192];
+        let mut n = 0;
+        while !buf[..n].ends_with(b"\r\n\r\n") {
+            let read = socket.read(&mut buf[n..]).await.unwrap();
+            assert_ne!(read, 0);
+            n += read;
+        }
+        assert!(buf.starts_with(b"GET /original "));
+        socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+    });
+    let (log, size) = fetch(&s, "/gen/4M/active.bin?seed=23&uses=4", 23, opts).await;
+    assert_eq!(size, 4 << 20);
+    assert!(log.iter().any(|e| e.outcome == "expired"));
+    page.await.unwrap();
+}
+
+fn site_request() -> (reqwest::header::HeaderMap, Options) {
+    let mut headers = Default::default();
+    let mut opts = fast_opts();
+    let rule = sdl_engine::siterules::SiteRule {
+        headers: vec![("Referer".into(), "https://rules.test/".into())],
+        user_agent: "RuleAgent/1".into(),
+        connections: Some(2),
+        proxy: Some(String::new()),
+        ..Default::default()
+    };
+    rule.apply(&mut headers, &mut opts, 32);
+    assert_eq!(opts.max_connections, 2);
+    assert!(matches!(opts.proxy, sdl_engine::Proxy::None));
+    (headers, opts)
+}
+
+#[tokio::test]
+async fn site_rule_requests_and_redirects() {
+    let s = server("").await;
+    let dir = tempfile::tempdir().unwrap();
+    let (headers, opts) = site_request();
+    let url = s.url("/gen/4M/rules.bin?seed=7").parse().unwrap();
+    let out = Download::start(
+        Request {
+            url,
+            headers,
+            dest: Destination::Dir(dir.path().into()),
+        },
+        opts,
+    )
+    .wait()
+    .await
+    .unwrap();
+    let mut want = vec![0; 4 << 20];
+    content::fill(7, 0, &mut want);
+    assert!(std::fs::read(out.path).unwrap() == want);
+    tokio::time::timeout(SETTLE, s.settled()).await.unwrap();
+    assert!(!s.log().is_empty());
+    assert!(
+        s.log()
+            .iter()
+            .all(|e| e.user_agent.as_deref() == Some("RuleAgent/1")
+                && e.referer.as_deref() == Some("https://rules.test/"))
+    );
+    s.clear_log();
+    let target = format!("http://localhost:{}/gen/2M/cdn.bin?seed=3", s.addr().port());
+    let (headers, opts) = site_request();
+    let url = s.url(&redirect_path(&target)).parse().unwrap();
+    Download::start(
+        Request {
+            url,
+            headers,
+            dest: Destination::Dir(dir.path().into()),
+        },
+        opts,
+    )
+    .wait()
+    .await
+    .unwrap();
+    tokio::time::timeout(SETTLE, s.settled()).await.unwrap();
+    assert!(!s.log().is_empty());
+    assert!(
+        s.log()
+            .iter()
+            .all(|e| e.user_agent.as_deref() != Some("RuleAgent/1")
+                && e.referer.as_deref() != Some("https://rules.test/"))
+    );
+}
+
+#[tokio::test]
+async fn site_rule_stopped_edit_preserves_partial() {
+    let s = server("rate=1M").await;
+    let (_dir, state) = paused(&s, "/gen/8M/edit.bin?seed=7").await;
+    let mut saved = sdl_engine::state::ResumeState::load(&state).unwrap();
+    let original = saved.validators.clone();
+    saved.validators = Default::default();
+    saved.write(&state).unwrap();
+    let before = std::fs::read(&state).unwrap();
+    let (headers, opts) = site_request();
+    assert!(matches!(
+        Download::resume(state.clone(), headers, opts)
+            .unwrap()
+            .wait()
+            .await,
+        Err(sdl_engine::Error::BadState(_))
+    ));
+    assert_eq!(std::fs::read(&state).unwrap(), before);
+    saved.validators = original;
+    saved.write(&state).unwrap();
+    s.clear_log();
+    let (headers, opts) = site_request();
+    let out = Download::resume(state, headers, opts)
+        .unwrap()
+        .wait()
+        .await
+        .unwrap();
+    let mut want = vec![0; 8 << 20];
+    content::fill(7, 0, &mut want);
+    assert!(std::fs::read(out.path).unwrap() == want);
+    assert!(
+        s.log()
+            .iter()
+            .all(|e| e.user_agent.as_deref() == Some("RuleAgent/1"))
     );
 }

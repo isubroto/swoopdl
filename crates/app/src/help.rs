@@ -177,8 +177,6 @@ pub struct Release {
     /// `YYYY-MM-DD`.
     pub date: String,
     pub notes: String,
-    /// The release's page (its files are there too).
-    pub page: String,
     /// Its files: (name, download address); Update now takes this copy's from them.
     pub assets: Vec<(String, String)>,
 }
@@ -247,7 +245,11 @@ async fn latest() -> Result<Found, String> {
             .await
             .and_then(reqwest::Response::error_for_status)
             .map_err(|e| e.to_string())?;
-        return release_from_page(resp.url().as_str(), VERSION);
+        return release_from_page(
+            resp.url().as_str(),
+            VERSION,
+            sdl_tools::update::Install::detect(),
+        );
     }
     let text = resp
         .error_for_status()
@@ -258,13 +260,21 @@ async fn latest() -> Result<Found, String> {
     parse_release(&text, VERSION)
 }
 
-fn release_from_page(page: &str, current: &str) -> Result<Found, String> {
+fn release_from_page(
+    page: &str,
+    current: &str,
+    install: sdl_tools::update::Install,
+) -> Result<Found, String> {
     let prefix = format!("{DEFAULT_REPO}/releases/tag/");
-    let version = page
-        .strip_prefix(&prefix)
-        .map(|tag| tag.trim_start_matches(['v', 'V']))
-        .filter(|version| version.split('.').all(|part| part.parse::<u64>().is_ok()))
-        .ok_or_else(|| crate::i18n::t("the release has no version").to_owned())?;
+    let invalid = || crate::i18n::t("the release has no version").to_owned();
+    let tag = page.strip_prefix(&prefix).ok_or_else(invalid)?;
+    let version = tag.strip_prefix(['v', 'V']).unwrap_or(tag);
+    if !version
+        .split('.')
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(invalid());
+    }
     if !newer(version, current) {
         return Ok(Found::Latest);
     }
@@ -272,8 +282,20 @@ fn release_from_page(page: &str, current: &str) -> Result<Found, String> {
         version: version.to_owned(),
         date: String::new(),
         notes: String::new(),
-        page: page.to_owned(),
-        assets: Vec::new(),
+        // The API is rate limited. Use the same filenames as the release workflow.
+        // The updater still verifies the signed list before downloading the package.
+        assets: install
+            .assets(version)
+            .into_iter()
+            .filter(|name| {
+                install != sdl_tools::update::Install::Dmg || name.ends_with("-experimental.dmg")
+            })
+            .chain(["SHA256SUMS.txt".to_owned(), "SHA256SUMS.txt.sig".to_owned()])
+            .map(|name| {
+                let url = format!("{DEFAULT_REPO}/releases/download/{tag}/{name}");
+                (name, url)
+            })
+            .collect(),
     }))
 }
 
@@ -294,7 +316,6 @@ fn parse_release(json: &str, current: &str) -> Result<Found, String> {
         version: version.to_owned(),
         date: s("published_at").chars().take(10).collect(),
         notes: s("body"),
-        page: s("html_url"),
         assets: v["assets"]
             .as_array()
             .map(|a| {
@@ -523,35 +544,27 @@ impl Updates {
                         download = Some(rel.clone());
                     }
                 }
-                // Update now when this copy's file is in the signed release (and it hasn't just
-                // failed); else Download opens the release's page.
-                let asset = download.as_ref().and_then(|rel| {
-                    crate::update::asset_for(install, &rel.version, &rel.assets)
-                        .filter(|_| !matches!(self.status, Some(UpdateStatus::Failed(_))))
-                });
-                // Another package manager's copy: no Update now nor Download, the notes only.
-                let managed = install == sdl_tools::update::Install::System;
+                // Keep failed installs retryable without leaving the dialog.
+                let asset = download
+                    .as_ref()
+                    .and_then(|rel| crate::update::asset_for(install, &rel.version, &rel.assets));
+                let unavailable = download.is_some()
+                    && asset.is_none()
+                    && install != sdl_tools::update::Install::System;
                 let close_label = if self.job.is_some() {
                     // i18n: button: stop downloading the update
                     crate::i18n::mark("Cancel")
-                } else if download.is_some() && !managed {
+                } else if asset.is_some() {
                     // i18n: button: not now (download the update later)
                     crate::i18n::mark("Later")
                 } else {
                     crate::i18n::mark("OK")
                 };
-                // The first button: Retry after a failed check, Update now or Download for a new
-                // version.
-                let first = if matches!(result, Some(Err(_))) {
+                let retry_check = matches!(result, Some(Err(_)));
+                let first = if retry_check {
                     Some("Retry")
-                } else if download.is_some() && !managed {
-                    Some(if asset.is_some() {
-                        "Update now"
-                    } else {
-                        "Download"
-                    })
                 } else {
-                    None
+                    asset.as_ref().map(|_| "Update now")
                 };
                 // The buttons as wide as their labels in this language (#192), the row ending
                 // where it ends in English.
@@ -600,6 +613,19 @@ impl Updates {
                         fraction,
                         ui.input(|i| i.time),
                     );
+                } else if unavailable {
+                    let line =
+                        crate::i18n::t("No signed update is available for this installation.");
+                    winui::fit(
+                        ui,
+                        &p,
+                        status_rc.left(),
+                        status_rc.top() + 14.0,
+                        line,
+                        ink,
+                        status_rc.right(),
+                        "update-unavailable",
+                    );
                 } else if let Some(status) = &self.status {
                     let line = match status {
                         UpdateStatus::Failed(e) => crate::i18n::fmt(
@@ -638,7 +664,7 @@ impl Updates {
                 let mut enter = winui::enter_pressed(ui);
                 // A check that failed can be tried again.
                 let at = r(o, first_at.0, bottom, first_at.1, 21.0);
-                if matches!(result, Some(Err(_))) {
+                if retry_check {
                     // i18n: button: check for updates again
                     let retry = winui::button(ui, at, "Retry", ButtonKind::Default, false, None);
                     if retry.clicked() || enter {
@@ -647,35 +673,27 @@ impl Updates {
                         enter = false;
                     }
                 }
-                if let Some(rel) = download.as_ref().filter(|_| !managed) {
-                    if let Some(asset) = asset {
-                        let idle = self.job.is_none();
-                        let kind = if idle {
-                            ButtonKind::Default
-                        } else {
-                            ButtonKind::Disabled
-                        };
-                        // i18n: button: download and install the new version, then restart
-                        let update = winui::button(ui, at, "Update now", kind, false, None);
-                        if update.clicked()
-                            || (enter && idle)
-                            || (idle && std::mem::take(&mut self.press))
-                        {
-                            self.status = None;
-                            self.job = Some(crate::update::Job::start(
-                                rt,
-                                ui.ctx(),
-                                install,
-                                rel.assets.clone(),
-                                asset,
-                            ));
-                        }
-                    } else if winui::button(ui, at, "Download", ButtonKind::Default, false, None)
-                        .clicked()
-                        || enter
+                if let Some((rel, asset)) = download.as_ref().zip(asset) {
+                    let idle = self.job.is_none();
+                    let kind = if idle {
+                        ButtonKind::Default
+                    } else {
+                        ButtonKind::Disabled
+                    };
+                    // i18n: button: download and install the new version, then restart
+                    let update = winui::button(ui, at, "Update now", kind, false, None);
+                    if update.clicked()
+                        || (enter && idle)
+                        || (idle && std::mem::take(&mut self.press))
                     {
-                        crate::launch::open(&rel.page);
-                        return Outcome::Done(false);
+                        self.status = None;
+                        self.job = Some(crate::update::Job::start(
+                            rt,
+                            ui.ctx(),
+                            install,
+                            rel.assets.clone(),
+                            asset,
+                        ));
                     }
                 }
                 // Being put in place: nothing can stop that, so no Cancel (nor Esc) meanwhile.
@@ -685,7 +703,7 @@ impl Updates {
                     .is_some_and(crate::update::Job::installing);
                 let kind = if installing {
                     ButtonKind::Disabled
-                } else if download.is_some() || matches!(result, Some(Err(_))) {
+                } else if first.is_some() {
                     ButtonKind::Normal
                 } else {
                     ButtonKind::Default
@@ -705,7 +723,7 @@ impl Updates {
                     // Cancel: the download stops, the window stays (Update now again, Later).
                     self.job = None;
                     Outcome::Open
-                } else if close || winui::escape_pressed(ui) || (enter && download.is_none()) {
+                } else if close || winui::escape_pressed(ui) || (enter && first.is_none()) {
                     Outcome::Closed
                 } else {
                     Outcome::Open
@@ -1184,16 +1202,27 @@ mod tests {
     }
 
     #[test]
-    fn public_release_page_only_supplies_a_version_and_download_link() {
+    fn rate_limited_check_supplies_direct_update_urls() {
         let page = "https://github.com/isubroto/swoopdl/releases/tag/v0.2.2";
-        assert_eq!(release_from_page(page, "0.2.2"), Ok(Found::Latest));
-        let Ok(Found::Newer(release)) = release_from_page(page, "0.2.1") else {
+        let install = sdl_tools::update::Install::Installer;
+        assert_eq!(release_from_page(page, "0.2.2", install), Ok(Found::Latest));
+        let Ok(Found::Newer(release)) = release_from_page(page, "0.2.1", install) else {
             panic!("expected a newer release");
         };
         assert_eq!(release.version, "0.2.2");
-        assert_eq!(release.page, page);
-        assert!(release.assets.is_empty());
-        assert!(release_from_page("https://example.com/releases/tag/v0.2.2", "0.2.1").is_err());
+        let name = crate::update::asset_for(install, &release.version, &release.assets).unwrap();
+        assert_eq!(name, install.assets("0.2.2")[0]);
+        assert_eq!(release.assets.len(), 3);
+        for (file, url) in release.assets {
+            assert_eq!(
+                url,
+                format!("{DEFAULT_REPO}/releases/download/v0.2.2/{file}")
+            );
+        }
+        assert!(release_from_page(&format!("{page}/other"), "0.2.1", install).is_err());
+        assert!(
+            release_from_page("https://example.com/releases/tag/v0.2.2", "0.2.1", install).is_err()
+        );
     }
 
     #[test]
@@ -1207,7 +1236,6 @@ mod tests {
                 version: "0.2.0".into(),
                 date: "2026-11-05".into(),
                 notes: "## New\n- Faster".into(),
-                page: "https://github.com/x/y/releases/tag/v0.2.0".into(),
                 assets: vec![("SHA256SUMS.txt".into(), "https://x/SHA256SUMS.txt".into())],
             })
         );

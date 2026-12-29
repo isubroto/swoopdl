@@ -1219,7 +1219,7 @@
 #. button in the Options window
 #. button (short): move the account down the list
 	Down	Down
-#. button in a dialog box; button in the Help menu's windows (About, updates, shortcuts, Tell a friend)
+#. button in a dialog box
 	Download	Download
 #. message or event log entry in the main window
 #. {name} = a file name (keep the braces as they are)
@@ -2805,6 +2805,8 @@
 	No proxy/socks	No proxy/socks
 #. text in huggingface/mod.rs
 	No SHA-256 published	No SHA-256 published
+#. text in the Help menu's windows (About, updates, shortcuts, Tell a friend)
+	No signed update is available for this installation.	No signed update is available for this installation.
 #. text in progress/telemetry.rs
 	No speed readings yet	No speed readings yet
 #. text in the Options window

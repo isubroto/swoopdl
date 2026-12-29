@@ -139,7 +139,7 @@ When there is one, **Update now** downloads it, checks it, puts it in place and 
 | Linux, the .deb or .rpm | Opens the checked package in your system's package installer, which asks for your password. |
 | Linux, another package manager's package (pacman, ...) | Nothing: the window says so, and your system's updates bring the new version. |
 
-When configured, Swoopdl installs an update only when its checksum list passes the release-signature checks and the package matches that list. A configured repository link can provide a manual download path. The presence of update code does not establish that a production release feed is available.
+**Update now** keeps you in Swoopdl. It verifies the release signature and checks the downloaded package against the signed checksum list before installing. If the update fails, choose **Update now** again to retry. If no signed package matches your installation, the dialog explains why you can't update.
 
 Do not assume an AppImage supports delta updates: use the update information supplied with that specific Swoopdl package. Without a configured update path, replace it with the matching package manually.
 

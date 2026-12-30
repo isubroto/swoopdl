@@ -9503,7 +9503,12 @@ impl App {
     /// addresses, or a list file (.txt, .ef2, .htm, .csv), show in Import to tick first.
     fn dropped(&mut self, items: Vec<String>, ctx: &egui::Context) {
         let (music, items): (Vec<_>, Vec<_>) =
-            items.into_iter().partition(|s| sdl_music::recognizes(s));
+            items.into_iter().partition(|s| {
+                let path = std::path::Path::new(s);
+                sdl_music::recognizes(s)
+                    || (path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("spotdl"))
+                        && path.is_file())
+            });
         if !music.is_empty() {
             self.show_window(ctx);
             self.music.extend(music.into_iter().map(crate::music::Music::new));

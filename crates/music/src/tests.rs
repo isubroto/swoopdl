@@ -1,7 +1,9 @@
 use super::*;
+use crate::{query::resource, spotify::official::collect};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-const TRACK: &str = r#"{"id":"3n3Ppam7vgaVa1iaRUc9Lp","name":"One\nTwo","artists":[{"name":"A"}],"explicit":false}"#;
+use url::Url;
+const TRACK: &str = include_str!("../tests/fixtures/track.json");
 
 async fn server(responses: Vec<(u16, String)>) -> Url {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -46,6 +48,7 @@ fn spotify_large_export_and_empty_selection() {
     assert!(save(&path, &[]).is_err());
     assert!(!path.exists());
     let track = Track {
+        fields: Default::default(),
         name: "桜".repeat(128),
         artists: vec!["A".into()],
         url: "https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp".into(),

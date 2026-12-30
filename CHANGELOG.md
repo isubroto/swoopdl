@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open local `.spotdl` catalogs and sync snapshots offline. Export playlists with durations and album artists, record exported URLs with `--archive`, and compare Spotify snapshots with `music sync`.
+
 - Preview Spotify track, album and playlist metadata and export a selection as JSON or M3U8 links. The desktop picker and `music save` / `music url` commands require a Spotify access token. See [Spotify metadata](docs/spotify.md).
 
 This log records Swoopdl application development releases. During pre-1.0 development, patch releases can include new features and fixes. A release candidate is not considered Windows-qualified until its Windows tests pass.

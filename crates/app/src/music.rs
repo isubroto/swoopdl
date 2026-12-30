@@ -86,7 +86,7 @@ impl Music {
                                 let repaint = ctx.clone();
                                 self.status.clear();
                                 let task = rt.spawn(async move {
-                                    let result = sdl_music::lookup(&link, false)
+                                    let result = sdl_music::catalog::load(&link, false)
                                         .await
                                         .map_err(|e| e.to_string());
                                     let _ = tx.send(result);

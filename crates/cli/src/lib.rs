@@ -34,11 +34,24 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Music {
+    /// Write a fresh sync snapshot. Compare with a previous catalog without deleting files.
+    Sync {
+        url: String,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        previous: Option<PathBuf>,
+        #[arg(long)]
+        skip_explicit: bool,
+    },
     /// Write track metadata to a new JSON file or Spotify links to .m3u8.
     Save {
         url: String,
         #[arg(short, long, alias = "save-file")]
         output: PathBuf,
+        /// Skip archived URLs and append new ones after a successful export.
+        #[arg(long)]
+        archive: Option<PathBuf>,
         #[arg(long)]
         skip_explicit: bool,
     },
@@ -505,16 +518,47 @@ pub fn main_with(args: Vec<OsString>, accounts: Option<&dyn Accounts>) -> ExitCo
 async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::Result<()> {
     match cmd {
         Cmd::Music(action) => {
-            let (url, skip, output) = match action {
-                Music::Save { url, skip_explicit, output } => (url, skip_explicit, Some(output)),
-                Music::Url { url, skip_explicit } => (url, skip_explicit, None),
+            let (url, skip, output, archive) = match action {
+                Music::Sync { url, skip_explicit, output, previous } => {
+                    let old = previous.as_deref().map(sdl_music::catalog::read).transpose()?.unwrap_or_default();
+                    let tracks = tokio::select! {
+                        result = sdl_music::lookup(&url, skip_explicit) => result?,
+                        _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
+                    };
+                    let added = sdl_music::sync::additions(&old, &tracks).len();
+                    sdl_music::catalog::snapshot(&output, &url, &tracks)?;
+                    if json {
+                        emit(json!({"saved":output,"tracks":tracks.len(),"added":added}));
+                    } else {
+                        println!("Saved {} tracks to {} ({added} new)", tracks.len(), output.display());
+                    }
+                    return Ok(());
+                }
+                Music::Save { url, skip_explicit, output, archive } => (url, skip_explicit, Some(output), archive),
+                Music::Url { url, skip_explicit } => (url, skip_explicit, None, None),
             };
-            let tracks = tokio::select! {
-                result = sdl_music::lookup(&url, skip) => result?,
+            let mut tracks = tokio::select! {
+                result = sdl_music::catalog::load(&url, skip) => result?,
                 _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
             };
             if let Some(path) = output {
+                if let Some(file) = &archive {
+                    anyhow::ensure!(*file != path, "Archive and export paths must differ");
+                    sdl_music::archive::filter(file, &mut tracks)?;
+                    if tracks.is_empty() {
+                        if json {
+                            emit(json!({"saved":null, "tracks":0}));
+                        } else {
+                            println!("No new tracks");
+                        }
+                        return Ok(());
+                    }
+                }
                 sdl_music::save(&path, &tracks)?;
+                if let Some(file) = archive {
+                    sdl_music::archive::record(&file, &tracks)
+                        .map_err(|e|anyhow::anyhow!("Export saved, archive update failed: {e}"))?;
+                }
                 if json {
                     emit(json!({"saved":path, "tracks":tracks.len()}));
                 } else {

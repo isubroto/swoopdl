@@ -115,8 +115,30 @@ impl Server {
     }
 }
 
+#[derive(Deserialize, JsonSchema)]
+pub struct MusicQuery {
+    /// Public Spotify track, album, artist or playlist link.
+    pub url: String,
+    #[serde(default)]
+    pub skip_explicit: bool,
+}
+
 #[tool_router]
 impl Server {
+    #[tool(
+        description = "Read public Spotify track metadata. Collection previews can be incomplete. Does not access files or the user library.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    async fn spotify_tracks(
+        &self,
+        Parameters(query): Parameters<MusicQuery>,
+    ) -> Result<String, String> {
+        let rows = sdl_music::spotify::public_lookup(&query.url, query.skip_explicit)
+            .await
+            .map_err(|e| e.to_string())?;
+        serde_json::to_string(&rows).map_err(|e| e.to_string())
+    }
+
     #[tool(
         description = "Lists Swoopdl's downloads, newest first: id, file, url, \
                        path, status (Queued, Downloading, Stopped, Complete or Error), size and \

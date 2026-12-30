@@ -22,6 +22,7 @@ sdl-grabber = { path = "crates/grabber" }
 sdl-ipc = { path = "crates/ipc" }
 sdl-labserver = { path = "crates/labserver" }
 sdl-mcp = { path = "crates/mcp" }
+sdl-music = { path = "crates/music" }
 sdl-remote = { path = "crates/remote" }
 sdl-tools = { path = "crates/tools" }
 sdl-torrent = { path = "crates/torrent" }

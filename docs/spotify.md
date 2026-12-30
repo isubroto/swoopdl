@@ -1,6 +1,6 @@
-# Spotify metadata
+# Spotify catalogs and local audio
 
-Public Spotify track, album and playlist links work without an API token when Spotify provides an embed. Swoopdl reads the metadata in that page. It does not follow preview links. Public lists can be incomplete, including in saved snapshots. For a paginated list, set `SDL_SPOTIFY_TOKEN` before launch. An API error ends the request without switching to the public page.
+Public Spotify track, artist, album and playlist links work without an API token when Spotify provides an embed. Swoopdl reads the metadata in that page. It does not follow preview links. Public lists can be incomplete, including in saved snapshots. For a paginated list, set `SDL_SPOTIFY_TOKEN` before launch. An API error ends the request without switching to the public page.
 
 ## Local provider files
 
@@ -35,7 +35,7 @@ swoopdl-cli music save tracks.json --save-file library.spotdl
 
 An archive is a dedicated text file containing one Spotify track URL per line. An export preserves duplicates within a batch. Swoopdl appends unique URLs after the export succeeds. When all tracks already appear in the archive, it creates no output. Keep the archive separate from the catalog and output.
 
-Use a new output name for each export. The desktop save dialog also accepts `.spotdl` and `.m3u` extensions. Catalog files may contain private fields from their source. Review before sharing. Missing numeric fields in Python-compatible exports default to zero. Unknown fields survive import and export but may be rejected by other readers.
+Use a new output name for each CLI export. The desktop save dialog also accepts `.spotdl` and `.m3u` extensions. Catalog files may contain private fields from their source. Review before sharing. Missing numeric fields in Python-compatible exports default to zero. Unknown fields survive import and export but may be rejected by other readers.
 
 ## Spotify API and snapshots
 
@@ -54,7 +54,44 @@ swoopdl-cli music url https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp --js
 swoopdl-cli music save https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp --output tracks.json --skip-explicit
 ```
 
-JSON contains the track name, artists, explicit flag and Spotify URL. M3U8 contains Spotify page links, which require Spotify to play. Neither format contains audio. Files must have new names. Cancel during lookup to discard the results. A failed page stops the export. Large lists need memory proportional to the track count.
+JSON contains the track name, artists, explicit flag and Spotify URL. M3U8 contains Spotify page links, which require Spotify to play. Neither format contains audio. CLI exports require new names. The desktop picker can replace an existing export after confirmation. Cancel during lookup to discard the results. A failed page stops the export. Large lists need memory proportional to the track count.
 
-Access depends on the token and Spotify's playlist permissions. Episodes, unavailable null entries and local files are omitted. This feature does not sign in, refresh tokens, download recordings or synchronize a local library. Respect provider terms and copyright when using music services.
+Access depends on the token and Spotify's playlist permissions. Episodes, unavailable null entries and local files are omitted. Swoopdl does not sign in, refresh tokens or fetch recordings from Spotify. Respect provider terms and copyright when using music services.
 
+
+## Find tracks
+
+An authenticated artist link lists tracks from the artist’s albums. Album lookup requests full track details for missing album fields and ISRC. The public embed can contain only a preview. Treat apparent removals from a public list as unconfirmed.
+
+Use a token with `user-library-read` for saved tracks. Prefix searches with `search:` to avoid interpreting a mistyped link or local path as a search. Search returns the first ten results.
+
+```text
+swoopdl-cli music url "search:artist title" --json
+swoopdl-cli music save saved --output saved.spotdl
+swoopdl-cli music match track.json youtube-music candidates.json --only-verified-results --json
+```
+
+`match` ranks a saved provider response for a single track with duration. Pass `--isrc` for results of an ISRC lookup. `--dont-filter-results` selects the first eligible candidate. Matching uses artist, title, duration, album, explicit status and available views. It does not perform a live media search. The reference cases come from spotDL 58ced9af. Two intentional normalization differences are `dont-stop` for “Don't Stop” and Hepburn romanization for Japanese text.
+
+## Convert local files
+
+Install or select FFmpeg in Swoopdl. Use files you own or have permission to process. On desktop, choose **Local MP3...** with one track selected and pick its audio file. For multiple tracks, pick a directory containing files named by Spotify track ID, such as `3n3Ppam7vgaVa1iaRUc9Lp.flac`. Then select a destination folder. Existing MP3s are skipped.
+
+```text
+swoopdl-cli music convert track.json --source recording.wav --directory out --format flac --cover front.jpg
+swoopdl-cli music meta track.json --source recording.mp3 --directory tagged --lyrics lines.lrc --generate-lrc
+swoopdl-cli music convert saved.spotdl --source originals --directory out --threads 4 --bitrate 192k --archive done.txt --m3u songs.m3u8
+swoopdl-cli music sync saved --previous saved.spotdl --output next.spotdl --source originals --directory out --json
+```
+
+`download` is an alias for `convert` and requires a local source. No provider audio is fetched. Supported output formats are MP3, FLAC, M4A, Ogg Vorbis, Opus and WAV. `meta` copies the audio stream. Set `--format` for metadata batches and choose a compatible container. Cover art accepts a local JPEG or PNG for MP3, FLAC and M4A. Lyrics come from a local text file or a saved provider page selected with `--lyrics-provider`. Cover and lyrics options require a single track.
+
+Use `--directory` for folders. `--output` is a filename template, defaulting to `{artists} - {title}.{output-ext}`. Other fields include `{artist}`, `{album}`, `{album-artist}`, `{genre}`, `{disc-number}`, `{disc-count}`, `{duration}`, `{year}`, `{original-date}`, `{track-number}`, `{tracks-count}`, `{isrc}`, `{track-id}`, `{publisher}`, `{list-length}`, `{list-position}` and `{list-name}`. Missing fields become empty strings. Use `--restrict` to keep filenames in ASCII.
+
+The default overwrite policy is `skip`. Use `--overwrite force` to replace outputs or `--overwrite metadata` to retag existing outputs without re-encoding. The first track owns a duplicate destination name. Include `{track-id}` to distinguish similar names. A failed conversion leaves the original in place. Successful outputs remain after cancellation. Playlists and archives include newly written files only.
+
+Sync reports added counts and removed URLs. With both local folders specified, sync imports additions as MP3s before publishing a fresh snapshot. It never deletes audio. A failed import leaves the previous snapshot intact.
+
+## Remote access
+
+The MCP tool `spotify_tracks` accepts a public Spotify URL and optional `skip_explicit`. The paired web page exports JSON when you submit a Spotify link. Both use public embeds only, including when the desktop has a token. Neither accepts local catalog paths, saved tracks or search queries.

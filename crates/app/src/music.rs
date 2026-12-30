@@ -7,6 +7,7 @@ pub struct Music {
     link: String,
     rows: Vec<(bool, sdl_music::Track)>,
     job: Option<(AbortHandle, oneshot::Receiver<Listing>)>,
+    audio: Option<(AbortHandle, oneshot::Receiver<Result<String, String>>)>,
     skip: bool,
     playlist: bool,
     status: String,
@@ -14,6 +15,9 @@ pub struct Music {
 
 impl Drop for Music {
     fn drop(&mut self) {
+        if let Some((job, _)) = self.audio.take() {
+            job.abort();
+        }
         if let Some((job, _)) = self.job.take() {
             job.abort();
         }
@@ -26,10 +30,79 @@ impl Music {
             link,
             rows: Vec::new(),
             job: None,
+            audio: None,
             skip: false,
             playlist: false,
             status: String::new(),
         }
+    }
+
+    fn convert_local(&mut self, ctx: &egui::Context, rt: &Handle) {
+        let tracks: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|(on, row)| *on && !(self.skip && row.explicit))
+            .map(|(_, song)| song.clone())
+            .collect();
+        let Some(tool) = sdl_tools::tools_dir().and_then(|dir| sdl_tools::ffmpeg::installed(&dir))
+        else {
+            self.status = t("Install FFmpeg first").into();
+            return;
+        };
+        let source = if tracks.len() == 1 {
+            rfd::FileDialog::new().pick_file()
+        } else {
+            rfd::FileDialog::new()
+                .set_title(t("Select folder with audio named by Spotify track ID"))
+                .pick_folder()
+        };
+        let Some(source) = source else {
+            return;
+        };
+        let Some(directory) = rfd::FileDialog::new()
+            .set_title(t("Select output folder"))
+            .pick_folder()
+        else {
+            return;
+        };
+        let job = sdl_tools::music::Job {
+            source,
+            directory,
+            opts: Default::default(),
+            metadata_only: false,
+            cover: None,
+            lyrics: None,
+        };
+        let (tx, rx) = oneshot::channel();
+        let repaint = ctx.clone();
+        self.status.clear();
+        let task = rt.spawn(async move {
+            let result = job
+                .run(tool, tracks)
+                .await
+                .map(|rows| {
+                    let failed = rows.iter().filter(|r| r.error.is_some()).count();
+                    let skipped = rows.iter().filter(|r| r.skipped).count();
+                    let error = rows
+                        .iter()
+                        .find_map(|r| r.error.as_deref())
+                        .unwrap_or_default();
+                    format!(
+                        "{} {} · {} {} · {} {} {}",
+                        rows.len() - failed - skipped,
+                        t("Saved"),
+                        skipped,
+                        t("Skipped"),
+                        failed,
+                        t("Failed"),
+                        error
+                    )
+                })
+                .map_err(|e| e.to_string());
+            let _ = tx.send(result);
+            repaint.request_repaint();
+        });
+        self.audio = Some((task.abort_handle(), rx));
     }
 
     pub fn show(&mut self, ctx: &egui::Context, rt: &Handle) -> bool {
@@ -55,6 +128,20 @@ impl Music {
                 }
             }
         }
+        if let Some((_, rx)) = &mut self.audio {
+            match rx.try_recv() {
+                Ok(result) => {
+                    self.status = result.unwrap_or_else(|e| e);
+                    self.audio = None;
+                }
+                Err(oneshot::error::TryRecvError::Empty) => {}
+                Err(oneshot::error::TryRecvError::Closed) => {
+                    self.status = t("Cancelled").into();
+                    self.audio = None;
+                }
+            }
+        }
+        let mut convert = false;
         let mut save = false;
         let outcome: Outcome<()> = crate::dialogs::question(
             ctx,
@@ -70,12 +157,17 @@ impl Music {
                         egui::vec2(536.0, 396.0),
                     )),
                     |ui| {
-                        ui.label(t(
-                            "Export track details or Spotify links. No audio is saved.",
-                        ));
+                        ui.label(t("Export metadata or convert local audio to MP3."));
                         ui.label(&self.link);
                         ui.horizontal(|ui| {
-                            if let Some((job, _)) = &self.job {
+                            if let Some((job, _)) = &self.audio {
+                                ui.spinner();
+                                if ui.button(t("Cancel")).clicked() {
+                                    job.abort();
+                                    self.audio = None;
+                                    self.status = t("Cancelled").into();
+                                }
+                            } else if let Some((job, _)) = &self.job {
                                 ui.spinner();
                                 if ui.button(t("Cancel")).clicked() {
                                     job.abort();
@@ -110,6 +202,7 @@ impl Music {
                                 }
                             }
                             let enabled = self.job.is_none()
+                                && self.audio.is_none()
                                 && self
                                     .rows
                                     .iter()
@@ -119,6 +212,9 @@ impl Music {
                                     enabled,
                                     egui::Button::new(t("Save selected tracks...")),
                                 )
+                                .clicked();
+                            convert = ui
+                                .add_enabled(enabled, egui::Button::new(t("Local MP3...")))
                                 .clicked();
                         });
                         ui.label(&self.status);
@@ -151,6 +247,9 @@ impl Music {
                 .inner
             },
         );
+        if convert {
+            self.convert_local(ctx, rt);
+        }
         if save {
             let name = if self.playlist {
                 "spotify.m3u8"
@@ -164,7 +263,12 @@ impl Music {
                     .filter(|(on, row)| *on && !(self.skip && row.explicit))
                     .map(|(_, row)| row.clone())
                     .collect();
-                self.status = match sdl_music::save(&path, &tracks) {
+                let save = if path.is_file() {
+                    sdl_music::pipeline::replace_export
+                } else {
+                    sdl_music::save
+                };
+                self.status = match save(&path, &tracks) {
                     Ok(()) => t("Saved").into(),
                     Err(e) => e.to_string(),
                 };

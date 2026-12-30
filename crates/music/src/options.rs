@@ -1,9 +1,10 @@
 use crate::{lyrics, providers};
 
-/// Catalog filtering and format preferences. Audio settings are descriptive only.
+/// Catalog filtering and format preferences. Local audio jobs use these settings.
 #[derive(Debug, Clone)]
 pub struct Options {
     pub skip_explicit: bool,
+    pub restrict: bool,
     pub output: String,
     pub format: String,
     pub bitrate: String,
@@ -19,6 +20,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             skip_explicit: false,
+            restrict: false,
             output: "{artists} - {title}.{output-ext}".into(),
             format: "mp3".into(),
             bitrate: "128k".into(),

@@ -95,6 +95,10 @@ fn pair_then_control() {
         assert_eq!(t["texts"]["Pair"], "Koppeln");
 
         // Nothing without pairing.
+        let r = c.post(format!("{base}api/music"))
+            .json(&serde_json::json!({"url":"saved"}))
+            .send().await.unwrap();
+        assert_eq!(r.status(), 401);
         let r = c.get(format!("{base}api/list")).send().await.unwrap();
         assert_eq!(r.status(), 401);
         let r = c
@@ -129,6 +133,14 @@ fn pair_then_control() {
         assert_eq!(remote.pairing().1.as_deref(), Some("Test phone"));
         assert_eq!(remote.devices().len(), 1);
 
+        // The remote metadata route must never interpret local files or account shortcuts.
+        for url in ["saved", "library.spotdl", "https://example.com/track"] {
+            let r = c.post(format!("{base}api/music"))
+                .bearer_auth(&token)
+                .json(&serde_json::json!({"url":url}))
+                .send().await.unwrap();
+            assert_eq!(r.status(), 400);
+        }
         // Paired: commands reach the app, marked remote.
         let r = c
             .get(format!("{base}api/list"))

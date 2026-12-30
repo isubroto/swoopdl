@@ -1,0 +1,402 @@
+//! Process only explicitly selected local files. Catalog fields never select input paths.
+use anyhow::{Context, Result, bail, ensure};
+use sdl_music::{Options, Song, text};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use tokio::task::JoinSet;
+
+pub struct Job {
+    pub source: PathBuf,
+    pub directory: PathBuf,
+    pub opts: Options,
+    pub cover: Option<PathBuf>,
+    pub lyrics: Option<String>,
+    pub metadata_only: bool,
+}
+
+#[derive(serde::Serialize)]
+pub struct Outcome {
+    pub url: String,
+    pub path: PathBuf,
+    pub skipped: bool,
+    pub error: Option<String>,
+}
+
+fn codec(format: &str) -> Result<&'static str> {
+    Ok(match format {
+        "mp3" => "libmp3lame",
+        "flac" => "flac",
+        "wav" => "pcm_s16le",
+        "m4a" => "aac",
+        "opus" => "libopus",
+        "ogg" => "libvorbis",
+        _ => bail!("Unsupported audio format"),
+    })
+}
+
+fn tags(song: &Song, sep: &str) -> Vec<(&'static str, String)> {
+    let mut tags = vec![
+        ("title", song.name.clone()),
+        ("artist", song.artists.join(sep)),
+        ("purl", song.url.clone()),
+    ];
+    for (key, field) in [
+        ("album", "album_name"),
+        ("album_artist", "album_artist"),
+        ("date", "date"),
+        ("ISRC", "isrc"),
+        ("publisher", "publisher"),
+        ("copyright", "copyright_text"),
+        ("track", "track_number"),
+        ("disc", "disc_number"),
+    ] {
+        if let Some(value) = song.fields.get(field) {
+            let mut value = match value {
+                serde_json::Value::String(v) => v.clone(),
+                serde_json::Value::Number(n) => n.to_string(),
+                _ => continue,
+            };
+            if matches!(key, "disc" | "track")
+                && let Some(total) = song
+                    .fields
+                    .get(if key == "disc" {
+                        "disc_count"
+                    } else {
+                        "tracks_count"
+                    })
+                    .and_then(|n| n.as_u64())
+                    .filter(|&n| n > 0)
+            {
+                value.push_str(&format!("/{total}"));
+            }
+            if !value.is_empty() {
+                tags.push((key, value));
+            }
+        }
+    }
+    if let Some(genres) = song.fields.get("genres").and_then(|g| g.as_array()) {
+        tags.push((
+            "genre",
+            genres
+                .iter()
+                .filter_map(|g| g.as_str())
+                .collect::<Vec<_>>()
+                .join(sep),
+        ));
+    }
+    tags
+}
+
+impl Job {
+    fn source_for(&self, song: &Song) -> Result<PathBuf> {
+        if !self.source.is_dir() {
+            return Ok(self.source.clone());
+        }
+        let id = sdl_music::catalog::track_id(&song.url)?;
+        for ext in ["flac", "wav", "m4a", "opus", "ogg", "mp3", "webm", "aac"] {
+            let path = self.source.join(format!("{id}.{ext}"));
+            if path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+                return Ok(path);
+            }
+        }
+        bail!("No local audio for {id}")
+    }
+
+    async fn render(&self, tool: &crate::Installed, song: &Song, path: &Path) -> Result<bool> {
+        let opts = &self.opts;
+        if path.try_exists()? && opts.overwrite == "skip" {
+            return Ok(true);
+        }
+        let retag = opts.overwrite == "metadata" && path.is_file();
+        let input = if retag {
+            path.to_owned()
+        } else {
+            self.source_for(song)?
+        };
+        ensure!(
+            retag || !path.exists() || path.canonicalize()? != input.canonicalize()?,
+            "Choose a different output path"
+        );
+        let temp = tempfile::Builder::new()
+            .suffix(&format!(".{}", opts.format))
+            .tempfile_in(&self.directory)?
+            .into_temp_path();
+        let mut cmd = crate::local_media::ffmpeg_input(tool, &input)?;
+        cmd.env_remove("SDL_SPOTIFY_TOKEN");
+        if let Some(cover) = &self.cover {
+            ensure!(
+                matches!(opts.format.as_str(), "mp3" | "m4a" | "flac"),
+                "Cover art requires mp3, m4a or flac"
+            );
+            ensure!(cover.is_file(), "Cover must be a local JPEG or PNG");
+            cmd.args([
+                "-protocol_whitelist",
+                "file",
+                "-format_whitelist",
+                "png_pipe,jpeg_pipe",
+                "-i",
+            ])
+            .arg(std::path::absolute(cover)?);
+            cmd.args([
+                "-map",
+                "0:a:0",
+                "-map",
+                "1:v:0",
+                "-c:v",
+                "copy",
+                "-disposition:v:0",
+                "attached_pic",
+                "-metadata:s:v",
+                "comment=Cover (front)",
+            ]);
+        } else {
+            cmd.args(["-map", "0:a:0"]);
+            if matches!(opts.format.as_str(), "mp3" | "m4a" | "flac") {
+                cmd.args([
+                    "-map",
+                    "0:v:0?",
+                    "-c:v",
+                    "copy",
+                    "-disposition:v:0",
+                    "attached_pic",
+                ]);
+            }
+        }
+        let copy = retag
+            || self.metadata_only
+            || (matches!(opts.bitrate.as_str(), "auto" | "disable")
+                && input
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case(&opts.format)));
+        cmd.args(["-c:a", if copy { "copy" } else { codec(&opts.format)? }]);
+        if !copy {
+            if opts.format == "flac" {
+                cmd.args(["-sample_fmt", "s16"]);
+            }
+            if !matches!(opts.format.as_str(), "flac" | "wav") {
+                match opts.bitrate.as_str() {
+                    "disable" => {}
+                    "auto" => {
+                        cmd.args(["-b:a", "128k"]);
+                    }
+                    q if q.len() == 1 && q.as_bytes()[0].is_ascii_digit() => {
+                        cmd.args(["-q:a", q]);
+                    }
+                    rate => {
+                        ensure!(
+                            rate.trim_end_matches('k').parse::<u32>().is_ok(),
+                            "Invalid bitrate"
+                        );
+                        cmd.args(["-b:a", rate]);
+                    }
+                }
+            }
+        }
+        for (tag, value) in tags(song, &opts.id3_separator) {
+            cmd.arg("-metadata").arg(format!("{tag}={value}"));
+        }
+        if let Some(lyrics) = &self.lyrics {
+            cmd.arg("-metadata").arg(format!("lyrics={lyrics}"));
+        }
+        cmd.arg("-y").arg(&temp);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let result = tokio::process::Command::from(cmd)
+            .kill_on_drop(true)
+            .output()
+            .await
+            .context("Starting FFmpeg")?;
+        ensure!(
+            result.status.success(),
+            "FFmpeg failed: {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        );
+        if opts.overwrite == "force" || retag {
+            temp.persist(path)?;
+        } else {
+            temp.persist_noclobber(path)?;
+        }
+        Ok(false)
+    }
+
+    pub async fn run_installed(self, tracks: Vec<Song>) -> Result<Vec<Outcome>> {
+        let tool = crate::tools_dir()
+            .and_then(|dir| crate::ffmpeg::installed(&dir))
+            .context("Install FFmpeg in Swoopdl first")?;
+        self.run(tool, tracks).await
+    }
+
+    pub async fn run(self, tool: crate::Installed, tracks: Vec<Song>) -> Result<Vec<Outcome>> {
+        codec(&self.opts.format)?;
+        ensure!(self.opts.threads > 0, "Threads must be positive");
+        ensure!(
+            matches!(self.opts.overwrite.as_str(), "force" | "metadata" | "skip"),
+            "Invalid overwrite policy"
+        );
+        ensure!(
+            self.source.is_dir() || (self.source.is_file() && tracks.len() == 1),
+            "Select a local file for one track or a directory for a batch"
+        );
+        ensure!(
+            tracks.len() <= 1 || (self.cover.is_none() && self.lyrics.is_none()),
+            "Cover and lyrics require a single track"
+        );
+        std::fs::create_dir_all(&self.directory)?;
+        let mut names = HashSet::new();
+        let mut jobs = JoinSet::new();
+        let mut results = Vec::new();
+        let shared = Arc::new((self, tool));
+        for (index, song) in tracks.into_iter().enumerate() {
+            let opts = &shared.0.opts;
+            if opts.skip_explicit && song.explicit {
+                continue;
+            }
+            let name = text::filename(&song, opts);
+            ensure!(
+                name.ends_with(&format!(".{}", opts.format))
+                    && !name.contains('\0')
+                    && !name.starts_with('.'),
+                "Invalid output filename or extension"
+            );
+            let path = shared.0.directory.join(&name);
+            let unique = names.insert(name.to_lowercase());
+            if jobs.len() >= opts.threads {
+                results.push(jobs.join_next().await.context("Missing job")??);
+            }
+            let shared = shared.clone();
+            jobs.spawn(async move {
+                let result = if unique {
+                    shared.0.render(&shared.1, &song, &path).await
+                } else {
+                    Ok(true)
+                };
+                (
+                    index,
+                    Outcome {
+                        url: song.url,
+                        path,
+                        skipped: matches!(result, Ok(true)),
+                        error: result.err().map(|e| e.to_string()),
+                    },
+                )
+            });
+        }
+        while let Some(job) = jobs.join_next().await {
+            results.push(job?);
+        }
+        results.sort_by_key(|(index, _)| *index);
+        Ok(results.into_iter().map(|(_, row)| row).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn local_audio_formats() {
+        let Some(exe) = std::env::var_os("SDL_TEST_FFMPEG") else {
+            return;
+        };
+        let tool = crate::Installed {
+            version: "test".into(),
+            exe: exe.into(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("silence.wav");
+        assert!(
+            std::process::Command::new(&tool.exe)
+                .args([
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "anullsrc",
+                    "-t",
+                    "0.2"
+                ])
+                .arg(&source)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let song:Song=serde_json::from_value(serde_json::json!({"name":"Test title","artists":["Example"],"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp","explicit":false})).unwrap();
+        let cover = dir.path().join("cover.png");
+        assert!(
+            std::process::Command::new(&tool.exe)
+                .args([
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=blue:size=64x64",
+                    "-frames:v",
+                    "1"
+                ])
+                .arg(&cover)
+                .status()
+                .unwrap()
+                .success()
+        );
+        for format in ["mp3", "flac", "m4a", "ogg", "opus", "wav"] {
+            let job = || Job {
+                source: source.clone(),
+                directory: dir.path().into(),
+                opts: Options {
+                    format: format.into(),
+                    ..Default::default()
+                },
+                metadata_only: false,
+                cover: matches!(format, "mp3" | "flac" | "m4a").then(|| cover.clone()),
+                lyrics: Some("Test annotation".into()),
+            };
+            let rows = job().run(tool.clone(), vec![song.clone()]).await.unwrap();
+            assert_eq!(rows[0].error, None);
+            let info = std::process::Command::new(&tool.exe)
+                .arg("-i")
+                .arg(&rows[0].path)
+                .args(["-f", "null", "-"])
+                .output()
+                .unwrap();
+            assert!(
+                info.status.success()
+                    && String::from_utf8_lossy(&info.stderr).contains("Test title"),
+                "{format}: {}",
+                String::from_utf8_lossy(&info.stderr)
+            );
+            if job().cover.is_some() {
+                assert!(
+                    String::from_utf8_lossy(&info.stderr).contains("attached pic"),
+                    "{format}: {}",
+                    String::from_utf8_lossy(&info.stderr)
+                );
+            }
+            assert!(job().run(tool.clone(), vec![song.clone()]).await.unwrap()[0].skipped);
+            let mut meta = job();
+            meta.source = rows[0].path.clone();
+            meta.directory = dir.path().join("tagged");
+            meta.metadata_only = true;
+            meta.cover = None;
+            let tagged = meta.run(tool.clone(), vec![song.clone()]).await.unwrap();
+            assert_eq!(tagged[0].error, None);
+            let before = std::fs::read(&rows[0].path).unwrap();
+            let mut bad = job();
+            bad.source = dir.path().join("not-audio.txt");
+            std::fs::write(&bad.source, "invalid audio").unwrap();
+            bad.opts.overwrite = "force".into();
+            assert!(
+                bad.run(tool.clone(), vec![song.clone()]).await.unwrap()[0]
+                    .error
+                    .is_some()
+            );
+            assert_eq!(std::fs::read(&rows[0].path).unwrap(), before);
+        }
+    }
+}

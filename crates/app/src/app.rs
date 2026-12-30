@@ -9502,16 +9502,18 @@ impl App {
     /// link or a .torrent file goes the usual way (Download File Info, Add torrent); several
     /// addresses, or a list file (.txt, .ef2, .htm, .csv), show in Import to tick first.
     fn dropped(&mut self, items: Vec<String>, ctx: &egui::Context) {
-        let (music, items): (Vec<_>, Vec<_>) =
-            items.into_iter().partition(|s| {
-                let path = std::path::Path::new(s);
-                sdl_music::recognizes(s)
-                    || (path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("spotdl"))
-                        && path.is_file())
-            });
+        let (music, items): (Vec<_>, Vec<_>) = items.into_iter().partition(|s| {
+            let path = std::path::Path::new(s);
+            sdl_music::recognizes(s)
+                || (path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("spotdl"))
+                    && path.is_file())
+        });
         if !music.is_empty() {
             self.show_window(ctx);
-            self.music.extend(music.into_iter().map(crate::music::Music::new));
+            self.music
+                .extend(music.into_iter().map(crate::music::Music::new));
             if items.is_empty() {
                 return;
             }
@@ -11068,7 +11070,8 @@ impl App {
                 }
                 Outcome::Done(new) if sdl_music::recognizes(new.url.as_str()) => {
                     self.add_url = None;
-                    self.music.push_back(crate::music::Music::new(new.url.to_string()));
+                    self.music
+                        .push_back(crate::music::Music::new(new.url.to_string()));
                 }
                 // A video's page, not a file (YouTube, Vimeo…): the video window looks it up.
                 Outcome::Done(new) if sdl_tools::pages::is_video_page(&new.url) => {
@@ -11433,7 +11436,11 @@ impl App {
                 }
             }
         }
-        if self.music.front_mut().is_some_and(|dialog| dialog.show(ctx, &self.rt)) {
+        if self
+            .music
+            .front_mut()
+            .is_some_and(|dialog| dialog.show(ctx, &self.rt))
+        {
             self.music.pop_front();
         }
         if let Some(v) = &mut self.video_dlg {

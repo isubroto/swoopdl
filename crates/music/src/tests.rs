@@ -114,3 +114,65 @@ async fn spotify_failure() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn spotify_album_detail_and_replace() {
+    let mut detail: serde_json::Value = serde_json::from_str(TRACK).unwrap();
+    detail["album"] =
+        serde_json::json!({"name":"Album","release_date":"2025-02-01","images":[{"url":"cover"}]});
+    detail["external_ids"] = serde_json::json!({"isrc":"TEST"});
+    let mut url = server(vec![
+        (200, format!(r#"{{"items":[{TRACK}]}}"#)),
+        (200, detail.to_string()),
+    ])
+    .await;
+    url.set_path("/v1/albums/test/tracks");
+    let tracks = collect(url, "test", false).await.unwrap();
+    let fields = &tracks[0].fields;
+    for (key, value) in [
+        ("album_name", "Album"),
+        ("date", "2025-02-01"),
+        ("cover_url", "cover"),
+        ("isrc", "TEST"),
+    ] {
+        assert_eq!(fields[key], value);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("export.json");
+    std::fs::write(&path, "original").unwrap();
+    assert!(pipeline::replace_export(&path, &[]).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "original");
+    pipeline::replace_export(&path, &tracks).unwrap();
+    assert_eq!(catalog::read(&path).unwrap(), tracks);
+}
+
+#[tokio::test]
+async fn spotify_library_search_and_artist() {
+    for (path, body) in [
+        (
+            "/v1/me/tracks",
+            format!(r#"{{"items":[{{"track":{TRACK}}}]}}"#),
+        ),
+        (
+            "/v1/search",
+            format!(r#"{{"tracks":{{"items":[{TRACK}]}}}}"#),
+        ),
+    ] {
+        let mut url = server(vec![(200, body)]).await;
+        url.set_path(path);
+        assert_eq!(collect(url, "test", false).await.unwrap().len(), 1);
+    }
+    let mut url = server(vec![
+        (
+            200,
+            r#"{"items":[{"id":"3n3Ppam7vgaVa1iaRUc9Lp"},{"id":"3n3Ppam7vgaVa1iaRUc9Lp"}]}"#.into(),
+        ),
+        (200, format!(r#"{{"items":[{TRACK}]}}"#)),
+        (200, TRACK.into()),
+    ])
+    .await;
+    url.set_path("/v1/artists/test/albums");
+    assert_eq!(collect(url, "test", false).await.unwrap().len(), 1);
+    assert!(spotify::public_lookup("saved", false).await.is_err());
+    assert!(spotify::public_lookup("local.spotdl", false).await.is_err());
+}

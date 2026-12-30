@@ -64,7 +64,7 @@ fn input_file(path: &Path) -> io::Result<PathBuf> {
     std::path::absolute(path)
 }
 
-fn ffmpeg_input(tool: &Installed, input: &Path) -> io::Result<Command> {
+pub(crate) fn ffmpeg_input(tool: &Installed, input: &Path) -> io::Result<Command> {
     let input = input_file(input)?;
     let mut cmd = Command::new(&tool.exe);
     // Restrict input to standalone formats. A playlist can open other paths on its own.

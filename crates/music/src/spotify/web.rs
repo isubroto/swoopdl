@@ -13,6 +13,7 @@ pub(super) async fn fetch(path: &str, skip: bool) -> Result<Vec<Track>> {
     let kind = match parts.next() {
         Some("tracks") => "track",
         Some("albums") => "album",
+        Some("artists") => "artist",
         Some("playlists") => "playlist",
         _ => bail!("Unsupported Spotify resource"),
     };
@@ -44,7 +45,7 @@ pub fn parse(html: &str, kind: &str, id: &str, skip: bool) -> Result<Vec<Track>>
     );
     let rows = match kind {
         "track" => std::slice::from_ref(entity),
-        "album" | "playlist" => entity["trackList"]
+        "album" | "playlist" | "artist" => entity["trackList"]
             .as_array()
             .context("Missing Spotify track list")?
             .as_slice(),
@@ -72,7 +73,7 @@ pub fn parse(html: &str, kind: &str, id: &str, skip: bool) -> Result<Vec<Track>>
             .or_else(|| row["name"].as_str())
             .context("Missing title")?
             .to_owned();
-        let artists = if let Some(artists) = row["artists"].as_array() {
+        let artists = if let Some(artists) = row["artists"].as_array().filter(|a| !a.is_empty()) {
             artists
                 .iter()
                 .filter_map(|a| a["name"].as_str().or_else(|| a.as_str()))
@@ -81,9 +82,8 @@ pub fn parse(html: &str, kind: &str, id: &str, skip: bool) -> Result<Vec<Track>>
         } else {
             row["subtitle"]
                 .as_str()
-                .unwrap_or_default()
-                .split(", ")
                 .filter(|s| !s.is_empty())
+                .into_iter()
                 .map(str::to_owned)
                 .collect()
         };

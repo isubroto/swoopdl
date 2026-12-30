@@ -93,11 +93,11 @@ fn spotify_web_embeds() {
     assert!(web::parse("", "track", id, false).is_err());
     for kind in ["playlist", "album"] {
         let page = html(
-            json!({"uri":format!("spotify:{kind}:{id}"),"title":"List","trackList":[song,{"uri":"spotify:episode:123"},{"uri":format!("spotify:track:{id}"),"title":"Second","subtitle":"A, B","isExplicit":false}]}),
+            json!({"uri":format!("spotify:{kind}:{id}"),"title":"List","trackList":[song,{"uri":"spotify:episode:123"},{"uri":format!("spotify:track:{id}"),"title":"Second","subtitle":"Tyler, The Creator","isExplicit":false}]}),
         );
         let tracks = web::parse(&page, kind, id, true).unwrap();
         assert_eq!(tracks.len(), 1);
         assert_eq!(tracks[0].fields["list_position"], 3);
-        assert_eq!(tracks[0].artists, ["A", "B"]);
+        assert_eq!(tracks[0].artists, ["Tyler, The Creator"]);
     }
 }

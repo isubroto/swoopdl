@@ -33,3 +33,20 @@ fn spotify_catalog_layout() {
         "[01:01.02]line"
     );
 }
+
+#[test]
+fn spotify_filename_fields_and_utf8_limits() {
+    let mut song:Song=serde_json::from_value(serde_json::json!({
+ "name":"Café","artists":["A"],"explicit":false,"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp",
+ "track_number":2,"album_name":"Album","list_position":5,"list_length":120
+ })).unwrap();
+    let opts = Options {
+        output: "{list-position} {album} {track-number} {title}.{output-ext}".into(),
+        restrict: true,
+        ..Default::default()
+    };
+    assert_eq!(text::filename(&song, &opts), "005_Album_02_Cafe.mp3");
+    song.name = "夜".repeat(200);
+    let name = text::filename(&song, &Options::default());
+    assert!(name.len() <= 255 && name.ends_with(".mp3"));
+}

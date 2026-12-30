@@ -1582,7 +1582,7 @@
 #. text in site_grabber/view.rs
 	Export report	Export report
 #. text in music.rs
-	Export track details or Spotify links. No audio is saved.	Export track details or Spotify links. No audio is saved.
+	Export metadata or convert local audio to MP3.	Export metadata or convert local audio to MP3.
 #. text in partpack.rs
 	Export unfinished download	Export unfinished download
 #. button in the Options window
@@ -6408,3 +6408,9 @@ unit	{n} MB	{n} MB
 #. unit after a number in the download list (sizes, speeds, status)
 #. {n} = a number (keep the braces as they are)
 unit	{n} MB/sec	{n} MB/sec
+Local MP3...	Local MP3...
+Install FFmpeg first	Install FFmpeg first
+Select folder with audio named by Spotify track ID	Select folder with audio named by Spotify track ID
+Select output folder	Select output folder
+Skipped	Skipped
+Failed	Failed

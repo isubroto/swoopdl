@@ -158,6 +158,7 @@ fn an_assistant_lists_adds_and_acts_through_the_app() {
             "pause_downloads",
             "remove_downloads",
             "resume_downloads",
+            "spotify_tracks",
             "start_queue"
         ]
     );

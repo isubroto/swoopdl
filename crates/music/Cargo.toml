@@ -14,6 +14,8 @@ serde_json.workspace = true
 url.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
+deunicode = "1.6.2"
+kakasi = "0.1.0"
 
 [lints]
 workspace = true

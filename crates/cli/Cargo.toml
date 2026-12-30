@@ -18,7 +18,7 @@ name = "swoopdl-cli"
 path = "src/main.rs"
 
 [dependencies]
-sdl-music = { path = "../music" }
+sdl-music.workspace = true
 sdl-ipc.workspace = true
 sdl-tools.workspace = true
 sdl-torrent.workspace = true

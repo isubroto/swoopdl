@@ -11,30 +11,115 @@ pub fn sanitize(value: &str) -> String {
 }
 
 pub fn filename(song: &Song, options: &Options) -> String {
+    let field = |key: &str| match song.fields.get(key) {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    };
     let mut output = String::new();
     for part in options.output.split_inclusive('}') {
-        match part.rsplit_once('{') {
-            Some((prefix, key @ ("artists}" | "title}" | "output-ext}"))) => {
-                output.push_str(prefix);
-                match key {
-                    "artists}" => output.push_str(&song.artists.join(", ")),
-                    "title}" => output.push_str(&song.name),
-                    _ => output.push_str(&options.format),
+        let Some((prefix, key)) = part.strip_suffix('}').and_then(|s| s.rsplit_once('{')) else {
+            output.push_str(part);
+            continue;
+        };
+        let value = match key {
+            "artists" => song.artists.join(", "),
+            "artist" => song.artists.first().cloned().unwrap_or_default(),
+            "title" => song.name.clone(),
+            "output-ext" => options.format.clone(),
+            "track-id" => crate::catalog::track_id(&song.url)
+                .unwrap_or_default()
+                .into(),
+            "album" => field("album_name"),
+            "track-number" => field("track_number")
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .map(|n| format!("{n:02}"))
+                .unwrap_or_default(),
+            "list-position" => {
+                let pos = field("list_position");
+                if pos.is_empty() {
+                    pos
+                } else {
+                    format!("{pos:0>width$}", width = field("list_length").len())
                 }
             }
-            _ => output.push_str(part),
-        }
+            "original-date" => field("date"),
+            "genre" => song
+                .fields
+                .get("genres")
+                .and_then(|v| v[0].as_str())
+                .unwrap_or_default()
+                .into(),
+            "album-artist" | "disc-number" | "disc-count" | "duration" | "year"
+            | "tracks-count" | "isrc" | "publisher" | "list-length" | "list-name" => {
+                field(&key.replace('-', "_"))
+            }
+            _ => {
+                output.push_str(part);
+                continue;
+            }
+        };
+        output.push_str(prefix);
+        output.push_str(&value);
     }
-    sanitize(&output)
+    let mut output = sanitize(&output);
+    if options.restrict {
+        output = deunicode::deunicode(&output)
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+    }
+    // Keep the extension when truncating multi-byte titles for common filesystem limits.
+    let suffix = format!(".{}", options.format);
+    if output.len() > 255 && suffix.len() < 255 && output.ends_with(&suffix) {
+        output.truncate(output.floor_char_boundary(255 - suffix.len()));
+        output.push_str(&suffix);
+    }
+    output
 }
 
 pub fn slugify(value: &str) -> String {
-    value
-        .split(|c: char| !c.is_alphanumeric() && !matches!(c, '!' | '@' | '$'))
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("-")
-        .to_lowercase()
+    let romanized;
+    let value = if value.chars().any(
+        |c| matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9faf}'|'\u{ff00}'..='\u{ff9f}'),
+    ) {
+        romanized = kakasi::convert(value).romaji;
+        &romanized
+    } else {
+        value
+    };
+    let ascii = deunicode::deunicode(value);
+    let bytes = ascii.as_bytes();
+    let mut out = String::new();
+    let mut separator = false;
+    for (i, &c) in bytes.iter().enumerate() {
+        if c == b'\''
+            || (c == b','
+                && i > 0
+                && bytes[i - 1].is_ascii_digit()
+                && bytes.get(i + 1).is_some_and(u8::is_ascii_digit))
+        {
+            continue;
+        }
+        if c.is_ascii_alphanumeric() || matches!(c, b'!' | b'@' | b'$') {
+            if separator && !out.is_empty() {
+                out.push('-');
+            }
+            separator = false;
+            out.push(c.to_ascii_lowercase() as char);
+        } else {
+            separator = true;
+        }
+    }
+    out
 }
 
 /// Normalized insertion/deletion similarity on Unicode scalar values.

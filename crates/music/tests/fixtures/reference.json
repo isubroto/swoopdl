@@ -1,0 +1,231 @@
+{
+  "song": {
+    "name": "Blue River",
+    "artists": [
+      "Test Artist"
+    ],
+    "artist": "Test Artist",
+    "genres": [],
+    "disc_number": 1,
+    "disc_count": 1,
+    "album_name": "Album",
+    "album_artist": "Test Artist",
+    "duration": 180,
+    "year": 2025,
+    "date": "2025",
+    "track_number": 1,
+    "tracks_count": 3,
+    "song_id": "3n3Ppam7vgaVa1iaRUc9Lp",
+    "explicit": false,
+    "publisher": "",
+    "url": "https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp",
+    "isrc": null,
+    "cover_url": null,
+    "copyright_text": null,
+    "download_url": null,
+    "lyrics": null,
+    "popularity": null,
+    "album_id": null,
+    "list_name": null,
+    "list_url": null,
+    "list_position": null,
+    "list_length": null,
+    "artist_id": null,
+    "album_type": null
+  },
+  "scores": [
+    [
+      {
+        "source": "youtube-music",
+        "url": "https://example.org/1",
+        "verified": true,
+        "name": "Blue River",
+        "duration": 180,
+        "author": "Test Artist",
+        "result_id": "1",
+        "isrc_search": null,
+        "search_query": null,
+        "artists": [
+          "Test Artist"
+        ],
+        "views": null,
+        "explicit": null,
+        "album": "Album",
+        "year": null,
+        "track_number": null,
+        "genre": null,
+        "lyrics": null
+      },
+      100.0
+    ],
+    [
+      {
+        "source": "youtube-music",
+        "url": "https://example.org/1",
+        "verified": true,
+        "name": "Blue River",
+        "duration": 205,
+        "author": "Test Artist",
+        "result_id": "1",
+        "isrc_search": null,
+        "search_query": null,
+        "artists": [
+          "Test Artist"
+        ],
+        "views": null,
+        "explicit": null,
+        "album": "Album",
+        "year": null,
+        "track_number": null,
+        "genre": null,
+        "lyrics": null
+      },
+      null
+    ],
+    [
+      {
+        "source": "youtube-music",
+        "url": "https://example.org/1",
+        "verified": true,
+        "name": "River Blue",
+        "duration": 180,
+        "author": "Test Artist",
+        "result_id": "1",
+        "isrc_search": null,
+        "search_query": null,
+        "artists": [
+          "Test Artist"
+        ],
+        "views": null,
+        "explicit": null,
+        "album": "Album",
+        "year": null,
+        "track_number": null,
+        "genre": null,
+        "lyrics": null
+      },
+      100.0
+    ],
+    [
+      {
+        "source": "youtube-music",
+        "url": "https://example.org/1",
+        "verified": true,
+        "name": "Blue River Live",
+        "duration": 180,
+        "author": "Test Artist",
+        "result_id": "1",
+        "isrc_search": null,
+        "search_query": null,
+        "artists": [
+          "Test Artist"
+        ],
+        "views": null,
+        "explicit": null,
+        "album": "Album",
+        "year": null,
+        "track_number": null,
+        "genre": null,
+        "lyrics": null
+      },
+      91.25
+    ],
+    [
+      {
+        "source": "youtube-music",
+        "url": "https://example.org/1",
+        "verified": true,
+        "name": "Blue River",
+        "duration": 180,
+        "author": "Test Artist",
+        "result_id": "1",
+        "isrc_search": null,
+        "search_query": null,
+        "artists": [
+          "Test Artist"
+        ],
+        "views": null,
+        "explicit": null,
+        "album": "Other",
+        "year": null,
+        "track_number": null,
+        "genre": null,
+        "lyrics": null
+      },
+      75.0
+    ],
+    [
+      {
+        "source": "youtube-music",
+        "url": "https://example.org/1",
+        "verified": true,
+        "name": "Blue Rivers",
+        "duration": 180,
+        "author": "Test Artist",
+        "result_id": "1",
+        "isrc_search": null,
+        "search_query": null,
+        "artists": [
+          "Test Artist"
+        ],
+        "views": null,
+        "explicit": null,
+        "album": "Album",
+        "year": null,
+        "track_number": null,
+        "genre": null,
+        "lyrics": null
+      },
+      null
+    ],
+    [
+      {
+        "source": "youtube-music",
+        "url": "https://example.org/1",
+        "verified": true,
+        "name": "Blue River",
+        "duration": 180,
+        "author": "Test Artist",
+        "result_id": "1",
+        "isrc_search": null,
+        "search_query": null,
+        "artists": [
+          "Other"
+        ],
+        "views": null,
+        "explicit": null,
+        "album": "Album",
+        "year": null,
+        "track_number": null,
+        "genre": null,
+        "lyrics": null
+      },
+      null
+    ]
+  ],
+  "slugs": {
+    "Don't Stop": "don-t-stop",
+    "Beyoncé": "beyonce",
+    "1,000 Miles": "1000-miles",
+    "Straße": "strasse",
+    "こんにちは世界": "konnichihashi-jie",
+    "カタカナ": "katakana"
+  },
+  "ratios": [
+    [
+      "abc",
+      "ab",
+      80.0
+    ],
+    [
+      "Blue River",
+      "River Blue",
+      50.0
+    ],
+    [
+      "",
+      "",
+      100.0
+    ]
+  ]
+}

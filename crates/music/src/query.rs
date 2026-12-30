@@ -12,7 +12,7 @@ pub(crate) fn resource(input: &str) -> Result<String> {
     let (kind, id) = match parts.as_slice() {
         [kind, id] => (*kind, *id),
         [locale, kind, id] if locale.starts_with("intl-") => (*kind, *id),
-        _ => bail!("Expected a track, album or playlist"),
+        _ => bail!("Expected a track, artist, album or playlist"),
     };
     ensure!(
         id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()),
@@ -20,6 +20,7 @@ pub(crate) fn resource(input: &str) -> Result<String> {
     );
     Ok(match kind {
         "track" => format!("tracks/{id}"),
+        "artist" => format!("artists/{id}/albums"),
         "album" => format!("albums/{id}/tracks"),
         "playlist" => format!("playlists/{id}/items"),
         _ => bail!("Unsupported Spotify link"),

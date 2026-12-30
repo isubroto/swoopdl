@@ -19,7 +19,7 @@ pub fn is_catalog(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("spotdl") || e.eq_ignore_ascii_case("json"))
 }
 
-pub(crate) fn track_id(link: &str) -> Result<&str> {
+pub fn track_id(link: &str) -> Result<&str> {
     let id = link
         .strip_prefix("https://open.spotify.com/track/")
         .unwrap_or_default();
@@ -139,15 +139,22 @@ pub(crate) fn interchange(song: &Song) -> Result<Value> {
 }
 
 pub fn snapshot(path: &Path, source: &str, tracks: &[Song]) -> Result<()> {
-    query::resource(source)?;
-    let mut url = url::Url::parse(source.trim())?;
-    url.set_query(None);
-    url.set_fragment(None);
+    if source != "saved" {
+        query::resource(source)?;
+    }
+    let clean = if source == "saved" {
+        source.to_owned()
+    } else {
+        let mut url = url::Url::parse(source.trim())?;
+        url.set_query(None);
+        url.set_fragment(None);
+        url.to_string()
+    };
     crate::pipeline::publish(path, |out| {
         write!(
             out,
             "{{\"type\":\"sync\",\"query\":[{}],\"songs\":",
-            serde_json::to_string(url.as_str())?
+            serde_json::to_string(&clean)?
         )?;
         write_tracks(out, tracks)?;
         out.write_all(b"}")?;

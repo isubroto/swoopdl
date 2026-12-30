@@ -32,18 +32,185 @@ struct Cli {
     cmd: Cmd,
 }
 
+#[derive(clap::Args)]
+struct AudioArgs {
+    /// Spotify link, saved, search:query, or local catalog.
+    input: String,
+    /// Local file or directory of files named by Spotify track ID.
+    #[arg(long)]
+    source: PathBuf,
+    #[arg(long, default_value = ".")]
+    directory: PathBuf,
+    #[arg(short, long, default_value = "{artists} - {title}.{output-ext}")]
+    output: String,
+    #[arg(long,value_parser=["mp3","flac","ogg","opus","m4a","wav"])]
+    format: Option<String>,
+    #[arg(long, default_value = "128k")]
+    bitrate: String,
+    #[arg(long, default_value_t = 4)]
+    threads: usize,
+    #[arg(long,default_value="skip",value_parser=["skip","metadata","force"])]
+    overwrite: String,
+    #[arg(long)]
+    skip_explicit: bool,
+    #[arg(long, default_value = "/")]
+    id3_separator: String,
+    /// Local JPEG or PNG.
+    #[arg(long)]
+    cover: Option<PathBuf>,
+    /// Local text or lyrics provider file.
+    #[arg(long)]
+    lyrics: Option<PathBuf>,
+    #[arg(long, requires = "lyrics")]
+    lyrics_provider: Option<String>,
+    /// Limit output names to ASCII letters, digits, dot, dash and underscore.
+    #[arg(long)]
+    restrict: bool,
+    /// Append newly written track URLs after processing.
+    #[arg(long)]
+    archive: Option<PathBuf>,
+    /// Write a playlist of successfully rendered local files.
+    #[arg(long)]
+    m3u: Option<PathBuf>,
+    /// Save supplied timed lyrics alongside the output.
+    #[arg(long, requires = "lyrics")]
+    generate_lrc: bool,
+}
+
+async fn process_audio(args: AudioArgs, metadata_only: bool, json: bool) -> anyhow::Result<()> {
+    let mut tracks = sdl_music::catalog::load(&args.input, args.skip_explicit).await?;
+    if let Some(path) = &args.archive {
+        anyhow::ensure!(
+            Some(path) != args.m3u.as_ref(),
+            "Playlist and archive paths must differ"
+        );
+        sdl_music::archive::filter(path, &mut tracks)?;
+        if tracks.is_empty() {
+            if json {
+                emit(json!({"tracks":0}));
+            } else {
+                println!("No new tracks");
+            }
+            return Ok(());
+        }
+    }
+    if let Some(path) = &args.m3u {
+        anyhow::ensure!(!path.try_exists()?, "Playlist already exists");
+    }
+    anyhow::ensure!(!tracks.is_empty(), "No tracks selected");
+    if sdl_music::spotify::public_collection(&args.input) {
+        eprintln!("Public Spotify lists may be incomplete.");
+    }
+    let format = match args.format {
+        Some(f) => f,
+        None if metadata_only => args
+            .source
+            .extension()
+            .and_then(|e| e.to_str())
+            .context("Set --format for metadata batches")?
+            .to_ascii_lowercase(),
+        None => "mp3".into(),
+    };
+    let mut lyrics = args.lyrics.map(std::fs::read_to_string).transpose()?;
+    if let (Some(provider), Some(raw)) = (args.lyrics_provider, lyrics.as_ref()) {
+        lyrics = Some(sdl_music::lyrics::extract(&provider, raw)?);
+    }
+    let lrc = if args.generate_lrc {
+        Some(sdl_music::lyrics::extract(
+            "synced",
+            lyrics.as_deref().unwrap_or_default(),
+        )?)
+    } else {
+        None
+    };
+    let opts = sdl_music::Options {
+        output: args.output,
+        restrict: args.restrict,
+        format,
+        bitrate: args.bitrate,
+        threads: args.threads,
+        overwrite: args.overwrite,
+        id3_separator: args.id3_separator,
+        skip_explicit: args.skip_explicit,
+        ..Default::default()
+    };
+    let job = sdl_tools::music::Job {
+        source: args.source,
+        directory: args.directory,
+        opts,
+        cover: args.cover,
+        lyrics,
+        metadata_only,
+    };
+    let mut failed = 0;
+    let mut completed = Vec::new();
+    let mut files = Vec::new();
+    let rows = job.run_installed(tracks.clone()).await?;
+    for (mut row, song) in rows.into_iter().zip(tracks) {
+        if !row.skipped && row.error.is_none() {
+            if let Some(lrc) = &lrc
+                && let Err(e) =
+                    sdl_music::lyrics::synced::write(&row.path.with_extension("lrc"), lrc)
+            {
+                row.error = Some(format!("Audio saved, lyrics failed: {e}"));
+            }
+            if row.error.is_none() {
+                files.push(row.path.clone());
+                completed.push(song);
+            }
+        }
+        if row.error.is_some() {
+            failed += 1;
+        }
+        if json {
+            emit(json!(row));
+        } else {
+            println!(
+                "{}  {}",
+                row.path.display(),
+                row.error
+                    .as_deref()
+                    .unwrap_or(if row.skipped { "skipped" } else { "saved" })
+            );
+        }
+    }
+    if !completed.is_empty() {
+        if let Some(path) = args.m3u {
+            sdl_music::m3u::local(&path, &files)?;
+        }
+        if let Some(path) = args.archive {
+            sdl_music::archive::record(&path, &completed)?;
+        }
+    }
+    anyhow::ensure!(failed == 0, "{failed} track(s) failed");
+    Ok(())
+}
+
 #[derive(Subcommand)]
 enum Music {
+    /// Rank a saved provider response against one track.
+    Match {
+        input: String,
+        provider: String,
+        file: PathBuf,
+        #[arg(long)]
+        isrc: bool,
+        #[arg(long)]
+        only_verified_results: bool,
+        #[arg(long)]
+        dont_filter_results: bool,
+    },
+
+    /// Convert and tag selected local audio files.
+    #[command(visible_alias = "download")]
+    Convert(Box<AudioArgs>),
+    /// Write a tagged copy of local audio without re-encoding.
+    Meta(Box<AudioArgs>),
+
     /// Normalize a local provider result JSON file. No audio is requested.
-    Inspect {
-        provider: String,
-        file: PathBuf,
-    },
+    Inspect { provider: String, file: PathBuf },
     /// Extract text from a local Genius, AZLyrics, Musixmatch or synced lyrics file.
-    Lyrics {
-        provider: String,
-        file: PathBuf,
-    },
+    Lyrics { provider: String, file: PathBuf },
     /// Write a fresh sync snapshot. Compare with a previous catalog without deleting files.
     Sync {
         url: String,
@@ -51,6 +218,11 @@ enum Music {
         output: PathBuf,
         #[arg(long)]
         previous: Option<PathBuf>,
+        /// Import new tracks from a local directory named by track IDs.
+        #[arg(long, requires = "directory")]
+        source: Option<PathBuf>,
+        #[arg(long, requires = "source")]
+        directory: Option<PathBuf>,
         #[arg(long)]
         skip_explicit: bool,
     },
@@ -528,14 +700,55 @@ pub fn main_with(args: Vec<OsString>, accounts: Option<&dyn Accounts>) -> ExitCo
 async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::Result<()> {
     match cmd {
         Cmd::Music(action) => {
-            if let Music::Save { url, .. } | Music::Sync { url, .. } | Music::Url { url, .. } = &action
+            if let Music::Save { url, .. } | Music::Sync { url, .. } | Music::Url { url, .. } =
+                &action
                 && sdl_music::spotify::public_collection(url)
             {
-                eprintln!("Public Spotify lists may be incomplete. Set SDL_SPOTIFY_TOKEN for API access.");
+                eprintln!(
+                    "Public Spotify lists may be incomplete. Set SDL_SPOTIFY_TOKEN for API access."
+                );
             }
+            let metadata_only = matches!(action, Music::Meta(_));
             let (url, skip, output, archive) = match action {
+                Music::Convert(args) | Music::Meta(args) => {
+                    return tokio::select! {
+                    result=process_audio(*args,metadata_only,json)=>result,
+                    _=tokio::signal::ctrl_c()=>anyhow::bail!("Cancelled"),
+                    };
+                }
+                Music::Match {
+                    input,
+                    provider,
+                    file,
+                    isrc,
+                    only_verified_results,
+                    dont_filter_results,
+                } => {
+                    let songs = sdl_music::catalog::load(&input, false).await?;
+                    anyhow::ensure!(songs.len() == 1, "Select exactly one track");
+                    let data = serde_json::from_reader(std::io::BufReader::new(
+                        std::fs::File::open(file)?,
+                    ))?;
+                    let rows = sdl_music::providers::parse(&provider, &data)?;
+                    let (candidate, score) = sdl_music::matching::best(
+                        &songs[0],
+                        &rows,
+                        isrc,
+                        only_verified_results,
+                        !dont_filter_results,
+                    )
+                    .context("No matching track")?;
+                    if json {
+                        emit(json!({"candidate":candidate,"score":score}));
+                    } else {
+                        println!("{}  {}  {score:.2}", candidate.result_id, candidate.name);
+                    }
+                    return Ok(());
+                }
                 Music::Inspect { provider, file } => {
-                    let data = serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(file)?))?;
+                    let data = serde_json::from_reader(std::io::BufReader::new(
+                        std::fs::File::open(file)?,
+                    ))?;
                     for row in sdl_music::providers::parse(&provider, &data)? {
                         if json {
                             emit(json!(row));
@@ -546,7 +759,8 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                     return Ok(());
                 }
                 Music::Lyrics { provider, file } => {
-                    let text = sdl_music::lyrics::extract(&provider, &std::fs::read_to_string(file)?)?;
+                    let text =
+                        sdl_music::lyrics::extract(&provider, &std::fs::read_to_string(file)?)?;
                     if json {
                         emit(json!({"provider":provider, "lyrics":text}));
                     } else {
@@ -554,22 +768,71 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                     }
                     return Ok(());
                 }
-                Music::Sync { url, skip_explicit, output, previous } => {
-                    let old = previous.as_deref().map(sdl_music::catalog::read).transpose()?.unwrap_or_default();
+                Music::Sync {
+                    url,
+                    skip_explicit,
+                    output,
+                    previous,
+                    source,
+                    directory,
+                } => {
+                    let old = previous
+                        .as_deref()
+                        .map(sdl_music::catalog::read)
+                        .transpose()?
+                        .unwrap_or_default();
                     let tracks = tokio::select! {
                         result = sdl_music::lookup(&url, skip_explicit) => result?,
                         _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
                     };
-                    let added = sdl_music::sync::additions(&old, &tracks).len();
+                    let additions = sdl_music::sync::additions(&old, &tracks);
+                    let added = additions.len();
+                    if let (Some(source), Some(directory)) = (source, directory)
+                        && added > 0
+                    {
+                        anyhow::ensure!(!output.try_exists()?, "Snapshot already exists");
+                        anyhow::ensure!(source.is_dir(), "Expected a local audio directory");
+                        let job = sdl_tools::music::Job {
+                            source,
+                            directory,
+                            opts: Default::default(),
+                            cover: None,
+                            lyrics: None,
+                            metadata_only: false,
+                        };
+                        let rows = tokio::select! {
+                            result=job.run_installed(additions.into_iter().cloned().collect())=>result?,
+                            _=tokio::signal::ctrl_c()=>anyhow::bail!("Cancelled"),
+                        };
+                        if let Some(error) = rows.into_iter().find_map(|row| row.error) {
+                            anyhow::bail!("Snapshot not advanced: {error}");
+                        }
+                    }
+                    let removed: Vec<_> = sdl_music::sync::additions(&tracks, &old)
+                        .into_iter()
+                        .map(|s| &s.url)
+                        .collect();
                     sdl_music::catalog::snapshot(&output, &url, &tracks)?;
                     if json {
-                        emit(json!({"saved":output,"tracks":tracks.len(),"added":added}));
+                        emit(
+                            json!({"saved":output,"tracks":tracks.len(),"added":added,"removed":removed}),
+                        );
                     } else {
-                        println!("Saved {} tracks to {} ({added} new)", tracks.len(), output.display());
+                        println!(
+                            "Saved {} tracks to {} ({added} new, {} removed)",
+                            tracks.len(),
+                            output.display(),
+                            removed.len()
+                        );
                     }
                     return Ok(());
                 }
-                Music::Save { url, skip_explicit, output, archive } => (url, skip_explicit, Some(output), archive),
+                Music::Save {
+                    url,
+                    skip_explicit,
+                    output,
+                    archive,
+                } => (url, skip_explicit, Some(output), archive),
                 Music::Url { url, skip_explicit } => (url, skip_explicit, None, None),
             };
             let mut tracks = tokio::select! {
@@ -592,7 +855,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                 sdl_music::save(&path, &tracks)?;
                 if let Some(file) = archive {
                     sdl_music::archive::record(&file, &tracks)
-                        .map_err(|e|anyhow::anyhow!("Export saved, archive update failed: {e}"))?;
+                        .map_err(|e| anyhow::anyhow!("Export saved, archive update failed: {e}"))?;
                 }
                 if json {
                     emit(json!({"saved":path, "tracks":tracks.len()}));
@@ -1674,10 +1937,24 @@ mod tests {
     #[test]
     fn spotify_cli_flags() {
         let cli = Cli::try_parse_from([
-            "sdl", "music", "save", "link", "--skip-explicit", "--save-file", "tracks.json", "--json",
-        ]).unwrap();
+            "sdl",
+            "music",
+            "save",
+            "link",
+            "--skip-explicit",
+            "--save-file",
+            "tracks.json",
+            "--json",
+        ])
+        .unwrap();
         assert!(cli.json);
-        assert!(matches!(cli.cmd, Cmd::Music(Music::Save { skip_explicit: true, .. })));
+        assert!(matches!(
+            cli.cmd,
+            Cmd::Music(Music::Save {
+                skip_explicit: true,
+                ..
+            })
+        ));
         assert!(Cli::try_parse_from(["sdl", "music", "save", "link"]).is_err());
         assert!(Cli::try_parse_from(["sdl", "music", "url", "link"]).is_ok());
     }

@@ -36,3 +36,10 @@ pub fn render(lines: &[(Duration, &str)]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+pub fn write(path: &std::path::Path, lyrics: &str) -> crate::Result<()> {
+    crate::pipeline::publish(path, |out| {
+        writeln!(out, "{lyrics}")?;
+        Ok(())
+    })
+}

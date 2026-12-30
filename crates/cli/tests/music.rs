@@ -69,3 +69,24 @@ fn spotify_offline_cli_archive_and_export() {
         ExitCode::SUCCESS
     );
 }
+
+#[test]
+fn spotify_offline_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("track.json");
+    let page = dir.path().join("results.json");
+    std::fs::write(&input,r#"[{"name":"Test","artists":["Artist"],"duration":100,"explicit":false,"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp"}]"#).unwrap();
+    std::fs::write(&page,r#"[{"title":"Test","artists":[{"name":"Artist"}],"duration_seconds":100,"videoId":"1","resultType":"song"}]"#).unwrap();
+    assert_eq!(
+        sdl_cli::main(vec![
+            "music".into(),
+            "match".into(),
+            input.into_os_string(),
+            "youtube-music".into(),
+            page.into_os_string(),
+            "--only-verified-results".into(),
+            "--json".into()
+        ]),
+        ExitCode::SUCCESS
+    );
+}

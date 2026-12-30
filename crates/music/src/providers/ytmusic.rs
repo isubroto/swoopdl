@@ -20,6 +20,7 @@ pub fn parse(r: &Value) -> Option<Candidate> {
             .unwrap_or_default(),
     )?;
     entry.artists = artists;
+    entry.views = super::count(&r["views"]).or_else(|| super::count(&r["view_count"]));
     entry.album = string(&r["album"]["name"]);
     entry.explicit = r["isExplicit"].as_bool();
     entry.verified = r["resultType"] == "song";

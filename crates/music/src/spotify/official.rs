@@ -62,62 +62,107 @@ pub(super) async fn fetch(path: &str, skip_explicit: bool, token: &str) -> Resul
     collect(url, token, skip_explicit).await
 }
 
-pub(crate) async fn collect(mut url: Url, token: &str, skip: bool) -> Result<Vec<Track>> {
+pub(crate) async fn collect(url: Url, token: &str, skip: bool) -> Result<Vec<Track>> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
         .build()?;
     let mut tracks = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    loop {
-        ensure!(seen.insert(url.clone()), "Repeated Spotify page");
-        let data = page(&client, &url, token).await?;
-        let items = if url.path().ends_with("/items") || url.path().ends_with("/tracks") {
-            data["items"]
-                .as_array()
-                .ok_or_else(|| anyhow::anyhow!("Missing Spotify items"))?
-                .as_slice()
-        } else {
-            std::slice::from_ref(&data)
-        };
-        for row in items {
-            let song = row.get("item").or_else(|| row.get("track")).unwrap_or(row);
-            if song.is_null() || song["is_local"] == true || song["type"] == "episode" {
-                continue;
+    let mut pending = std::collections::VecDeque::from([url]);
+    let mut albums = std::collections::HashSet::new();
+    while let Some(mut url) = pending.pop_front() {
+        let album_tracks = url.path().contains("/albums/") && url.path().ends_with("/tracks");
+        let artist = url.path().ends_with("/albums");
+        let search = url.path().ends_with("/search");
+        let mut position = 0usize;
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            ensure!(seen.insert(url.clone()), "Repeated Spotify page");
+            let data = page(&client, &url, token).await?;
+            let data = if search { &data["tracks"] } else { &data };
+            let items = if search
+                || artist
+                || url.path().ends_with("/items")
+                || url.path().ends_with("/tracks")
+            {
+                data["items"]
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("Missing Spotify items"))?
+                    .as_slice()
+            } else {
+                std::slice::from_ref(data)
+            };
+            for row in items {
+                if artist {
+                    let id = row["id"]
+                        .as_str()
+                        .ok_or_else(|| anyhow::anyhow!("Missing album ID"))?;
+                    ensure!(
+                        id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()),
+                        "Invalid album ID"
+                    );
+                    if albums.insert(id.to_string()) {
+                        pending.push_back(url.join(&format!("/v1/albums/{id}/tracks"))?);
+                    }
+                    continue;
+                }
+                position += 1;
+                let song = row.get("item").or_else(|| row.get("track")).unwrap_or(row);
+                if song.is_null() || song["is_local"] == true || song["type"] == "episode" {
+                    continue;
+                }
+                #[derive(Deserialize)]
+                struct Song {
+                    id: String,
+                    name: String,
+                    artists: Vec<Artist>,
+                    explicit: bool,
+                }
+                let s = Song::deserialize(song)?;
+                if skip && s.explicit {
+                    continue;
+                }
+                let link = super::web::track_url(&s.id);
+                ensure!(s.id.len() == 22 && recognizes(&link), "Invalid track ID");
+                let mut fields = crate::catalog::from_api(song);
+                if album_tracks
+                    && (song["album"].is_null() || song["external_ids"]["isrc"].is_null())
+                {
+                    let detail =
+                        page(&client, &url.join(&format!("/v1/tracks/{}", s.id))?, token).await?;
+                    ensure!(detail["id"] == s.id, "Unexpected album track");
+                    fields.extend(crate::catalog::from_api(&detail));
+                }
+                if !search && data["items"].is_array() {
+                    fields.insert("list_position".into(), serde_json::json!(position));
+                    if let Some(total) = data["total"].as_u64() {
+                        fields.insert("list_length".into(), serde_json::json!(total));
+                    }
+                    if album_tracks && let Some(name) = fields.get("album_name").cloned() {
+                        fields.insert("list_name".into(), name);
+                    }
+                }
+                tracks.push(Track {
+                    name: s.name,
+                    artists: s.artists.into_iter().map(|a| a.name).collect(),
+                    explicit: s.explicit,
+                    url: link,
+                    fields,
+                });
             }
-            #[derive(Deserialize)]
-            struct Song {
-                id: String,
-                name: String,
-                artists: Vec<Artist>,
-                explicit: bool,
+            if search || data["next"].is_null() {
+                break;
             }
-            let s = Song::deserialize(song)?;
-            if skip && s.explicit {
-                continue;
-            }
-            let link = super::web::track_url(&s.id);
-            ensure!(s.id.len() == 22 && recognizes(&link), "Invalid track ID");
-            tracks.push(Track {
-                name: s.name,
-                artists: s.artists.into_iter().map(|a| a.name).collect(),
-                explicit: s.explicit,
-                url: link,
-                fields: crate::catalog::from_api(song),
-            });
+            let next = Url::parse(data["next"].as_str().unwrap_or_default())?;
+            ensure!(
+                next.origin() == url.origin()
+                    && next.path() == url.path()
+                    && next.username().is_empty()
+                    && next.password().is_none(),
+                "Unexpected pagination URL"
+            );
+            url = next;
         }
-        if data["next"].is_null() {
-            break;
-        }
-        let next = Url::parse(data["next"].as_str().unwrap_or_default())?;
-        ensure!(
-            next.origin() == url.origin()
-                && next.path() == url.path()
-                && next.username().is_empty()
-                && next.password().is_none(),
-            "Unexpected pagination URL"
-        );
-        url = next;
     }
     Ok(tracks)
 }

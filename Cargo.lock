@@ -1885,6 +1885,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "deunicode"
+version = "1.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "abd57806937c9cc163efc8ea3910e00a62e2aeb0b8119f1793a978088f8f6b04"
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4086,6 +4092,18 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kakasi"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f9303d1b656a06c4cea50948f5b519a748ced7b216a10e800f3640df57337ee9"
+dependencies = [
+ "byteorder",
+ "phf 0.11.3",
+ "phf_shared 0.11.3",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -7844,6 +7862,7 @@ dependencies = [
  "rmcp",
  "schemars 1.2.3",
  "sdl-ipc",
+ "sdl-music",
  "serde",
  "serde_json",
  "tempfile",
@@ -7856,6 +7875,8 @@ name = "sdl-music"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "deunicode",
+ "kakasi",
  "reqwest 0.13.5",
  "scraper",
  "serde",
@@ -7889,6 +7910,7 @@ dependencies = [
  "rustls",
  "sdl-engine",
  "sdl-ipc",
+ "sdl-music",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -7904,6 +7926,7 @@ dependencies = [
 name = "sdl-tools"
 version = "0.3.0"
 dependencies = [
+ "anyhow",
  "aws-lc-rs",
  "base64 0.23.1",
  "craft-atomic",
@@ -7913,6 +7936,7 @@ dependencies = [
  "sdl-engine",
  "sdl-ipc",
  "sdl-labserver",
+ "sdl-music",
  "serde",
  "serde_json",
  "sha2 0.11.1",

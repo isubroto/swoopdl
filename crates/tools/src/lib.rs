@@ -10,6 +10,7 @@ pub mod gallery;
 pub mod kelpie;
 pub mod local_media;
 mod macos;
+pub mod music;
 mod openpgp;
 pub mod pages;
 pub mod playlist;

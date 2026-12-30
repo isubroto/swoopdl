@@ -19,7 +19,20 @@ pub async fn lookup_with(
     options: &Options,
     mut notify: impl FnMut(Event),
 ) -> Result<Vec<Track>> {
-    let path = query::resource(input)?;
+    let path = match input.trim() {
+        "saved" => "me/tracks".to_owned(),
+        text if text.starts_with("search:") => {
+            let q = text[7..].trim();
+            ensure!(!q.is_empty(), "Missing search text");
+            let params = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("type", "track")
+                .append_pair("limit", "10")
+                .append_pair("q", q)
+                .finish();
+            format!("search?{params}")
+        }
+        _ => query::resource(input)?,
+    };
     notify(Event::Started);
     let result = spotify::fetch(&path, options.skip_explicit).await;
     notify(match &result {
@@ -30,8 +43,17 @@ pub async fn lookup_with(
 }
 /// Publish only complete exports. Refuse collisions even if another writer wins the race.
 pub fn save(path: &Path, tracks: &[Track]) -> Result<()> {
+    export(path, tracks, false)
+}
+
+/// Only use after the file picker confirmed replacement of an existing file.
+pub fn replace_export(path: &Path, tracks: &[Track]) -> Result<()> {
+    export(path, tracks, true)
+}
+
+fn export(path: &Path, tracks: &[Track], replace: bool) -> Result<()> {
     ensure!(!tracks.is_empty(), "No tracks selected");
-    publish(path, |file| {
+    publish_with(path, replace, |file| {
         if path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("m3u8") || ext.eq_ignore_ascii_case("m3u"))
@@ -53,6 +75,14 @@ pub(crate) fn publish(
     path: &Path,
     write: impl FnOnce(&mut dyn std::io::Write) -> Result<()>,
 ) -> Result<()> {
+    publish_with(path, false, write)
+}
+
+fn publish_with(
+    path: &Path,
+    replace: bool,
+    write: impl FnOnce(&mut dyn std::io::Write) -> Result<()>,
+) -> Result<()> {
     use std::io::Write;
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
     {
@@ -61,6 +91,10 @@ pub(crate) fn publish(
         out.flush()?;
     }
     file.as_file().sync_all()?;
-    file.persist_noclobber(path)?;
+    if replace {
+        file.persist(path)?;
+    } else {
+        file.persist_noclobber(path)?;
+    }
     Ok(())
 }

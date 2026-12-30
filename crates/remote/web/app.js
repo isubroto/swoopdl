@@ -325,6 +325,16 @@ $('add').addEventListener('submit', async (ev) => {
   const button = $('add').querySelector('button[type=submit]');
   button.disabled = true;
   try {
+    if (!chosenFile && /^https:\/\/open\.spotify\.com\//i.test(url)) {
+      const result = await api('music', { json: { url } });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(result.tracks, null, 2)], { type: 'application/json' }));
+      link.download = result.partial ? 'spotify-preview.json' : 'spotify.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      $('url').value = '';
+      return;
+    }
     let j;
     if (chosenFile) {
       const q = new URLSearchParams({ category, queue, start: String(start) });

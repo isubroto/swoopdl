@@ -91,6 +91,7 @@ pub fn router(state: Arc<State>) -> Router {
         .route("/api/pair/spake", post(pair_spake))
         .route("/api/pair/confirm", post(pair_confirm))
         .route("/api/list", get(list))
+        .route("/api/music", post(music))
         .route("/api/add", post(add))
         .route(
             "/api/torrent",
@@ -344,6 +345,26 @@ async fn pair(
         }
         Check::NoCode => error(StatusCode::GONE, "no-code"),
         Check::TooSoon => error(StatusCode::TOO_MANY_REQUESTS, "too-soon"),
+    }
+}
+
+#[derive(Deserialize)]
+struct MusicQuery {
+    url: String,
+    #[serde(default)]
+    skip_explicit: bool,
+}
+
+async fn music(_: Browser, axum::Json(query): axum::Json<MusicQuery>) -> Response {
+    if !sdl_music::recognizes(&query.url) {
+        return error(StatusCode::BAD_REQUEST, "bad-address");
+    }
+    match sdl_music::spotify::public_lookup(&query.url, query.skip_explicit).await {
+        Ok(rows) => axum::Json(
+            serde_json::json!({"tracks":rows,"partial":sdl_music::spotify::collection(&query.url)}),
+        )
+        .into_response(),
+        Err(_) => error(StatusCode::BAD_GATEWAY, "spotify-unavailable"),
     }
 }
 

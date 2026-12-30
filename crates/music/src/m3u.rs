@@ -25,3 +25,19 @@ pub fn write(mut file: impl Write, tracks: &[Song]) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// Save absolute local paths so the playlist can live outside the audio folder.
+pub fn local(path: &std::path::Path, files: &[std::path::PathBuf]) -> crate::Result<()> {
+    crate::pipeline::publish(path, |out| {
+        writeln!(out, "#EXTM3U")?;
+        for file in files {
+            let full = std::path::absolute(file)?;
+            let name = full
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("Playlist paths must be UTF-8"))?;
+            anyhow::ensure!(!name.contains(['\r', '\n']), "Invalid playlist path");
+            writeln!(out, "{name}")?;
+        }
+        Ok(())
+    })
+}

@@ -16,7 +16,7 @@ Source code and project information: <https://github.com/isubroto/swoopdl>.
 
 ## Spotify catalog compatibility
 
-Swoopdl adapts the save file, sync snapshot, archive and playlist conventions of
+Swoopdl adapts the provider metadata parsers, lyrics selectors, save file, sync snapshot, archive and playlist conventions of
 [spotDL](https://github.com/spotDL/spotify-downloader/tree/58ced9af) in native Rust.
 
 MIT License

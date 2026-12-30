@@ -3274,6 +3274,8 @@
 	Public access	Public access
 #. text in huggingface/mod.rs
 	Public repository	Public repository
+#. text in music.rs
+	Public Spotify lists may be incomplete. Set SDL_SPOTIFY_TOKEN for API access.	Public Spotify lists may be incomplete. Set SDL_SPOTIFY_TOKEN for API access.
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Puerto Rico	Puerto Rico

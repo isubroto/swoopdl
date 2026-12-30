@@ -5,9 +5,25 @@ use serde_json::Value;
 use std::time::Duration;
 use url::Url;
 async fn page(client: &reqwest::Client, url: &Url, token: &str) -> Result<Value> {
+    Ok(serde_json::from_slice(
+        &response(client, url, Some(token)).await?,
+    )?)
+}
+
+pub(super) async fn response(
+    client: &reqwest::Client,
+    url: &Url,
+    token: Option<&str>,
+) -> Result<Vec<u8>> {
     for attempt in 0..3 {
         let mut delay = 1 << attempt;
-        match client.get(url.clone()).bearer_auth(token).send().await {
+        let mut request = client.get(url.clone());
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        } else {
+            request = request.header("Accept", "text/html");
+        }
+        match request.send().await {
             Ok(mut r) if r.status().is_success() => {
                 let mut data = Vec::new();
                 while let Some(chunk) = r.chunk().await? {
@@ -17,7 +33,7 @@ async fn page(client: &reqwest::Client, url: &Url, token: &str) -> Result<Value>
                     );
                     data.extend_from_slice(&chunk);
                 }
-                return Ok(serde_json::from_slice(&data)?);
+                return Ok(data);
             }
             Ok(r) if r.status().is_server_error() || r.status().as_u16() == 429 => {
                 if let Some(seconds) = r
@@ -41,13 +57,9 @@ async fn page(client: &reqwest::Client, url: &Url, token: &str) -> Result<Value>
     bail!("Spotify unavailable after three attempts")
 }
 
-pub(crate) async fn fetch(path: &str, skip_explicit: bool) -> Result<Vec<Track>> {
-    let token = std::env::var("SDL_SPOTIFY_TOKEN")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| anyhow::anyhow!("Set SDL_SPOTIFY_TOKEN before starting Swoopdl"))?;
+pub(super) async fn fetch(path: &str, skip_explicit: bool, token: &str) -> Result<Vec<Track>> {
     let url = Url::parse(&format!("https://api.spotify.com/v1/{path}"))?;
-    collect(url, &token, skip_explicit).await
+    collect(url, token, skip_explicit).await
 }
 
 pub(crate) async fn collect(mut url: Url, token: &str, skip: bool) -> Result<Vec<Track>> {

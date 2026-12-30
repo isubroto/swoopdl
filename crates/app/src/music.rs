@@ -39,6 +39,8 @@ impl Music {
                     self.job = None;
                     if rows.is_empty() {
                         self.status = t("No tracks found").into();
+                    } else if sdl_music::spotify::public_collection(&self.link) {
+                        self.status = t("Public Spotify lists may be incomplete. Set SDL_SPOTIFY_TOKEN for API access.").into();
                     }
                     self.rows = rows.into_iter().map(|row| (true, row)).collect();
                 }

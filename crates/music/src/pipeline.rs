@@ -1,4 +1,4 @@
-use crate::{Event, Options, Track, m3u, query, spotify::official};
+use crate::{Event, Options, Track, m3u, query, spotify};
 use anyhow::{Result, ensure};
 use std::path::Path;
 
@@ -21,7 +21,7 @@ pub async fn lookup_with(
 ) -> Result<Vec<Track>> {
     let path = query::resource(input)?;
     notify(Event::Started);
-    let result = official::fetch(&path, options.skip_explicit).await;
+    let result = spotify::fetch(&path, options.skip_explicit).await;
     notify(match &result {
         Ok(rows) => Event::Loaded(rows.len()),
         Err(_) => Event::Failed,

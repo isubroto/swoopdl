@@ -1,6 +1,34 @@
 use std::process::ExitCode;
 
 #[test]
+fn spotify_local_provider_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    for (command, provider, source) in [
+        (
+            "inspect",
+            "youtube",
+            r#"{"entries":[{"id":"abc","title":"Sample"}]}"#,
+        ),
+        ("lyrics", "genius", "<div class='lyrics'>Sample</div>"),
+    ] {
+        let file = dir.path().join(provider);
+        std::fs::write(&file, source).unwrap();
+        let run = || {
+            sdl_cli::main(vec![
+                "music".into(),
+                command.into(),
+                provider.into(),
+                file.clone().into_os_string(),
+                "--json".into(),
+            ])
+        };
+        assert_eq!(run(), ExitCode::SUCCESS);
+        std::fs::write(&file, "malformed").unwrap();
+        assert_eq!(run(), ExitCode::FAILURE);
+    }
+}
+
+#[test]
 fn spotify_offline_cli_archive_and_export() {
     let dir = tempfile::tempdir().unwrap();
     let path = |name: &str| dir.path().join(name);

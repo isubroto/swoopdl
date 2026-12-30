@@ -1,10 +1,105 @@
-//! Configuration identifiers only. No external retrieval.
+//! Normalize supplied provider search metadata. No network access.
 pub mod bandcamp;
 pub mod piped;
 pub mod sliderkz;
 pub mod soundcloud;
 pub mod youtube;
 pub mod ytmusic;
+
+use crate::Result;
+use anyhow::{Context, bail};
+use serde_json::Value;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Candidate {
+    pub source: &'static str,
+    pub result_id: String,
+    pub name: String,
+    pub author: String,
+    pub artists: Vec<String>,
+    pub duration: f64,
+    pub album: Option<String>,
+    pub views: Option<u64>,
+    pub explicit: Option<bool>,
+    pub verified: bool,
+}
+
+impl Candidate {
+    fn new(
+        source: &'static str,
+        result_id: String,
+        name: &str,
+        author: &str,
+        duration: f64,
+    ) -> Option<Self> {
+        if result_id.trim().is_empty()
+            || name.trim().is_empty()
+            || !duration.is_finite()
+            || duration < 0.0
+        {
+            return None;
+        }
+        Some(Self {
+            source,
+            result_id,
+            name: name.into(),
+            author: author.into(),
+            duration,
+            artists: vec![],
+            album: None,
+            views: None,
+            explicit: None,
+            verified: false,
+        })
+    }
+}
+
+fn string(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_owned)
+}
+fn id(v: &Value) -> Option<String> {
+    string(v).or_else(|| v.as_u64().map(|n| n.to_string()))
+}
+fn count(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_str()?.parse().ok())
+}
+fn duration(v: &Value) -> Option<f64> {
+    if let Some(n) = v.as_f64() {
+        return Some(n);
+    }
+    let raw = v.as_str()?;
+    if raw.matches(':').count() > 2 {
+        return None;
+    }
+    raw.split(':').try_fold(0.0, |total, part| {
+        Some(total * 60.0 + part.parse::<u32>().ok()? as f64)
+    })
+}
+
+/// Keep source ordering. Ignore unavailable entries without discarding the rest of the page.
+type Parser = fn(&Value) -> Option<Candidate>;
+pub fn parse(source: &str, data: &Value) -> Result<Vec<Candidate>> {
+    let (rows, parser): (&Value, Parser) = match source {
+        youtube::NAME => (&data["entries"], youtube::parse),
+        ytmusic::NAME => (&data["results"], ytmusic::parse),
+        soundcloud::NAME => (&data["collection"], soundcloud::parse),
+        bandcamp::NAME => (&data["results"], bandcamp::parse),
+        piped::NAME if data["filter"] == "music_songs" => {
+            (&data["items"], |r| piped::parse(r, true))
+        }
+        piped::NAME => (&data["items"], |r| piped::parse(r, false)),
+        sliderkz::NAME | "slider.kz" => (&data["audios"][""], sliderkz::parse),
+        _ => bail!("Unknown metadata provider"),
+    };
+    if source == bandcamp::NAME && data.is_object() && rows.is_null() {
+        return Ok(vec![parser(data).context("Invalid Bandcamp track")?]);
+    }
+    let rows = data
+        .as_array()
+        .or_else(|| rows.as_array())
+        .context("Expected a provider result list")?;
+    Ok(rows.iter().filter_map(parser).collect())
+}
 
 pub const NAMES: &[&str] = &[
     ytmusic::NAME,

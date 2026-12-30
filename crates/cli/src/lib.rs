@@ -34,6 +34,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Music {
+    /// Normalize a local provider result JSON file. No audio is requested.
+    Inspect {
+        provider: String,
+        file: PathBuf,
+    },
+    /// Extract text from a local Genius, AZLyrics, Musixmatch or synced lyrics file.
+    Lyrics {
+        provider: String,
+        file: PathBuf,
+    },
     /// Write a fresh sync snapshot. Compare with a previous catalog without deleting files.
     Sync {
         url: String,
@@ -65,7 +75,7 @@ enum Music {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Read Spotify metadata using SDL_SPOTIFY_TOKEN.
+    /// Read public Spotify metadata or use SDL_SPOTIFY_TOKEN for paginated API access.
     #[command(subcommand)]
     Music(Music),
     /// Download a URL. Ctrl+C pauses; continue later with `resume`.
@@ -518,7 +528,32 @@ pub fn main_with(args: Vec<OsString>, accounts: Option<&dyn Accounts>) -> ExitCo
 async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::Result<()> {
     match cmd {
         Cmd::Music(action) => {
+            if let Music::Save { url, .. } | Music::Sync { url, .. } | Music::Url { url, .. } = &action
+                && sdl_music::spotify::public_collection(url)
+            {
+                eprintln!("Public Spotify lists may be incomplete. Set SDL_SPOTIFY_TOKEN for API access.");
+            }
             let (url, skip, output, archive) = match action {
+                Music::Inspect { provider, file } => {
+                    let data = serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(file)?))?;
+                    for row in sdl_music::providers::parse(&provider, &data)? {
+                        if json {
+                            emit(json!(row));
+                        } else {
+                            println!("{} - {} ({}s)", row.author, row.name, row.duration);
+                        }
+                    }
+                    return Ok(());
+                }
+                Music::Lyrics { provider, file } => {
+                    let text = sdl_music::lyrics::extract(&provider, &std::fs::read_to_string(file)?)?;
+                    if json {
+                        emit(json!({"provider":provider, "lyrics":text}));
+                    } else {
+                        println!("{text}");
+                    }
+                    return Ok(());
+                }
                 Music::Sync { url, skip_explicit, output, previous } => {
                     let old = previous.as_deref().map(sdl_music::catalog::read).transpose()?.unwrap_or_default();
                     let tracks = tokio::select! {

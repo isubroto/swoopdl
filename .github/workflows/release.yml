@@ -489,10 +489,23 @@ jobs:
             -Repository $env:GITHUB_REPOSITORY -InstallerSha256 $env:INSTALLER_SHA256 `
             -Arm64InstallerSha256 $env:ARM64_INSTALLER_SHA256 `
             -OutputDirectory "$env:RUNNER_TEMP/winget-manifests"
-          if (Get-Command winget -ErrorAction SilentlyContinue) {
-            winget validate --manifest "$env:RUNNER_TEMP/winget-manifests"
-            if ($LASTEXITCODE) { throw 'WinGet manifest validation failed.' }
+      - name: Validate WinGet manifests
+        shell: pwsh
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-Module Microsoft.WinGet.Client -Repository PSGallery -Scope CurrentUser -Force
+            Repair-WinGetPackageManager -Latest
           }
+          winget validate --manifest "$env:RUNNER_TEMP/winget-manifests"
+          if ($LASTEXITCODE) { throw 'WinGet manifest validation failed.' }
+      - name: Test installation from local WinGet manifests
+        shell: pwsh
+        run: |
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE) { throw 'Could not enable local WinGet manifests.' }
+          winget install --manifest "$env:RUNNER_TEMP/winget-manifests" `
+            --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
+          if ($LASTEXITCODE) { throw 'WinGet installation test failed.' }
       - name: Download WinGet Create
         shell: pwsh
         run: |

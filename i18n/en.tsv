@@ -696,10 +696,10 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Canada	Canada
-#. text in app/minimode.rs; button in the Batch download window; button in categories.rs; text in the Checksum window; button in curl.rs; button in a dialog box; button in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in huggingface/mod.rs; button in langpick.rs; text in media_library.rs; button in options/ed2k.rs; button in options/host_profiles.rs; button in options/requests.rs; button in the Options window; button in partpack.rs; text in a download's progress window; text in remote.rs; button in the Scheduler window; text in send_to.rs; button in sharelimits.rs; text in site_grabber/results.rs; text in site_grabber/view.rs; text in statistics.rs; button in the Add torrent window; button in the Download video window
+#. text in app/minimode.rs; button in the Batch download window; button in categories.rs; text in the Checksum window; button in curl.rs; button in a dialog box; button in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in huggingface/mod.rs; button in langpick.rs; text in media_library.rs; text in music.rs; button in options/ed2k.rs; button in options/host_profiles.rs; button in options/requests.rs; button in the Options window; button in partpack.rs; text in a download's progress window; text in remote.rs; button in the Scheduler window; text in send_to.rs; button in sharelimits.rs; text in site_grabber/results.rs; text in site_grabber/view.rs; text in statistics.rs; button in the Add torrent window; button in the Download video window
 #. button: stop downloading the update
 	Cancel	Cancel
-#. text in huggingface/mod.rs
+#. text in huggingface/mod.rs; text in music.rs
 	Cancelled	Cancelled
 #. text in errors.rs
 	cancelled	cancelled
@@ -1581,6 +1581,8 @@
 	Export for MDM (.mdmpart, unencrypted)	Export for MDM (.mdmpart, unencrypted)
 #. text in site_grabber/view.rs
 	Export report	Export report
+#. text in music.rs
+	Export track details or Spotify links. No audio is saved.	Export track details or Spotify links. No audio is saved.
 #. text in partpack.rs
 	Export unfinished download	Export unfinished download
 #. button in the Options window
@@ -2367,6 +2369,8 @@
 #. text in playlistdlg.rs
 #. button in Download video for a channel: list its next videos
 	Load more	Load more
+#. text in music.rs
+	Load tracks	Load tracks
 #. text in huggingface/mod.rs
 #. the trailing ... means it is still going on: keep it
 	Loading Hub metadata...	Loading Hub metadata...
@@ -2818,6 +2822,8 @@
 #. text in the Add torrent window
 #. the magnet link names no tracker (a server that lists a torrent's peers)
 	No trackers	No trackers
+#. text in music.rs
+	No tracks found	No tracks found
 #. text in the Download video window
 #. the Download video window: yt-dlp found no video on the page
 	No video found on this page. Play the video, then use the Download video button over it.	No video found on this page. Play the video, then use the Download video button over it.
@@ -3561,6 +3567,9 @@
 	Save location	Save location
 #. text in site_grabber/results.rs; text in site_grabber/view.rs
 	Save project	Save project
+#. text in music.rs
+#. the trailing ... means it is still going on: keep it
+	Save selected tracks...	Save selected tracks...
 #. text in the Download video window
 	Save the original timed comments beside the full video.	Save the original timed comments beside the full video.
 #. text in site_grabber/view.rs
@@ -3579,6 +3588,8 @@
 #. Link grabber: the folder the package's files go to (a label before its box)
 #. RSS feeds window, Download rules: the folder the rule's torrents go to
 	Save to:	Save to:
+#. text in music.rs
+	Saved	Saved
 #. window title in creatordlg.rs; text in creatordlg.rs
 	Saved creators	Saved creators
 #. text in site_grabber/view.rs
@@ -3657,7 +3668,7 @@
 #. text in a dialog box
 #. title of the folder picker
 	Select a folder	Select a folder
-#. button in playlistdlg.rs; text in remote_zip.rs; button in the Add torrent window; text in torrentfiles.rs
+#. text in music.rs; button in playlistdlg.rs; text in remote_zip.rs; button in the Add torrent window; text in torrentfiles.rs
 #. button in Download video for a playlist: tick every video
 	Select all	Select all
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
@@ -3666,7 +3677,7 @@
 	Select an event to browse for its sound or play the currently assigned file.	Select an event to browse for its sound or play the currently assigned file.
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	Select every download up to this one	Select every download up to this one
-#. button in playlistdlg.rs; button in the Add torrent window
+#. text in music.rs; button in playlistdlg.rs; button in the Add torrent window
 #. button in Download video for a playlist: untick every video
 	Select none	Select none
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
@@ -3918,6 +3929,8 @@
 	Size:	Size:
 #. text in site_grabber/view.rs
 	Skip existing files	Skip existing files
+#. text in music.rs
+	Skip explicit tracks	Skip explicit tracks
 #. text in a download's progress window; text in torrentfiles.rs
 #. a torrent file the user chose not to download
 #. status of a torrent file the user chose not to download
@@ -4004,6 +4017,8 @@
 	Speed over the last 60 seconds	Speed over the last 60 seconds
 #. text in statistics.rs
 	Speed uses new bytes and elapsed time from successful runs. Pauses and private downloads are excluded.	Speed uses new bytes and elapsed time from successful runs. Pauses and private downloads are excluded.
+#. window title in music.rs
+	Spotify	Spotify
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Sri Lanka	Sri Lanka

@@ -33,7 +33,28 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum Music {
+    /// Write track metadata to a new JSON file or Spotify links to .m3u8.
+    Save {
+        url: String,
+        #[arg(short, long, alias = "save-file")]
+        output: PathBuf,
+        #[arg(long)]
+        skip_explicit: bool,
+    },
+    /// List Spotify track links in source order.
+    Url {
+        url: String,
+        #[arg(long)]
+        skip_explicit: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
+    /// Read Spotify metadata using SDL_SPOTIFY_TOKEN.
+    #[command(subcommand)]
+    Music(Music),
     /// Download a URL. Ctrl+C pauses; continue later with `resume`.
     Get {
         /// HTTP, FTP, or eD2k file URL.
@@ -483,6 +504,33 @@ pub fn main_with(args: Vec<OsString>, accounts: Option<&dyn Accounts>) -> ExitCo
 
 async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::Result<()> {
     match cmd {
+        Cmd::Music(action) => {
+            let (url, skip, output) = match action {
+                Music::Save { url, skip_explicit, output } => (url, skip_explicit, Some(output)),
+                Music::Url { url, skip_explicit } => (url, skip_explicit, None),
+            };
+            let tracks = tokio::select! {
+                result = sdl_music::lookup(&url, skip) => result?,
+                _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
+            };
+            if let Some(path) = output {
+                sdl_music::save(&path, &tracks)?;
+                if json {
+                    emit(json!({"saved":path, "tracks":tracks.len()}));
+                } else {
+                    println!("Saved {} tracks to {}", tracks.len(), path.display());
+                }
+            } else {
+                for track in tracks {
+                    if json {
+                        emit(json!(track));
+                    } else {
+                        println!("{}", track.url);
+                    }
+                }
+            }
+            Ok(())
+        }
         Cmd::Get {
             url,
             output,
@@ -1542,6 +1590,17 @@ mod tests {
         assert_eq!(headers["user-agent"], "CLI");
         assert_eq!(headers["x-test"], "own");
         assert_eq!(options.max_connections, 4);
+    }
+
+    #[test]
+    fn spotify_cli_flags() {
+        let cli = Cli::try_parse_from([
+            "sdl", "music", "save", "link", "--skip-explicit", "--save-file", "tracks.json", "--json",
+        ]).unwrap();
+        assert!(cli.json);
+        assert!(matches!(cli.cmd, Cmd::Music(Music::Save { skip_explicit: true, .. })));
+        assert!(Cli::try_parse_from(["sdl", "music", "save", "link"]).is_err());
+        assert!(Cli::try_parse_from(["sdl", "music", "url", "link"]).is_ok());
     }
 
     fn args(a: &[&str]) -> Vec<OsString> {

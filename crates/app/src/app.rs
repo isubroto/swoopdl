@@ -561,6 +561,7 @@ pub struct App {
     batch: Option<crate::batch::Batch>,
     arxiv_dlg: Option<crate::arxivdlg::ArxivDialog>,
     video_dlg: Option<crate::videodlg::VideoDialog>,
+    music: std::collections::VecDeque<crate::music::Music>,
     /// Download a gallery (#58).
     gallery_dlg: Option<crate::gallerydlg::GalleryDialog>,
     media_library: crate::media_library::Dialog,
@@ -1241,6 +1242,7 @@ impl App {
             batch: None,
             arxiv_dlg: None,
             video_dlg: None,
+            music: Default::default(),
             gallery_dlg: None,
             media_library: Default::default(),
             torrent_dlg: None,
@@ -2810,6 +2812,13 @@ impl App {
         }
         // The browser's download button over a video: the Download video window, looking the
         // page up at once.
+        if let Some(link) = cmd.video_page.as_ref().or(cmd.url.as_ref())
+            && sdl_music::recognizes(link)
+        {
+            self.show_window(ctx);
+            self.music.push_back(crate::music::Music::new(link.clone()));
+            return;
+        }
         if let Some(page) = cmd.video_page.as_deref() {
             self.open_video_picker(page.to_owned(), cmd, ctx);
             return;
@@ -9493,6 +9502,15 @@ impl App {
     /// link or a .torrent file goes the usual way (Download File Info, Add torrent); several
     /// addresses, or a list file (.txt, .ef2, .htm, .csv), show in Import to tick first.
     fn dropped(&mut self, items: Vec<String>, ctx: &egui::Context) {
+        let (music, items): (Vec<_>, Vec<_>) =
+            items.into_iter().partition(|s| sdl_music::recognizes(s));
+        if !music.is_empty() {
+            self.show_window(ctx);
+            self.music.extend(music.into_iter().map(crate::music::Music::new));
+            if items.is_empty() {
+                return;
+            }
+        }
         let list_file = |s: &str| {
             let p = std::path::Path::new(s);
             p.is_file()
@@ -11043,6 +11061,10 @@ impl App {
                     };
                     self.open_torrent_dialog_with(Some(new.url.to_string()), Some(remote), ctx);
                 }
+                Outcome::Done(new) if sdl_music::recognizes(new.url.as_str()) => {
+                    self.add_url = None;
+                    self.music.push_back(crate::music::Music::new(new.url.to_string()));
+                }
                 // A video's page, not a file (YouTube, Vimeo…): the video window looks it up.
                 Outcome::Done(new) if sdl_tools::pages::is_video_page(&new.url) => {
                     self.add_url = None;
@@ -11405,6 +11427,9 @@ impl App {
                     self.add_gallery(add);
                 }
             }
+        }
+        if self.music.front_mut().is_some_and(|dialog| dialog.show(ctx, &self.rt)) {
+            self.music.pop_front();
         }
         if let Some(v) = &mut self.video_dlg {
             match v.show(ctx, &self.rt) {

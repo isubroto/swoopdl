@@ -7526,6 +7526,7 @@ dependencies = [
  "sdl-grabber",
  "sdl-ipc",
  "sdl-labserver",
+ "sdl-music",
  "sdl-remote",
  "sdl-tools",
  "sdl-torrent",
@@ -7582,6 +7583,7 @@ dependencies = [
  "reqwest 0.13.5",
  "sdl-engine",
  "sdl-ipc",
+ "sdl-music",
  "sdl-tools",
  "sdl-torrent",
  "serde",
@@ -7791,6 +7793,19 @@ dependencies = [
  "rmcp",
  "schemars 1.2.3",
  "sdl-ipc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "sdl-music"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "reqwest 0.13.5",
  "serde",
  "serde_json",
  "tempfile",

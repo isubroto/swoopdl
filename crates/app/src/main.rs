@@ -47,6 +47,7 @@ mod pacfetch;
 mod palette;
 mod partpack;
 mod playlistdlg;
+mod music;
 mod preview;
 mod progress;
 mod properties;

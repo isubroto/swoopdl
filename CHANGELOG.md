@@ -1,5 +1,9 @@
 # Swoopdl Changelog
 
+## Unreleased
+
+- Preview Spotify track, album and playlist metadata and export a selection as JSON or M3U8 links. The desktop picker and `music save` / `music url` commands require a Spotify access token. See [Spotify metadata](docs/spotify.md).
+
 This log records Swoopdl application development releases. During pre-1.0 development, patch releases can include new features and fixes. A release candidate is not considered Windows-qualified until its Windows tests pass.
 
 ## [0.3.0] — Mini mode and download previews

@@ -116,12 +116,14 @@ def release_packages(repository, release):
     version = tag[1:]
     packages = {
         'windows': [
-            ('setup.exe', 'Windows x64 installer'),
+            ('setup.exe', 'Windows x64 (.exe)'),
+            ('x64.msi', 'Windows x64 (.msi)'),
             ('portable.zip', 'Portable ZIP'),
             ('x64.zip', 'Plain ZIP'),
         ],
         'windows-arm64': [
-            ('windows-arm64-setup.exe', 'Windows ARM64 installer'),
+            ('windows-arm64-setup.exe', 'Windows ARM64 (.exe)'),
+            ('windows-arm64.msi', 'Windows ARM64 (.msi)'),
             ('windows-arm64-portable.zip', 'Portable ZIP'),
             ('windows-arm64.zip', 'Plain ZIP'),
         ],
@@ -284,9 +286,12 @@ def hero_downloads(config):
     for system, name, _, _ in PLATFORMS:
         if asset := release['assets'].get(system):
             version = 'v' + release['version']
-            package = ' · '.join(filter(None, (version, package_size(asset))))
+            suffix = Path(urlsplit(asset['url']).path).suffix.lower()
+            format_label = suffix if suffix in ('.exe', '.msi') else ''
+            package = ' · '.join(filter(None, (format_label, version, package_size(asset))))
             links.append(f'<a class="button button-large" data-download-for="{system}" href="{esc(asset["url"])}" hidden>'
-                         f'Download for {name}<span class="hero-package-meta" translate="no">{esc(package)}</span>'
+                         f'<span>Download for {name}<span class="recommendation">Recommended for this device</span></span>'
+                         f'<span class="hero-package-meta" translate="no">{esc(package)}</span>'
                          f'{icon("download")}</a>')
     if config['repository']:
         links.append(f'<a class="button button-quiet button-large" href="{esc(config["repository"])}">View on GitHub{icon("arrow")}</a>')
@@ -307,8 +312,9 @@ def downloads(config):
         asset = release['assets'].get(system)
         if system.endswith('-arm64') and not asset:
             continue
-        action = (f'<span class="availability-pill" data-recommended hidden>Recommended for this device</span>'
-                  f'<a class="button" data-package href="{esc(asset["url"])}">{icon("download")}{esc(asset.get("label", "Download for " + name))}</a>'
+        action = (f'<a class="button" data-package href="{esc(asset["url"])}">{icon("download")}'
+                  f'<span>{esc(asset.get("label", "Download for " + name))}'
+                  '<span class="recommendation" data-recommended hidden>Recommended for this device</span></span></a>'
                   if asset else f'<p class="package-unavailable">No public package is available for {name} yet.</p><span class="availability-pill">Not published yet</span>')
         extras = package_details(asset) if asset else ''
         if asset and asset.get('alternatives'):

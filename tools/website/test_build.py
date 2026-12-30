@@ -254,7 +254,7 @@ class WebsiteBuildTests(unittest.TestCase):
         release = {'tag_name': 'v1.2.3', 'assets': [
             {'name': f'Swoopdl-1.2.3-{suffix}', 'state': 'uploaded',
              'browser_download_url': f'{prefix}Swoopdl-1.2.3-{suffix}'}
-            for suffix in ('setup.exe', 'windows-arm64-setup.exe', 'windows-arm64-portable.zip',
+            for suffix in ('setup.exe', 'x64.msi', 'windows-arm64-setup.exe', 'windows-arm64.msi', 'windows-arm64-portable.zip',
                            'windows-arm64.zip', 'linux-x86_64.AppImage', 'linux-aarch64.AppImage',
                            'linux-aarch64.deb', 'linux-aarch64.rpm', 'linux-aarch64.tar.gz')
         ]}
@@ -263,13 +263,16 @@ class WebsiteBuildTests(unittest.TestCase):
         home = self.builder.hero_downloads(config)
         page = self.builder.downloads(config)
         for system, primary, alternatives in (
-            ('windows-arm64', 'windows-arm64-setup.exe', ('windows-arm64-portable.zip', 'windows-arm64.zip')),
+            ('windows', 'setup.exe', ('x64.msi',)),
+            ('windows-arm64', 'windows-arm64-setup.exe', ('windows-arm64.msi', 'windows-arm64-portable.zip', 'windows-arm64.zip')),
             ('linux-arm64', 'linux-aarch64.AppImage', ('linux-aarch64.deb', 'linux-aarch64.rpm', 'linux-aarch64.tar.gz')),
         ):
             url = f'{prefix}Swoopdl-1.2.3-{primary}'
             self.assertIn(f'data-download-for="{system}" href="{url}"', home)
             card = page.split(f'id="{system}"', 1)[1].split('</article>', 1)[0]
             self.assertIn(f'data-package href="{url}"', card)
+            for button in (home, card):
+                self.assertIn('Recommended for this device', button.split(f'href="{url}"')[1].split('</a>')[0])
             for suffix in alternatives:
                 self.assertIn(f'{prefix}Swoopdl-1.2.3-{suffix}', card)
 

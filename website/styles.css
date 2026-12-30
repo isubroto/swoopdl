@@ -2707,6 +2707,7 @@ main::before,
  box-shadow: 0 26px 55px -20px light-dark(#3e639554, #00000090);
 }
 .hero-package-meta { min-inline-size: 0; font-size: .8em; }
+.recommendation:not([hidden]) { display: block; font-size: 12px; font-weight: 500; }
 .feature-card { position: relative; }
 .feature-card h3 a::after { content: ""; position: absolute; inset: 0; }
 .feature-card:focus-within { outline: 2px solid var(--primary); outline-offset: 4px; }

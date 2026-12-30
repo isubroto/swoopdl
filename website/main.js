@@ -103,7 +103,8 @@
 
   var mobileNote = document.querySelector('[data-mobile-note]');
   var agent = navigator.userAgent;
-  var mobile = /android|iphone|ipad|ipod|mobile/i.test(agent) ||
+  var hints = navigator.userAgentData;
+  var mobile = (hints && hints.mobile) || /android|iphone|ipad|ipod|mobile/i.test(agent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (mobileNote) mobileNote.hidden = !mobile;
   function recommend(platform) {
@@ -121,21 +122,26 @@
     }
   }
   if (!mobile && (mobileNote || document.querySelector('[data-download-default]'))) {
-    var desktop = /windows/i.test(agent) ? 'windows' : /macintosh/i.test(agent) ? 'macos' :
-      /linux/i.test(agent) ? 'linux' : '';
+    var os = (hints && hints.platform) || agent;
+    var desktop = /windows/i.test(os) ? 'windows' : /macintosh|macos/i.test(os) ? 'macos' :
+      /linux/i.test(os) ? 'linux' : '';
     function recommendDesktop(architecture) {
       if (!desktop) return;
       if (architecture === 'arm') recommend(desktop === 'macos' ? desktop : desktop + '-arm64');
       if (architecture === 'x86' && desktop !== 'macos') recommend(desktop);
     }
-    if (desktop && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
-      navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness']).then(function (device) {
-        if (device.bitness === '64') recommendDesktop(device.architecture);
-      }).catch(function () { /* Keep the package chooser when architecture is unavailable. */ });
-    } else if (/\b(?:arm64|aarch64)\b/i.test(agent)) {
-      recommendDesktop('arm');
-    } else if (/\b(?:x64|x86_64|WOW64)\b/i.test(agent)) {
-      recommendDesktop('x86');
+    function fallbackArchitecture() {
+      var platform = agent + ' ' + navigator.platform;
+      if (/\b(?:arm64|aarch64)\b/i.test(platform)) recommendDesktop('arm');
+      else if (/\b(?:x64|x86_64|amd64|WOW64)\b/i.test(platform)) recommendDesktop('x86');
+    }
+    if (desktop && hints && hints.getHighEntropyValues) {
+      hints.getHighEntropyValues(['architecture', 'bitness']).then(function (device) {
+        if (!device.architecture || !device.bitness) fallbackArchitecture();
+        else if (device.bitness === '64') recommendDesktop(device.architecture);
+      }, fallbackArchitecture);
+    } else {
+      fallbackArchitecture();
     }
   }
 

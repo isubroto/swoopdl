@@ -186,11 +186,18 @@ async fn process_audio(args: AudioArgs, metadata_only: bool, json: bool) -> anyh
 
 #[derive(Subcommand)]
 enum Music {
-    /// Rank a saved provider response against one track.
+    /// Rank a saved response or search live with --audio.
     Match {
         input: String,
-        provider: String,
-        file: PathBuf,
+        #[arg(required_unless_present = "audio")]
+        provider: Option<String>,
+        #[arg(required_unless_present = "audio")]
+        file: Option<PathBuf>,
+        /// Search live providers in order (currently youtube-music).
+        #[arg(long, value_delimiter = ',', num_args = 1.., conflicts_with_all = ["provider", "file", "isrc"])]
+        audio: Vec<String>,
+        #[arg(long, requires = "audio")]
+        search_query: Option<String>,
         #[arg(long)]
         isrc: bool,
         #[arg(long)]
@@ -718,12 +725,35 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                     input,
                     provider,
                     file,
+                    audio,
+                    search_query,
                     isrc,
                     only_verified_results,
                     dont_filter_results,
                 } => {
                     let songs = sdl_music::catalog::load(&input, false).await?;
                     anyhow::ensure!(songs.len() == 1, "Select exactly one track");
+                    if !audio.is_empty() {
+                        let options = sdl_music::matching::SearchOptions {
+                            search_query: search_query.as_deref(),
+                            only_verified_results,
+                            dont_filter_results,
+                        };
+                        let found = sdl_music::matching::find(&songs[0], &audio, &options)
+                            .await?
+                            .context("No matching track")?;
+                        if json {
+                            emit(json!(found));
+                        } else {
+                            println!(
+                                "{}  {}  {:.2}",
+                                found.url, found.candidate.name, found.score
+                            );
+                        }
+                        return Ok(());
+                    }
+                    let provider = provider.context("Missing saved provider")?;
+                    let file = file.context("Missing provider response file")?;
                     let data = serde_json::from_reader(std::io::BufReader::new(
                         std::fs::File::open(file)?,
                     ))?;
@@ -1930,6 +1960,77 @@ mod tests {
         assert_eq!(headers["user-agent"], "CLI");
         assert_eq!(headers["x-test"], "own");
         assert_eq!(options.max_connections, 4);
+    }
+
+    #[test]
+    fn spotify_match_modes() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                ["sdl", "music", "match", "track.json"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        assert!(parse(&["youtube-music", "saved.json", "--isrc"]).is_ok());
+        assert!(
+            parse(&[
+                "--audio",
+                "youtube-music",
+                "--search-query",
+                "{title}",
+                "--json"
+            ])
+            .is_ok()
+        );
+        assert!(parse(&["youtube-music"]).is_err());
+        assert!(parse(&["--audio", "youtube-music", "--isrc"]).is_err());
+        assert!(parse(&["youtube-music", "saved.json", "--audio", "youtube-music"]).is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires live YouTube Music access"]
+    async fn spotify_live_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("track.json");
+        let data: serde_json::Value =
+            serde_json::from_str(include_str!("../../music/tests/fixtures/reference.json"))
+                .unwrap();
+        std::fs::write(&input, json!([data["searches"][0]["song"]]).to_string()).unwrap();
+        let cli = Cli::try_parse_from([
+            "sdl",
+            "music",
+            "match",
+            input.to_str().unwrap(),
+            "--audio",
+            "youtube-music",
+            "--json",
+        ])
+        .unwrap();
+        run(cli.cmd, cli.json, None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn spotify_saved_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("track.json");
+        let file = dir.path().join("results.json");
+        let data: serde_json::Value =
+            serde_json::from_str(include_str!("../../music/tests/fixtures/reference.json"))
+                .unwrap();
+        let case = &data["searches"][2];
+        std::fs::write(&input, json!([case["song"]]).to_string()).unwrap();
+        std::fs::write(&file, case["rows"].to_string()).unwrap();
+        let cli = Cli::try_parse_from([
+            "sdl",
+            "music",
+            "match",
+            input.to_str().unwrap(),
+            "youtube-music",
+            file.to_str().unwrap(),
+            "--json",
+        ])
+        .unwrap();
+        run(cli.cmd, cli.json, None).await.unwrap();
     }
 
     #[test]

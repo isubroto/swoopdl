@@ -1,5 +1,7 @@
-//! Compare supplied catalog entries locally.
+//! Local scoring and opt-in provider matching.
+mod search;
 use crate::{Song, metadata, text};
+pub use search::{Match, SearchOptions, find, find_with};
 
 pub fn similarity(a: &Song, b: &Song) -> f64 {
     let key = |s: &Song| text::slugify(&metadata::title(s));
@@ -98,6 +100,10 @@ fn artist_score(artists: &[String], row: &Candidate, title: &str) -> f64 {
 }
 
 pub fn score(song: &Song, row: &Candidate, isrc: bool) -> Option<f64> {
+    score_with_query(song, row, isrc, None)
+}
+
+fn score_with_query(song: &Song, row: &Candidate, isrc: bool, query: Option<&str>) -> Option<f64> {
     let name = slugify(&song.name);
     let title = slugify(&row.name);
     let flat = title.replace('-', "");
@@ -118,7 +124,7 @@ pub fn score(song: &Song, row: &Candidate, isrc: bool) -> Option<f64> {
         let reference = if row.verified {
             name.clone()
         } else {
-            slugify(&metadata::title(song))
+            query.map_or_else(|| slugify(&metadata::title(song)), slugify)
         };
         let result = fill(title, &reference, &artists);
         let reference = fill(reference, &result, &artists);
@@ -181,9 +187,13 @@ pub fn best<'a>(
     {
         return Some((only, 100.));
     }
-    let mut ranked: Vec<_> = eligible
+    let ranked: Vec<_> = eligible
         .filter_map(|r| Some((r, score(song, r, isrc)?)))
         .collect();
+    select(ranked, isrc)
+}
+
+fn select(mut ranked: Vec<(&Candidate, f64)>, isrc: bool) -> Option<(&Candidate, f64)> {
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
     let top = *ranked.first()?;
     ranked.retain(|r| top.1 - r.1 <= 8.);

@@ -21,6 +21,7 @@ pub enum Filter {
 pub type ProviderFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
 pub trait SearchProvider: Send + Sync {
+    fn watch_url(&self, row: &Candidate) -> String;
     fn search<'a>(&'a self, query: &'a str, filter: Filter) -> ProviderFuture<'a, Vec<Candidate>>;
     fn views<'a>(&'a self, id: &'a str) -> ProviderFuture<'a, u64>;
 }

@@ -76,6 +76,10 @@ async fn post(
 }
 
 impl SearchProvider for YouTubeMusic {
+    fn watch_url(&self, row: &Candidate) -> String {
+        watch_url(row)
+    }
+
     fn search<'a>(&'a self, query: &'a str, filter: Filter) -> ProviderFuture<'a, Vec<Candidate>> {
         Box::pin(async move {
             ensure!(!query.trim().is_empty(), "Missing YouTube Music query");

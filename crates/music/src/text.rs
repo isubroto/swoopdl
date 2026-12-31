@@ -19,23 +19,41 @@ pub fn filename(song: &Song, options: &Options) -> String {
         .join("/")
 }
 
-fn component(song: &Song, options: &Options, template: &str) -> String {
+pub(crate) fn search_query(song: &Song, template: &str) -> crate::Result<String> {
+    anyhow::ensure!(
+        !template.contains("{output-ext}"),
+        "No output extension in a search query"
+    );
+    let (query, expanded) = expand(song, None, template);
+    if expanded {
+        Ok(query)
+    } else {
+        Ok(format!(
+            "{} - {}{template}",
+            song.artists.first().map_or("", String::as_str),
+            song.name
+        ))
+    }
+}
+
+fn expand(song: &Song, format: Option<&str>, template: &str) -> (String, bool) {
     let field = |key: &str| match song.fields.get(key) {
         Some(serde_json::Value::String(s)) => s.clone(),
         Some(serde_json::Value::Number(n)) => n.to_string(),
         _ => String::new(),
     };
     let mut output = String::new();
+    let mut expanded = false;
     for part in template.split_inclusive('}') {
         let Some((prefix, key)) = part.strip_suffix('}').and_then(|s| s.rsplit_once('{')) else {
             output.push_str(part);
             continue;
         };
         let value = match key {
-            "artists" => song.artists.join(", "),
-            "artist" => song.artists.first().cloned().unwrap_or_default(),
+            "artists" if format.is_some() => song.artists.join(", "),
+            "artist" | "artists" => song.artists.first().cloned().unwrap_or_default(),
             "title" => song.name.clone(),
-            "output-ext" => options.format.clone(),
+            "output-ext" => format.unwrap_or_default().into(),
             "track-id" => crate::catalog::track_id(&song.url)
                 .unwrap_or_default()
                 .into(),
@@ -70,9 +88,15 @@ fn component(song: &Song, options: &Options, template: &str) -> String {
                 continue;
             }
         };
+        expanded = true;
         output.push_str(prefix);
         output.push_str(&value);
     }
+    (output, expanded)
+}
+
+fn component(song: &Song, options: &Options, template: &str) -> String {
+    let (output, _) = expand(song, Some(&options.format), template);
     let mut output = sanitize(&output);
     // spotDL trims leading dots from the assembled component, including the extension.
     if output.starts_with('.') && output != ".spotdl" {

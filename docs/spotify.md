@@ -69,9 +69,15 @@ Use a token with `user-library-read` for saved tracks. Prefix searches with `sea
 swoopdl-cli music url "search:artist title" --json
 swoopdl-cli music save saved --output saved.spotdl
 swoopdl-cli music match track.json youtube-music candidates.json --only-verified-results --json
+swoopdl-cli music match track.json --audio youtube-music --json
+swoopdl-cli music match track.json --audio youtube-music --search-query "{artist} - {title} live"
 ```
 
-`match` ranks a saved provider response for a single track with duration. Pass `--isrc` for results of an ISRC lookup. `--dont-filter-results` selects the first eligible candidate. Matching uses artist, title, duration, album, explicit status and available views. It does not perform a live media search. The reference cases come from spotDL 58ced9af. Two intentional normalization differences are `dont-stop` for “Don't Stop” and Hepburn romanization for Japanese text.
+`match` takes a single track with duration. Supplying a provider and a response file ranks saved candidates locally. Use `--isrc` for a saved ISRC lookup. This mode keeps its original output.
+
+With `--audio youtube-music`, Swoopdl sends the track's ISRC when available, then searches songs and videos as needed. The default query uses all artists and the title in lowercase. A custom `--search-query` skips the ISRC lookup. In custom queries, `{artists}` and `{artist}` both use the first artist. The command returns the selected watch URL without downloading audio. YouTube Music is the only live provider currently available.
+
+`--only-verified-results` removes unverified candidates from each search. `--dont-filter-results` selects the first eligible normal result after checking ISRC matches. Otherwise matching uses artist, title, duration, album, explicit status and views. Live search requests missing view counts for close matches. An unavailable count contributes zero. The reference cases come from spotDL 58ced9af. Two intentional normalization differences are `dont-stop` for “Don't Stop” and Hepburn romanization for Japanese text.
 
 ## Convert local files
 

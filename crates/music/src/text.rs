@@ -74,6 +74,10 @@ fn component(song: &Song, options: &Options, template: &str) -> String {
         output.push_str(&value);
     }
     let mut output = sanitize(&output);
+    // spotDL trims leading dots from the assembled component, including the extension.
+    if output.starts_with('.') && output != ".spotdl" {
+        output = output.trim_start_matches('.').to_owned();
+    }
     if options.restrict {
         output = deunicode::deunicode(&output)
             .chars()

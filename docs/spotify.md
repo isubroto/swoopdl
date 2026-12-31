@@ -96,6 +96,16 @@ For album folders, use `--output "{artist}/{album}/{title}.{output-ext}"`. Only 
 
 With `--bitrate auto`, matching formats copy the audio stream. For lossy transcoding, Swoopdl reads the first audio stream’s bitrate with FFprobe beside FFmpeg. It falls back to 128k when unavailable. Conversion caps are 320k for MP3 and Vorbis, 510k for Opus and 512k for AAC.
 
+## Offline spotDL comparison
+
+Run `cargo test --offline -p sdl-music --test reference` with dependencies cached. The tests compare scores within `1e-6` and reconstruct the winning YouTube URL from the selected ID and verification flag. To regenerate the data, place spotDL revision `58ced9af` in `.tmp/spotdl-ref` and run the command at the top of `crates/music/tests/reference.py`.
+
+The generator replays spotDL's recorded YouTube Music searches and keeps public fields from the first page. The songs page was empty. Synthetic song results cover multiple artists, equal views and ISRC ties. Both rankers use integer view counts from the fixture, with unavailable counts treated as zero. Live view lookups can change the winner.
+
+The video `Ux1ZvsjNb5M` has emoji around the artist and title. Swoopdl rejects this candidate while spotDL scores it 100. The test checks both outcomes explicitly. The winning URL still matches.
+
+The FFmpeg fixtures record spotDL's arguments with portable paths. Tests compare encoder choices. Swoopdl uses its own progress, metadata and stream-copy options. For example, spotDL copies WebM audio to Opus when no bitrate is specified. Local conversion re-encodes that pair because the extensions differ.
+
 ## Remote access
 
 The MCP tool `spotify_tracks` accepts a public Spotify URL and optional `skip_explicit`. The paired web page exports JSON when you submit a Spotify link. Both use public embeds only, including when the desktop has a token. Neither accepts local catalog paths, saved tracks or search queries.

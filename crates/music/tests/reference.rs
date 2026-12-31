@@ -1,4 +1,4 @@
-use sdl_music::{Song, matching, providers, text};
+use sdl_music::{Options, Song, matching, providers, text};
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
@@ -17,12 +17,79 @@ fn spotify_reference_scores() {
             .iter()
             .map(|v| json!({"name":v}))
             .collect();
-        let candidate=providers::ytmusic::parse(&json!({"title":r["name"],"videoId":r["result_id"],"duration_seconds":r["duration"],"artists":artists,"album":{"name":r["album"]},"resultType":"song"})).unwrap();
-        match (matching::score(&song, &candidate, false), pair[1].as_f64()) {
-            (None, None) => {}
-            (Some(actual), Some(expected)) if (actual - expected).abs() < 1e-6 => {}
-            result => panic!("{candidate:?}: {result:?}"),
+        let candidate = providers::ytmusic::parse(&json!({
+            "title":r["name"], "videoId":r["result_id"], "duration_seconds":r["duration"],
+            "artists":artists, "album":{"name":r["album"]}, "resultType":"song",
+            "isExplicit":r["explicit"]
+        }))
+        .unwrap();
+        check_score(
+            matching::score(&song, &candidate, false),
+            &pair[1],
+            r,
+            &candidate.result_id,
+        );
+    }
+}
+
+#[test]
+fn spotify_reference_filenames() {
+    let data = fixture();
+    let mut song: Song = serde_json::from_value(data["song"].clone()).unwrap();
+    let opts = Options {
+        output: "{title}.{output-ext}".into(),
+        ..Default::default()
+    };
+    for pair in data["filenames"].as_array().unwrap() {
+        song.name = pair[0].as_str().unwrap().into();
+        assert_eq!(text::filename(&song, &opts), pair[1], "{}", song.name);
+    }
+}
+
+fn check_score(actual: Option<f64>, expected: &Value, label: &Value, id: &str) {
+    match (actual, expected.as_f64()) {
+        (None, None) if expected.is_null() => {}
+        (Some(a), Some(b)) if (a - b).abs() <= 1e-6 => {}
+        _ => panic!("{label} {id}: got {actual:?}, expected {expected}"),
+    }
+}
+
+#[test]
+fn spotify_reference_searches() {
+    for case in fixture()["searches"].as_array().unwrap() {
+        let label = &case["label"];
+        let song: Song = serde_json::from_value(case["song"].clone()).unwrap();
+        let isrc = case["isrc"].as_bool().unwrap();
+        let rows = providers::parse("youtube-music", &case["rows"]).unwrap();
+        let expected = case["scores"].as_array().unwrap();
+        assert_eq!(rows.len(), expected.len(), "{label}");
+        for (row, pair) in rows.iter().zip(expected) {
+            assert_eq!(row.result_id, pair[0], "{label}");
+            // Known emoji normalization difference documented in docs/spotify.md.
+            if label == "videos" && row.result_id == "Ux1ZvsjNb5M" {
+                assert_eq!(pair[1].as_f64(), Some(100.0));
+                assert_eq!(matching::score(&song, row, isrc), None);
+                continue;
+            }
+            check_score(
+                matching::score(&song, row, isrc),
+                &pair[1],
+                label,
+                &row.result_id,
+            );
         }
+        let winner = matching::best(&song, &rows, isrc, false, true);
+        let url = winner.map(|(row, _)| {
+            let host = if row.verified { "music" } else { "www" };
+            format!("https://{host}.youtube.com/watch?v={}", row.result_id)
+        });
+        assert_eq!(json!(url), case["url"], "{label}");
+        check_score(
+            winner.map(|(_, score)| score),
+            &case["score"],
+            label,
+            "winner",
+        );
     }
 }
 

@@ -321,6 +321,13 @@ impl Job {
             tracks.len() <= 1 || (self.cover.is_none() && self.lyrics.is_none()),
             "Cover and lyrics require a single track"
         );
+        ensure!(
+            self.opts.output.split(['/', '\\']).all(|part| {
+                !matches!(part.trim(), "" | "." | "..")
+                    && !matches!(part.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..])
+            }),
+            "Invalid output filename or extension"
+        );
         std::fs::create_dir_all(&self.directory)?;
         let mut names = HashSet::new();
         let mut jobs = JoinSet::new();
@@ -332,14 +339,24 @@ impl Job {
                 continue;
             }
             let name = text::filename(&song, opts);
-            ensure!(
-                name.ends_with(&format!(".{}", opts.format))
-                    && !name.contains('\0')
-                    && name.split('/').all(|part| !part.is_empty()
-                        && !part.starts_with('.')
-                        && !part.contains([':', '\\'])),
-                "Invalid output filename or extension"
-            );
+            if !name.ends_with(&format!(".{}", opts.format))
+                || name.contains('\0')
+                || name.split('/').any(|part| {
+                    part.is_empty() || part.starts_with('.') || part.contains([':', '\\'])
+                })
+            {
+                results.push((
+                    index,
+                    Outcome {
+                        url: song.url,
+                        path: PathBuf::new(),
+                        skipped: false,
+                        skip_reason: None,
+                        error: Some("Invalid output filename or extension".into()),
+                    },
+                ));
+                continue;
+            }
             let path = shared.0.directory.join(&name);
             let unique = names.insert(name.to_lowercase());
             if jobs.len() >= opts.threads {
@@ -380,6 +397,32 @@ impl Job {
 mod tests {
     use super::*;
     #[test]
+    fn spotdl_encoder_choices() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../music/tests/fixtures/reference.json"))
+                .unwrap();
+        for case in fixture["ffmpeg"].as_array().unwrap() {
+            let format = case["format"].as_str().unwrap();
+            let args = case["args"].as_array().unwrap();
+            let encoder = args
+                .windows(2)
+                .find(|pair| pair[0] == "-c:a" || pair[0] == "-codec:a")
+                .unwrap()[1]
+                .as_str()
+                .unwrap();
+            if encoder == "copy" {
+                // Local conversion has a separate stream-copy policy.
+                assert!(matches!(
+                    (case["source"].as_str().unwrap(), format),
+                    ("webm", "opus") | ("m4a", "m4a")
+                ));
+            } else {
+                assert_eq!(codec(format).unwrap(), encoder);
+            }
+        }
+    }
+
+    #[test]
     fn auto_uses_source_rate() {
         assert_eq!(auto_rate("mp3", Some(192999)), "192k");
         assert_eq!(auto_rate("mp3", None), "128k");
@@ -416,7 +459,26 @@ mod tests {
             .unwrap();
         assert_eq!(rows[0].skip_reason, Some("skipped (already exists)"));
         assert_eq!(rows[1].skip_reason, Some("skipped (duplicate output path)"));
-        for template in ["../{title}.mp3", "/{title}.mp3", "Artist/../{title}.mp3"] {
+        let mut dots = song.clone();
+        dots.name = "...".into();
+        let rows = job("{title}.{output-ext}")
+            .run(tool.clone(), vec![dots, song.clone()])
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(!rows[0].skipped);
+        assert_eq!(
+            rows[0].error.as_deref(),
+            Some("Invalid output filename or extension")
+        );
+        assert_eq!(rows[1].skip_reason, Some("skipped (already exists)"));
+        for template in [
+            "../{title}.mp3",
+            "/{title}.mp3",
+            "Artist/../{title}.mp3",
+            "./{title}.mp3",
+            r"C:\{title}.mp3",
+        ] {
             assert!(
                 job(template)
                     .run(tool.clone(), vec![song.clone()])
@@ -455,6 +517,27 @@ mod tests {
                 .success()
         );
         let song:Song=serde_json::from_value(serde_json::json!({"name":"Test title","isrc":"USABC1234567","artists":["Example"],"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp","explicit":false})).unwrap();
+        let mut ready = song.clone();
+        ready.name = "...Ready For It?".into();
+        std::fs::copy(&source, dir.path().join("3n3Ppam7vgaVa1iaRUc9Lp.wav")).unwrap();
+        let batch = Job {
+            source: dir.path().into(),
+            directory: dir.path().into(),
+            opts: Options {
+                output: "{title}.{output-ext}".into(),
+                ..Default::default()
+            },
+            metadata_only: false,
+            cover: None,
+            lyrics: None,
+        };
+        let mut dots = song.clone();
+        dots.name = "...".into();
+        let rows = batch.run(tool.clone(), vec![dots, ready]).await.unwrap();
+        assert!(rows[0].error.is_some());
+        assert_eq!(rows[1].error, None);
+        assert!(dir.path().join("Ready For It.mp3").is_file());
+
         let cover = dir.path().join("cover.png");
         assert!(
             std::process::Command::new(&tool.exe)

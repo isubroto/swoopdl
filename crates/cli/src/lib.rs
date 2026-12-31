@@ -123,9 +123,19 @@ struct AudioArgs {
     /// Local JPEG or PNG.
     #[arg(long)]
     cover: Option<PathBuf>,
-    /// Local text or lyrics provider file.
+    /// Local file or ordered providers (genius, azlyrics, musixmatch, synced).
+    #[arg(long, num_args=1..)]
+    lyrics: Vec<PathBuf>,
+    #[arg(long, conflicts_with = "cover")]
+    skip_album_art: bool,
     #[arg(long)]
-    lyrics: Option<PathBuf>,
+    genius_access_token: Option<String>,
+    /// Retag existing outputs without downloading them again.
+    #[arg(long)]
+    force_update_metadata: bool,
+    /// Prefer metadata from the downloaded source for tags.
+    #[arg(long)]
+    ytm_data: bool,
     #[arg(long, requires = "lyrics")]
     lyrics_provider: Option<String>,
     /// Limit output names to ASCII letters, digits, dot, dash and underscore.
@@ -137,8 +147,8 @@ struct AudioArgs {
     /// Write a playlist of successfully rendered local files.
     #[arg(long)]
     m3u: Option<PathBuf>,
-    /// Save supplied timed lyrics alongside the output.
-    #[arg(long, requires = "lyrics")]
+    /// Write an LRC sidecar using supplied or online synchronized lyrics.
+    #[arg(long)]
     generate_lrc: bool,
 }
 
@@ -181,17 +191,45 @@ async fn process_audio(
             .to_ascii_lowercase(),
         _ => "mp3".into(),
     };
-    let mut lyrics = args.lyrics.map(std::fs::read_to_string).transpose()?;
+    let mut providers = Vec::new();
+    let mut lyrics = None;
+    if let [path] = args.lyrics.as_slice()
+        && (path.is_file()
+            || args.lyrics_provider.is_some()
+            || path.components().count() > 1
+            || path.extension().is_some())
+    {
+        lyrics = Some(std::fs::read_to_string(path)?);
+    } else {
+        for name in args
+            .lyrics
+            .iter()
+            .flat_map(|s| s.to_str().unwrap_or_default().split(','))
+        {
+            anyhow::ensure!(
+                sdl_music::lyrics::NAMES.contains(&name) || name == "synced",
+                "Unknown lyrics provider or missing lyrics file"
+            );
+            providers.push(name.to_owned());
+        }
+    }
     if let (Some(provider), Some(raw)) = (args.lyrics_provider, lyrics.as_ref()) {
         lyrics = Some(sdl_music::lyrics::extract(&provider, raw)?);
     }
-    let lrc = if args.generate_lrc {
-        Some(sdl_music::lyrics::extract(
-            "synced",
-            lyrics.as_deref().unwrap_or_default(),
-        )?)
-    } else {
-        None
+    if args.generate_lrc
+        && let Some(raw) = &lyrics
+    {
+        lyrics = Some(sdl_music::lyrics::extract("synced", raw)?);
+    }
+    let settings = sdl_tools::music::Metadata {
+        providers,
+        genius_token: args
+            .genius_access_token
+            .or_else(|| std::env::var("GENIUS_ACCESS_TOKEN").ok()),
+        generate_lrc: args.generate_lrc,
+        force_update: args.force_update_metadata,
+        skip_album_art: args.skip_album_art,
+        ytm_data: args.ytm_data,
     };
     let opts = sdl_music::Options {
         output: args.output,
@@ -216,19 +254,11 @@ async fn process_audio(
     let mut failed = 0;
     let mut completed = Vec::new();
     let mut files = Vec::new();
-    let rows = job.run_installed(tracks.clone()).await?;
-    for (mut row, song) in rows.into_iter().zip(tracks) {
+    let rows = job.run_with_metadata(tracks.clone(), settings).await?;
+    for (row, song) in rows.into_iter().zip(tracks) {
         if !row.skipped && row.error.is_none() {
-            if let Some(lrc) = &lrc
-                && let Err(e) =
-                    sdl_music::lyrics::synced::write(&row.path.with_extension("lrc"), lrc)
-            {
-                row.error = Some(format!("Audio saved, lyrics failed: {e}"));
-            }
-            if row.error.is_none() {
-                files.push(row.path.clone());
-                completed.push(song);
-            }
+            files.push(row.path.clone());
+            completed.push(song);
         }
         if row.error.is_some() {
             failed += 1;
@@ -2189,7 +2219,8 @@ mod tests {
         let playlist = dir.join("saved.m3u");
         let existing = dir.join("Example - Existing.mp3");
         fs::write(&existing, b"original")?;
-        let good = track(3, "Silence", &url);
+        let mut good = track(3, "Silence", &url);
+        good["lyrics"] = json!("[00:00.00]Test annotation");
         fs::write(
             &input,
             json!([
@@ -2211,6 +2242,8 @@ mod tests {
             archive.to_str().unwrap(),
             "--m3u",
             playlist.to_str().unwrap(),
+            "--generate-lrc",
+            "--skip-album-art",
             "--ffmpeg-args",
             "-ar 32000 -ac 1",
             "--threads",
@@ -2225,6 +2258,10 @@ mod tests {
         assert_eq!(result.unwrap_err().to_string(), "1 track(s) failed");
         assert_eq!(fs::read(&existing)?, b"original");
         let saved = dir.join("Example - Silence.mp3");
+        assert_eq!(
+            fs::read_to_string(saved.with_extension("lrc"))?.trim(),
+            "[00:00.00]Test annotation"
+        );
         assert_eq!(fs::read_to_string(archive)?.trim(), good["url"]);
         assert_eq!(
             fs::read_to_string(playlist)?.lines().collect::<Vec<_>>(),

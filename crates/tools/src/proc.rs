@@ -996,6 +996,7 @@ pub fn spawn(mut cmd: Command, name: &str) -> Result<Spawned, ProcError> {
 }
 
 pub(crate) fn spawn_with_stdin(mut cmd: Command, name: &str) -> Result<Spawned, ProcError> {
+    cmd.env_remove("GENIUS_ACCESS_TOKEN");
     with_usable_path(&mut cmd);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]

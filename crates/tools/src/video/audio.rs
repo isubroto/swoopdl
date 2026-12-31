@@ -107,13 +107,36 @@ pub struct Staged {
     _dir: tempfile::TempDir,
     pub path: PathBuf,
     pub bits_per_second: Option<u64>,
+    metadata: serde_json::Value,
+}
+
+impl Staged {
+    pub(crate) fn apply_metadata(&self, song: &mut sdl_music::Song) {
+        let value = |key: &str| self.metadata[key].as_str().filter(|s| !s.trim().is_empty());
+        if let Some(title) = value("track").or_else(|| value("title")) {
+            song.name = title.into();
+        }
+        if let Some(artist) = value("artist").or_else(|| value("uploader")) {
+            song.artists = vec![artist.into()];
+            song.fields.insert("album_artist".into(), artist.into());
+        }
+        for (key, field) in [
+            ("album", "album_name"),
+            ("thumbnail", "cover_url"),
+            ("duration", "duration"),
+        ] {
+            if let Some(v) = self.metadata.get(key).filter(|v| !v.is_null()) {
+                song.fields.insert(field.into(), v.clone());
+            }
+        }
+    }
 }
 
 pub struct Download {
     job: VideoJob,
     dir: Option<tempfile::TempDir>,
     id: String,
-    output: tokio::sync::oneshot::Receiver<(Option<u64>, Option<String>)>,
+    output: tokio::sync::oneshot::Receiver<(Option<u64>, Option<String>, serde_json::Value)>,
 }
 
 impl Download {
@@ -158,6 +181,8 @@ impl Download {
             PROGRESS,
             "--print",
             "before_dl:SDLA %(abr)s",
+            "--print",
+            "before_dl:SDLM %(.{track,title,artist,uploader,album,duration,thumbnail})j",
             "--print",
             "after_move:SDLE %(ext)s",
             "--ffmpeg-location",
@@ -212,19 +237,22 @@ impl Download {
             let mut meter = Meter::new(None);
             let mut bits = None;
             let mut ext = None;
+            let mut metadata = serde_json::Value::Null;
             for line in BufReader::new(stdout)
                 .lines()
                 .map_while(std::result::Result::ok)
             {
                 if let Some(data) = line.strip_prefix("SDLP ") {
                     meter.line(data, &mut progress.lock().unwrap());
+                } else if let Some(data) = line.strip_prefix("SDLM ") {
+                    metadata = serde_json::from_str(data).unwrap_or_default();
                 } else if let Some(data) = line.strip_prefix("SDLA ") {
                     bits = source_bits(data);
                 } else if let Some(data) = line.strip_prefix("SDLE ") {
                     ext = Some(data.to_owned());
                 }
             }
-            let _ = tx.send((bits, ext));
+            let _ = tx.send((bits, ext, metadata));
         });
         Ok(Self {
             job,
@@ -247,7 +275,8 @@ impl Download {
     }
 
     pub async fn finish(mut self) -> Result<Staged> {
-        let (bits_per_second, ext) = (&mut self.output).await.context("yt-dlp output closed")?;
+        let (bits_per_second, ext, metadata) =
+            (&mut self.output).await.context("yt-dlp output closed")?;
         loop {
             let status = self
                 .job
@@ -272,16 +301,14 @@ impl Download {
         );
         let dir = self.dir.take().context("Download stopped")?;
         let path = dir.path().join(format!("{}.{ext}", self.id));
-        let metadata = path.symlink_metadata().context("Missing staged audio")?;
-        ensure!(
-            metadata.is_file() && metadata.len() > 0,
-            "Invalid staged audio"
-        );
+        let stat = path.symlink_metadata().context("Missing staged audio")?;
+        ensure!(stat.is_file() && stat.len() > 0, "Invalid staged audio");
         self.job.child.lock().unwrap().take();
         Ok(Staged {
             _dir: dir,
             path,
             bits_per_second,
+            metadata,
         })
     }
 }
@@ -382,6 +409,7 @@ mod tests {
             )
         };
         let file = tokio::time::timeout(Duration::from_secs(25), start("ok")?.finish()).await??;
+        assert!(file.metadata["title"].is_string());
         assert_eq!(file.path.file_name().unwrap(), "3n3Ppam7vgaVa1iaRUc9Lp.wav");
         assert_eq!(std::fs::read(&file.path)?, std::fs::read(&wav)?);
         let path = file.path.clone();

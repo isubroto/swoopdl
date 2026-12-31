@@ -88,6 +88,18 @@ pub fn parse(html: &str, kind: &str, id: &str, skip: bool) -> Result<Vec<Track>>
                 .collect()
         };
         let mut fields = std::collections::BTreeMap::new();
+        if let Some(url) = row
+            .pointer("/coverArt/sources/0/url")
+            .or_else(|| row.pointer("/visualIdentity/image/0/url"))
+            .or_else(|| {
+                (kind == "album")
+                    .then(|| entity.pointer("/coverArt/sources/0/url"))
+                    .flatten()
+            })
+            .and_then(Value::as_str)
+        {
+            fields.insert("cover_url".into(), json!(url));
+        }
         if let Some(ms) = row["duration"].as_u64() {
             fields.insert("duration".into(), json!(ms / 1000));
         }

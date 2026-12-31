@@ -1,7 +1,9 @@
 //! Local conversion, explicit URL fetches and opt-in provider downloads.
 use crate::video::audio;
+mod metadata;
 use anyhow::{Context, Result, bail, ensure};
 use futures::stream::{FuturesUnordered, StreamExt};
+pub use metadata::Metadata;
 use sdl_music::{Options, Song, matching, text};
 use std::{
     collections::HashSet,
@@ -189,14 +191,16 @@ async fn source_rate(tool: &crate::Installed, input: &Path) -> Option<u64> {
         .exe
         .with_file_name(format!("ffprobe{}", std::env::consts::EXE_SUFFIX));
     let mut cmd = crate::local_media::media_input(&probe, input, true).ok()?;
-    cmd.env_remove("SDL_SPOTIFY_TOKEN").args([
-        "-select_streams",
-        "a:0",
-        "-show_entries",
-        "stream=bit_rate",
-        "-of",
-        "csv=p=0",
-    ]);
+    cmd.env_remove("SDL_SPOTIFY_TOKEN")
+        .env_remove("GENIUS_ACCESS_TOKEN")
+        .args([
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=bit_rate",
+            "-of",
+            "csv=p=0",
+        ]);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -261,13 +265,17 @@ impl Job {
         song: &Song,
         path: &Path,
         extra: &[String],
+        settings: &Metadata,
     ) -> Result<bool> {
         let opts = &self.opts;
         prepare_parent(&self.directory, path)?;
-        if path.try_exists()? && opts.overwrite == "skip" {
+        if path.try_exists()? && opts.overwrite == "skip" && !settings.force_update {
             return Ok(true);
         }
-        let retag = opts.overwrite == "metadata" && path.is_file();
+        let retag = (opts.overwrite == "metadata"
+            || (settings.force_update && opts.overwrite == "skip"))
+            && path.is_file();
+        let mut tagged = song.clone();
         let mut staged = None;
         let input = if retag {
             path.to_owned()
@@ -289,56 +297,41 @@ impl Job {
             };
             let download =
                 audio::Download::start(&yt.exe, &tool.exe, url, song, &opts.format, options)?;
+            tagged
+                .fields
+                .insert("download_url".into(), url.clone().into());
             staged.insert(download.finish().await?).path.clone()
         };
         ensure!(
             retag || !path.exists() || path.canonicalize()? != input.canonicalize()?,
             "Choose a different output path"
         );
+        if settings.ytm_data
+            && let Some(file) = &staged
+        {
+            file.apply_metadata(&mut tagged);
+        }
+        let song = &tagged;
         let temp = tempfile::Builder::new()
             .suffix(&format!(".{}", opts.format))
             .tempfile_in(path.parent().context("Missing output directory")?)?
             .into_temp_path();
         let mut cmd = crate::local_media::ffmpeg_input(tool, &input)?;
-        cmd.env_remove("SDL_SPOTIFY_TOKEN");
-        if let Some(cover) = &self.cover {
-            ensure!(
-                matches!(opts.format.as_str(), "mp3" | "m4a" | "flac"),
-                "Cover art requires mp3, m4a or flac"
-            );
-            ensure!(cover.is_file(), "Cover must be a local JPEG or PNG");
-            cmd.args([
-                "-protocol_whitelist",
-                "file",
-                "-format_whitelist",
-                "png_pipe,jpeg_pipe",
-                "-i",
-            ])
-            .arg(std::path::absolute(cover)?);
+        cmd.env_remove("SDL_SPOTIFY_TOKEN")
+            .env_remove("GENIUS_ACCESS_TOKEN");
+        cmd.args(["-map", "0:a:0"]);
+        if !settings.skip_album_art
+            && self.cover.is_none()
+            && matches!(opts.format.as_str(), "mp3" | "m4a" | "flac")
+        {
             cmd.args([
                 "-map",
-                "0:a:0",
-                "-map",
-                "1:v:0",
+                "0:v:0?",
                 "-c:v",
                 "copy",
                 "-disposition:v:0",
                 "attached_pic",
-                "-metadata:s:v",
-                "comment=Cover (front)",
             ]);
-        } else {
-            cmd.args(["-map", "0:a:0"]);
-            if matches!(opts.format.as_str(), "mp3" | "m4a" | "flac") {
-                cmd.args([
-                    "-map",
-                    "0:v:0?",
-                    "-c:v",
-                    "copy",
-                    "-disposition:v:0",
-                    "attached_pic",
-                ]);
-            }
         }
         let copy = retag
             || self.metadata_only
@@ -378,16 +371,23 @@ impl Job {
                 }
             }
         }
+        let enrich = matches!(self.source, Source::Provider(_))
+            || self.cover.is_some()
+            || self.lyrics.is_some()
+            || settings.generate_lrc
+            || settings.force_update
+            || settings.ytm_data
+            || !settings.providers.is_empty();
         for (tag, value) in tags(song, &opts.id3_separator) {
+            if enrich && matches!(tag, "purl" | "publisher") {
+                continue;
+            }
             let tag = if tag == "ISRC" && opts.format == "mp3" {
                 "TSRC"
             } else {
                 tag
             };
             cmd.arg("-metadata").arg(format!("{tag}={value}"));
-        }
-        if let Some(lyrics) = &self.lyrics {
-            cmd.arg("-metadata").arg(format!("lyrics={lyrics}"));
         }
         if !copy {
             cmd.args(extra);
@@ -408,22 +408,53 @@ impl Job {
             "FFmpeg failed: {}",
             String::from_utf8_lossy(&result.stderr).trim()
         );
+        let mut lrc = None;
+        if enrich {
+            let extras = settings.load(song, self).await?;
+            if settings.generate_lrc {
+                lrc = extras.lrc.clone();
+            }
+            metadata::write(&temp, song, opts, extras, settings.skip_album_art)
+                .context("Writing audio tags")?;
+        }
         if opts.overwrite == "force" || retag {
             temp.persist(path)?;
         } else {
             temp.persist_noclobber(path)?;
         }
+        if let Some(text) = lrc {
+            sdl_music::lyrics::synced::write(&path.with_extension("lrc"), &text)
+                .context("Audio saved, lyrics failed")?;
+        }
         Ok(false)
     }
 
     pub async fn run_installed(self, tracks: Vec<Song>) -> Result<Vec<Outcome>> {
+        self.run_with_metadata(tracks, Metadata::default()).await
+    }
+
+    pub async fn run_with_metadata(
+        self,
+        tracks: Vec<Song>,
+        settings: Metadata,
+    ) -> Result<Vec<Outcome>> {
         let tool = crate::tools_dir()
             .and_then(|dir| crate::ffmpeg::installed(&dir))
             .context("Install FFmpeg in Swoopdl first")?;
-        self.run(tool, tracks).await
+        self.run_inner(tool, tracks, settings).await
     }
 
     pub async fn run(self, tool: crate::Installed, tracks: Vec<Song>) -> Result<Vec<Outcome>> {
+        self.run_inner(tool, tracks, Metadata::default()).await
+    }
+
+    async fn run_inner(
+        self,
+        tool: crate::Installed,
+        tracks: Vec<Song>,
+        settings: Metadata,
+    ) -> Result<Vec<Outcome>> {
+        let settings = &settings;
         codec(&self.opts.format)?;
         ensure!(self.opts.threads > 0, "Threads must be positive");
         ensure!(
@@ -498,7 +529,7 @@ impl Job {
             }
             let render = async move {
                 let result = if unique {
-                    job.render(tool, &song, &path, extra).await
+                    job.render(tool, &song, &path, extra, settings).await
                 } else {
                     Ok(true)
                 };
@@ -711,7 +742,8 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        let song:Song=serde_json::from_value(serde_json::json!({"name":"Test title","isrc":"USABC1234567","artists":["Example"],"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp","explicit":false})).unwrap();
+        let song:Song=serde_json::from_value(serde_json::json!({"name":"Test title","isrc":"USABC1234567","artists":["Example"],"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp","explicit":false,
+            "album_name":"Record","album_artist":"Example","date":"2025-02-03","publisher":"Test label","track_number":2,"tracks_count":5,"disc_number":1,"disc_count":2,"genres":["pop"],"popularity":72,"copyright_text":"Example","download_url":"https://example.org/source"})).unwrap();
         let mut ready = song.clone();
         ready.name = "...Ready For It?".into();
         std::fs::copy(&source, dir.path().join("3n3Ppam7vgaVa1iaRUc9Lp.wav")).unwrap();
@@ -762,11 +794,24 @@ mod tests {
                     ..Default::default()
                 },
                 metadata_only: false,
-                cover: matches!(format, "mp3" | "flac" | "m4a").then(|| cover.clone()),
-                lyrics: Some("Test annotation".into()),
+                cover: Some(cover.clone()),
+                lyrics: Some("[00:00.00]Test annotation".into()),
             };
             let rows = job().run(tool.clone(), vec![song.clone()]).await.unwrap();
             assert_eq!(rows[0].error, None);
+            if let Some(out) = std::env::var_os("SDL_TEST_TAG_DUMP") {
+                std::fs::copy(
+                    &rows[0].path,
+                    Path::new(&out).join(format!("sample.{format}")),
+                )
+                .unwrap();
+                std::fs::copy(&cover, Path::new(&out).join("cover.png")).unwrap();
+                std::fs::write(
+                    Path::new(&out).join("song.json"),
+                    serde_json::to_vec(&song).unwrap(),
+                )
+                .unwrap();
+            }
             assert!(
                 rows[0]
                     .path
@@ -791,7 +836,7 @@ mod tests {
                 "{format}: {}",
                 String::from_utf8_lossy(&info.stderr)
             );
-            if job().cover.is_some() {
+            if format != "wav" {
                 assert!(
                     String::from_utf8_lossy(&info.stderr).contains("attached pic"),
                     "{format}: {}",

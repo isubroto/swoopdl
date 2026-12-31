@@ -1,6 +1,7 @@
 //! Extract text from supplied HTML or synchronized text files.
 pub mod azlyrics;
 pub mod genius;
+pub mod live;
 pub mod musixmatch;
 pub mod synced;
 

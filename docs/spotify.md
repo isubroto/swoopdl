@@ -95,6 +95,22 @@ Use trusted catalogs. A saved `download_url` takes precedence over matching and 
 
 For downloads, `--bitrate auto` uses the source audio bitrate or 128k when missing. `--bitrate disable` leaves bitrate selection to the encoder. Both copy matching audio formats unless you supply encoder settings. With `disable`, provider downloads also copy WebM audio into Opus. `--ffmpeg-args` accepts audio settings such as `-ar`, `-ac`, `-b:a`, `-q:a` and filters such as `-af volume=0.8`. Extra inputs, output paths and scripts are rejected.
 
+## Covers, lyrics and tags
+
+Provider downloads use the catalog's saved lyrics and fetch JPEG or PNG covers up to 8 MiB from supported Spotify and YouTube image hosts. Use `--skip-album-art` to omit covers. Use `--cover front.jpg` for one local image. A missing remote cover or lyrics result does not stop conversion.
+
+```text
+swoopdl-cli music download tracks.spotdl --lyrics synced genius azlyrics musixmatch --generate-lrc
+swoopdl-cli music download tracks.spotdl --force-update-metadata --skip-album-art
+swoopdl-cli music fetch track.json --url "https://example.org/recording.wav" --ytm-data
+```
+
+Live lyrics searches are opt-in. Providers receive the title and artist. Swoopdl tries the named providers in order. Genius requires your own `GENIUS_ACCESS_TOKEN` or `--genius-access-token`. Prefer the environment variable to keep the token out of shell history. The synced provider uses LRCLIB. `--generate-lrc` writes a sidecar when timed lyrics are available and can query LRCLIB when timing is missing. Existing sidecars are protected against replacement.
+
+`--force-update-metadata` retags an existing output under the default skip policy. Archive filtering still applies. `--ytm-data` prefers the downloaded source's available tag fields. The catalog still determines the output path, and retagging an existing file does not download a new source.
+
+The format comparison uses generated silence, a solid-color cover and a timed test line. Set `SDL_TEST_FFMPEG` to FFmpeg's executable path and run `uv run --no-project --with .tmp/spotdl-ref crates/tools/tests/tag_parity.py` from the repository root.
+
 ## Fetch one audio URL
 
 Use `music fetch` with a single catalog track and an explicit HTTP or HTTPS URL you have permission to download. Install yt-dlp and FFmpeg in Swoopdl. For YouTube, install Deno 2.3+ or Node.js 22+.
@@ -118,7 +134,7 @@ swoopdl-cli music convert saved.spotdl --source originals --directory out --thre
 swoopdl-cli music sync saved --previous saved.spotdl --output next.spotdl --source originals --directory out --json
 ```
 
-`download --source` keeps the existing local `convert` behavior. No provider audio is fetched in this mode. Supported output formats are MP3, FLAC, M4A, Ogg Vorbis, Opus and WAV. `meta` copies the audio stream. Set `--format` for metadata batches and choose a compatible container. Cover art accepts a local JPEG or PNG for MP3, FLAC and M4A. Lyrics come from a local text file or a saved provider page selected with `--lyrics-provider`. Cover and lyrics options require a single track.
+`download --source` keeps the existing local `convert` behavior. No provider audio is fetched in this mode. Supported output formats are MP3, FLAC, M4A, Ogg Vorbis, Opus and WAV. `meta` copies the audio stream. Set `--format` for metadata batches and choose a compatible container. All six formats support JPEG or PNG covers. Local cover and lyric files require one track. Use `--lyrics-provider` to extract text from a saved provider page.
 
 Use `--directory` for folders. `--output` is a filename template, defaulting to `{artists} - {title}.{output-ext}`. Other fields include `{artist}`, `{album}`, `{album-artist}`, `{genre}`, `{disc-number}`, `{disc-count}`, `{duration}`, `{year}`, `{original-date}`, `{track-number}`, `{tracks-count}`, `{isrc}`, `{track-id}`, `{publisher}`, `{list-length}`, `{list-position}` and `{list-name}`. Missing fields become empty strings. Use `--restrict` to keep filenames in ASCII.
 

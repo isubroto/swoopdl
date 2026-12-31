@@ -1,4 +1,5 @@
-//! Process only explicitly selected local files. Catalog fields never select input paths.
+//! Process selected local files or one explicit remote URL. Catalog fields never select input paths.
+use crate::video::audio;
 use anyhow::{Context, Result, bail, ensure};
 use sdl_music::{Options, Song, text};
 use std::{
@@ -24,6 +25,11 @@ pub struct Outcome {
     pub skipped: bool,
     pub skip_reason: Option<&'static str>,
     pub error: Option<String>,
+}
+
+pub struct RemoteAudio {
+    pub url: String,
+    pub options: audio::Options,
 }
 
 fn codec(format: &str) -> Result<&'static str> {
@@ -172,15 +178,35 @@ impl Job {
         bail!("No local audio for {id}")
     }
 
-    async fn render(&self, tool: &crate::Installed, song: &Song, path: &Path) -> Result<bool> {
+    async fn render(
+        &self,
+        tool: &crate::Installed,
+        song: &Song,
+        path: &Path,
+        remote: Option<&RemoteAudio>,
+    ) -> Result<bool> {
         let opts = &self.opts;
         prepare_parent(&self.directory, path)?;
         if path.try_exists()? && opts.overwrite == "skip" {
             return Ok(true);
         }
         let retag = opts.overwrite == "metadata" && path.is_file();
+        let mut staged = None;
         let input = if retag {
             path.to_owned()
+        } else if let Some(remote) = remote {
+            let yt = crate::tools_dir()
+                .and_then(|dir| crate::installed(&dir))
+                .context("Install yt-dlp in Swoopdl first")?;
+            let download = audio::Download::start(
+                &yt.exe,
+                &tool.exe,
+                &remote.url,
+                song,
+                &opts.format,
+                &remote.options,
+            )?;
+            staged.insert(download.finish().await?).path.clone()
         } else {
             self.source_for(song)?
         };
@@ -248,8 +274,11 @@ impl Job {
                 match opts.bitrate.as_str() {
                     "disable" => {}
                     "auto" => {
-                        cmd.arg("-b:a")
-                            .arg(auto_rate(&opts.format, source_rate(tool, &input).await));
+                        let bits = match staged.as_ref().and_then(|file| file.bits_per_second) {
+                            Some(rate) => Some(rate),
+                            None => source_rate(tool, &input).await,
+                        };
+                        cmd.arg("-b:a").arg(auto_rate(&opts.format, bits));
                     }
                     q if q.len() == 1 && q.as_bytes()[0].is_ascii_digit() => {
                         cmd.args(["-q:a", q]);
@@ -300,23 +329,47 @@ impl Job {
     }
 
     pub async fn run_installed(self, tracks: Vec<Song>) -> Result<Vec<Outcome>> {
+        self.run_with_source(tracks, None).await
+    }
+
+    pub async fn run_with_source(
+        self,
+        tracks: Vec<Song>,
+        remote: Option<RemoteAudio>,
+    ) -> Result<Vec<Outcome>> {
         let tool = crate::tools_dir()
             .and_then(|dir| crate::ffmpeg::installed(&dir))
             .context("Install FFmpeg in Swoopdl first")?;
-        self.run(tool, tracks).await
+        self.run_inner(tool, tracks, remote).await
     }
 
     pub async fn run(self, tool: crate::Installed, tracks: Vec<Song>) -> Result<Vec<Outcome>> {
+        self.run_inner(tool, tracks, None).await
+    }
+
+    async fn run_inner(
+        self,
+        tool: crate::Installed,
+        tracks: Vec<Song>,
+        remote: Option<RemoteAudio>,
+    ) -> Result<Vec<Outcome>> {
         codec(&self.opts.format)?;
         ensure!(self.opts.threads > 0, "Threads must be positive");
         ensure!(
             matches!(self.opts.overwrite.as_str(), "force" | "metadata" | "skip"),
             "Invalid overwrite policy"
         );
-        ensure!(
-            self.source.is_dir() || (self.source.is_file() && tracks.len() == 1),
-            "Select a local file for one track or a directory for a batch"
-        );
+        if remote.is_some() {
+            ensure!(
+                tracks.len() == 1 && !self.metadata_only,
+                "Select one track for an audio URL"
+            );
+        } else {
+            ensure!(
+                self.source.is_dir() || (self.source.is_file() && tracks.len() == 1),
+                "Select a local file for one track or a directory for a batch"
+            );
+        }
         ensure!(
             tracks.len() <= 1 || (self.cover.is_none() && self.lyrics.is_none()),
             "Cover and lyrics require a single track"
@@ -332,7 +385,7 @@ impl Job {
         let mut names = HashSet::new();
         let mut jobs = JoinSet::new();
         let mut results = Vec::new();
-        let shared = Arc::new((self, tool));
+        let shared = Arc::new((self, tool, remote));
         for (index, song) in tracks.into_iter().enumerate() {
             let opts = &shared.0.opts;
             if opts.skip_explicit && song.explicit {
@@ -363,9 +416,13 @@ impl Job {
                 results.push(jobs.join_next().await.context("Missing job")??);
             }
             let shared = shared.clone();
-            jobs.spawn(async move {
+            let direct = shared.2.is_some();
+            let render = async move {
                 let result = if unique {
-                    shared.0.render(&shared.1, &song, &path).await
+                    shared
+                        .0
+                        .render(&shared.1, &song, &path, shared.2.as_ref())
+                        .await
                 } else {
                     Ok(true)
                 };
@@ -383,7 +440,13 @@ impl Job {
                         error: result.err().map(|e| e.to_string()),
                     },
                 )
-            });
+            };
+            // Direct downloads must be dropped synchronously on CLI cancellation.
+            if direct {
+                results.push(render.await);
+            } else {
+                jobs.spawn(render);
+            }
         }
         while let Some(job) = jobs.join_next().await {
             results.push(job?);

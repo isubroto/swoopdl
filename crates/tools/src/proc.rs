@@ -724,6 +724,14 @@ fn js_runtime(dirs: &[PathBuf], home: Option<&Path>) -> Option<(&'static str, Pa
         .or_else(|| program_in(dirs, "bun").map(|p| ("bun", p)))
 }
 
+pub(crate) fn youtube_runtime() -> Option<(&'static str, PathBuf)> {
+    let dirs = usable_dirs(&std::env::var_os("PATH").unwrap_or_default());
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    program_in(&dirs, "deno")
+        .map(|path| ("deno", path))
+        .or_else(|| js_runtime(&dirs, home.as_deref()))
+}
+
 /// The folders of `path` (a PATH value) a helper can walk, in their order (#508): yt-dlp looks
 /// through the PATH folders, and one Windows refused to open ("[WinError 448] The path cannot be
 /// traversed because it contains an untrusted mount point": a junction Redirection Guard

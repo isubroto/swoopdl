@@ -33,12 +33,36 @@ struct Cli {
 }
 
 #[derive(clap::Args)]
-struct AudioArgs {
-    /// Spotify link, saved, search:query, or local catalog.
-    input: String,
+struct LocalAudioArgs {
+    #[command(flatten)]
+    audio: AudioArgs,
     /// Local file or directory of files named by Spotify track ID.
     #[arg(long)]
     source: PathBuf,
+}
+
+#[derive(clap::Args)]
+struct FetchArgs {
+    #[command(flatten)]
+    audio: AudioArgs,
+    /// One media page you have permission to download.
+    #[arg(long)]
+    url: String,
+    #[arg(long)]
+    cookie_file: Option<PathBuf>,
+    #[arg(long)]
+    proxy: Option<String>,
+    #[arg(long)]
+    sponsor_block: bool,
+    /// Quoted yt-dlp network and extractor options.
+    #[arg(long, allow_hyphen_values = true, default_value = "")]
+    yt_dlp_args: String,
+}
+
+#[derive(clap::Args)]
+struct AudioArgs {
+    /// Spotify link, saved, search:query, or local catalog.
+    input: String,
     #[arg(long, default_value = ".")]
     directory: PathBuf,
     #[arg(short, long, default_value = "{artists} - {title}.{output-ext}")]
@@ -77,7 +101,13 @@ struct AudioArgs {
     generate_lrc: bool,
 }
 
-async fn process_audio(args: AudioArgs, metadata_only: bool, json: bool) -> anyhow::Result<()> {
+async fn process_audio(
+    args: AudioArgs,
+    source: PathBuf,
+    remote: Option<sdl_tools::music::RemoteAudio>,
+    metadata_only: bool,
+    json: bool,
+) -> anyhow::Result<()> {
     let mut tracks = sdl_music::catalog::load(&args.input, args.skip_explicit).await?;
     if let Some(path) = &args.archive {
         anyhow::ensure!(
@@ -103,8 +133,7 @@ async fn process_audio(args: AudioArgs, metadata_only: bool, json: bool) -> anyh
     }
     let format = match args.format {
         Some(f) => f,
-        None if metadata_only => args
-            .source
+        None if metadata_only => source
             .extension()
             .and_then(|e| e.to_str())
             .context("Set --format for metadata batches")?
@@ -135,7 +164,7 @@ async fn process_audio(args: AudioArgs, metadata_only: bool, json: bool) -> anyh
         ..Default::default()
     };
     let job = sdl_tools::music::Job {
-        source: args.source,
+        source,
         directory: args.directory,
         opts,
         cover: args.cover,
@@ -145,7 +174,7 @@ async fn process_audio(args: AudioArgs, metadata_only: bool, json: bool) -> anyh
     let mut failed = 0;
     let mut completed = Vec::new();
     let mut files = Vec::new();
-    let rows = job.run_installed(tracks.clone()).await?;
+    let rows = job.run_with_source(tracks.clone(), remote).await?;
     for (mut row, song) in rows.into_iter().zip(tracks) {
         if !row.skipped && row.error.is_none() {
             if let Some(lrc) = &lrc
@@ -208,9 +237,11 @@ enum Music {
 
     /// Convert and tag selected local audio files.
     #[command(visible_alias = "download")]
-    Convert(Box<AudioArgs>),
+    Convert(Box<LocalAudioArgs>),
+    /// Download and convert one explicit URL with a single track's metadata.
+    Fetch(Box<FetchArgs>),
     /// Write a tagged copy of local audio without re-encoding.
-    Meta(Box<AudioArgs>),
+    Meta(Box<LocalAudioArgs>),
 
     /// Normalize a local provider result JSON file. No audio is requested.
     Inspect { provider: String, file: PathBuf },
@@ -717,8 +748,23 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             let (url, skip, output, archive) = match action {
                 Music::Convert(args) | Music::Meta(args) => {
                     return tokio::select! {
-                    result=process_audio(*args,metadata_only,json)=>result,
+                    result=process_audio(args.audio,args.source,None,metadata_only,json)=>result,
                     _=tokio::signal::ctrl_c()=>anyhow::bail!("Cancelled"),
+                    };
+                }
+                Music::Fetch(args) => {
+                    let remote = sdl_tools::music::RemoteAudio {
+                        url: args.url,
+                        options: sdl_tools::video::audio::Options {
+                            cookie_file: args.cookie_file,
+                            proxy: args.proxy,
+                            sponsor_block: args.sponsor_block,
+                            yt_dlp_args: args.yt_dlp_args,
+                        },
+                    };
+                    return tokio::select! {
+                        result = process_audio(args.audio, PathBuf::new(), Some(remote), false, json) => result,
+                        _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
                     };
                 }
                 Music::Match {
@@ -1960,6 +2006,41 @@ mod tests {
         assert_eq!(headers["user-agent"], "CLI");
         assert_eq!(headers["x-test"], "own");
         assert_eq!(options.max_connections, 4);
+    }
+
+    #[test]
+    fn spotify_audio_sources() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(["sdl", "music"].into_iter().chain(args.iter().copied()))
+        };
+        for name in ["convert", "meta", "download"] {
+            assert!(parse(&[name, "tracks.json", "--source", "local"]).is_ok());
+            assert!(parse(&[name, "tracks.json"]).is_err());
+        }
+        let cli = parse(&[
+            "fetch",
+            "track.json",
+            "--url",
+            "https://example.org/audio",
+            "--cookie-file",
+            "jar.txt",
+            "--proxy",
+            "http://localhost:8080",
+            "--sponsor-block",
+            "--yt-dlp-args",
+            "--user-agent 'Example App'",
+            "--format",
+            "opus",
+        ])
+        .unwrap();
+        let Cmd::Music(Music::Fetch(args)) = cli.cmd else {
+            panic!("Expected fetch")
+        };
+        assert!(args.sponsor_block);
+        assert_eq!(args.cookie_file, Some(PathBuf::from("jar.txt")));
+        assert_eq!(args.proxy.as_deref(), Some("http://localhost:8080"));
+        assert_eq!(args.yt_dlp_args, "--user-agent 'Example App'");
+        assert_eq!(args.audio.format.as_deref(), Some("opus"));
     }
 
     #[test]

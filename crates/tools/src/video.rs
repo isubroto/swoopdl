@@ -12,6 +12,7 @@ use crate::proc::{self, ProcError};
 use crate::servers;
 
 mod adaptive;
+pub mod audio;
 mod live;
 mod native;
 pub mod preview;

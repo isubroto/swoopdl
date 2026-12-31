@@ -79,6 +79,18 @@ With `--audio youtube-music`, Swoopdl sends the track's ISRC when available, the
 
 `--only-verified-results` removes unverified candidates from each search. `--dont-filter-results` selects the first eligible normal result after checking ISRC matches. Otherwise matching uses artist, title, duration, album, explicit status and views. Live search requests missing view counts for close matches. An unavailable count contributes zero. The reference cases come from spotDL 58ced9af. Two intentional normalization differences are `dont-stop` for “Don't Stop” and Hepburn romanization for Japanese text.
 
+## Fetch one audio URL
+
+Use `music fetch` with a single catalog track and an explicit HTTP or HTTPS URL you have permission to download. Install yt-dlp and FFmpeg in Swoopdl. For YouTube, install Deno 2.3+ or Node.js 22+.
+
+```text
+swoopdl-cli music fetch track.json --url "https://example.org/recording.wav" --directory out --format mp3 --bitrate auto
+```
+
+The command stages the source in a temporary directory and removes it after conversion or cancellation. Automatic bitrate uses yt-dlp's audio bitrate when available and falls back to FFprobe. Existing outputs are skipped by default.
+
+Use `--cookie-file` for a Netscape cookie file, `--proxy` for a proxy URL, and `--sponsor-block` to remove marked segments. The cookie file is copied into staging to protect the original. `--yt-dlp-args` accepts quoted network and extractor arguments such as `--yt-dlp-args "--limit-rate 2M --force-ipv4"`. Swoopdl rejects extra inputs, output overrides and execution options. Avoid secrets in command arguments because shell history and process listings can expose them.
+
 ## Convert local files
 
 Install or select FFmpeg in Swoopdl. Use files you own or have permission to process. On desktop, choose **Local MP3...** with one track selected and pick its audio file. For multiple tracks, pick a directory containing files named by Spotify track ID, such as `3n3Ppam7vgaVa1iaRUc9Lp.flac`. Then select a destination folder. Existing MP3s are skipped.

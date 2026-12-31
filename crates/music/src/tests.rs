@@ -176,3 +176,21 @@ async fn spotify_library_search_and_artist() {
     assert!(spotify::public_lookup("saved", false).await.is_err());
     assert!(spotify::public_lookup("local.spotdl", false).await.is_err());
 }
+
+#[tokio::test]
+async fn spotify_owned_and_followed_playlists() {
+    for scope in ["owned", "saved"] {
+        let playlists = serde_json::json!({"items":[{"id":"3n3Ppam7vgaVa1iaRUc9Lp","owner":{"id":"me"}},{"id":"1111111111111111111111","owner":{"id":"other"}}],"next":null});
+        let base = server(vec![
+            (200, r#"{"id":"me"}"#.into()),
+            (200, playlists.to_string()),
+            (
+                200,
+                format!(r#"{{"items":[{{"track":{TRACK}}}],"next":null}}"#),
+            ),
+        ])
+        .await;
+        let url = base.join(&format!("/v1/me/playlists#{scope}")).unwrap();
+        assert_eq!(collect(url, "test", false).await.unwrap().len(), 1);
+    }
+}

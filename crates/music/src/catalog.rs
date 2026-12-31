@@ -61,9 +61,12 @@ pub fn read(path: &Path) -> Result<Vec<Song>> {
 
 /// Load local files only for explicitly selected input. Web links always use the API.
 pub async fn load(input: &str, skip_explicit: bool) -> Result<Vec<Song>> {
-    if input.contains("://") || !is_catalog(Path::new(input)) {
-        return crate::lookup(input, skip_explicit).await;
-    }
+    crate::spotify::Access::default()
+        .load(input, skip_explicit)
+        .await
+}
+
+pub(crate) async fn local(input: &str, skip_explicit: bool) -> Result<Vec<Song>> {
     let path = input.to_owned();
     tokio::task::spawn_blocking(move || {
         let mut tracks = read(Path::new(&path))?;

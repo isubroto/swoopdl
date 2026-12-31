@@ -1,4 +1,4 @@
-use crate::{Event, Options, Track, m3u, query, spotify};
+use crate::{Event, Options, Track, m3u, spotify};
 use anyhow::{Result, ensure};
 use std::path::Path;
 
@@ -19,22 +19,10 @@ pub async fn lookup_with(
     options: &Options,
     mut notify: impl FnMut(Event),
 ) -> Result<Vec<Track>> {
-    let path = match input.trim() {
-        "saved" => "me/tracks".to_owned(),
-        text if text.starts_with("search:") => {
-            let q = text[7..].trim();
-            ensure!(!q.is_empty(), "Missing search text");
-            let params = url::form_urlencoded::Serializer::new(String::new())
-                .append_pair("type", "track")
-                .append_pair("limit", "10")
-                .append_pair("q", q)
-                .finish();
-            format!("search?{params}")
-        }
-        _ => query::resource(input)?,
-    };
     notify(Event::Started);
-    let result = spotify::fetch(&path, options.skip_explicit).await;
+    let result = spotify::Access::default()
+        .lookup(input, options.skip_explicit)
+        .await;
     notify(match &result {
         Ok(rows) => Event::Loaded(rows.len()),
         Err(_) => Event::Failed,

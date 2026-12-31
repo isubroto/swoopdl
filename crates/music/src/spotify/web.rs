@@ -28,14 +28,18 @@ pub(super) async fn fetch(path: &str, skip: bool) -> Result<Vec<Track>> {
     parse(html, kind, id, skip)
 }
 
-pub fn parse(html: &str, kind: &str, id: &str, skip: bool) -> Result<Vec<Track>> {
+pub(super) fn state(html: &str) -> Result<Value> {
     let doc = Html::parse_document(html);
     let selector = Selector::parse("script#__NEXT_DATA__").unwrap();
     let script = doc
         .select(&selector)
         .next()
         .context("Spotify embed unavailable. Try SDL_SPOTIFY_TOKEN")?;
-    let state: Value = serde_json::from_str(&script.text().collect::<String>())?;
+    Ok(serde_json::from_str(&script.text().collect::<String>())?)
+}
+
+pub fn parse(html: &str, kind: &str, id: &str, skip: bool) -> Result<Vec<Track>> {
+    let state = state(html)?;
     let entity = state
         .pointer("/props/pageProps/state/data/entity")
         .context("Missing Spotify entity")?;

@@ -286,6 +286,18 @@ impl SignIn {
 pub struct CliAccounts;
 
 impl sdl_cli::Accounts for CliAccounts {
+    fn spotify_read(&self, key: &str) -> anyhow::Result<Option<String>> {
+        use crate::secrets::{Store, System};
+        System
+            .read("Swoopdl.Spotify", key)
+            .map_err(|_| anyhow::anyhow!("Cannot read Spotify keychain"))
+    }
+    fn spotify_write(&self, key: &str, secret: &str) -> anyhow::Result<()> {
+        use crate::secrets::{Store, System};
+        System
+            .write("Swoopdl.Spotify", key, "Spotify", secret)
+            .map_err(|_| anyhow::anyhow!("Cannot write Spotify keychain"))
+    }
     fn unlocker<'a>(
         &'a self,
         url: &'a url::Url,

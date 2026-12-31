@@ -18,6 +18,10 @@ name = "swoopdl-cli"
 path = "src/main.rs"
 
 [dependencies]
+base64.workspace = true
+sha2.workspace = true
+getrandom = "0.4"
+open.workspace = true
 sdl-music.workspace = true
 sdl-ipc.workspace = true
 sdl-tools.workspace = true

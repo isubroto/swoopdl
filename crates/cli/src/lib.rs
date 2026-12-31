@@ -152,14 +152,16 @@ struct AudioArgs {
     generate_lrc: bool,
 }
 
+mod spotify;
 async fn process_audio(
+    access: &sdl_music::spotify::Access,
     args: AudioArgs,
     source: AudioSource,
     filter_results: bool,
     metadata_only: bool,
     json: bool,
 ) -> anyhow::Result<()> {
-    let mut tracks = sdl_music::catalog::load(&args.input, args.skip_explicit).await?;
+    let mut tracks = access.load(&args.input, args.skip_explicit).await?;
     if let Some(path) = &args.archive {
         anyhow::ensure!(
             Some(path) != args.m3u.as_ref(),
@@ -179,9 +181,6 @@ async fn process_audio(
         anyhow::ensure!(!path.try_exists()?, "Playlist already exists");
     }
     anyhow::ensure!(!tracks.is_empty(), "No tracks selected");
-    if sdl_music::spotify::public_collection(&args.input) {
-        eprintln!("Public Spotify lists may be incomplete.");
-    }
     let format = match (args.format, &source) {
         (Some(f), _) => f,
         (None, AudioSource::Local(path)) if metadata_only => path
@@ -356,9 +355,13 @@ enum Music {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Read public Spotify metadata or use SDL_SPOTIFY_TOKEN for paginated API access.
-    #[command(subcommand)]
-    Music(Music),
+    /// Look up Spotify metadata, manage catalogs or process audio.
+    Music {
+        #[command(flatten)]
+        spotify: Box<spotify::Args>,
+        #[command(subcommand)]
+        action: Music,
+    },
     /// Download a URL. Ctrl+C pauses; continue later with `resume`.
     Get {
         /// HTTP, FTP, or eD2k file URL.
@@ -625,6 +628,12 @@ pub type Unlocking<'a> = std::pin::Pin<
 /// → Accounts. The app keeps them in the system's keychain, which this library doesn't read: the
 /// app's program hands them over ([`main_with`]).
 pub trait Accounts: Send + Sync {
+    fn spotify_read(&self, _key: &str) -> anyhow::Result<Option<String>> {
+        Ok(None)
+    }
+    fn spotify_write(&self, _key: &str, _secret: &str) -> anyhow::Result<()> {
+        anyhow::bail!("Spotify keychain unavailable")
+    }
     /// The unlocker for `url`: the first account, in the user's order, whose service takes its
     /// host, the services asked through `net` (the download's own DNS, proxy and adapter).
     /// `Ok(None)`: no account takes it, or there is none. `Err`: none of the services that
@@ -808,20 +817,13 @@ pub fn main_with(args: Vec<OsString>, accounts: Option<&dyn Accounts>) -> ExitCo
 
 async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::Result<()> {
     match cmd {
-        Cmd::Music(action) => {
-            if let Music::Save { url, .. } | Music::Sync { url, .. } | Music::Url { url, .. } =
-                &action
-                && sdl_music::spotify::public_collection(url)
-            {
-                eprintln!(
-                    "Public Spotify lists may be incomplete. Set SDL_SPOTIFY_TOKEN for API access."
-                );
-            }
+        Cmd::Music { spotify, action } => {
+            let access = spotify.access(accounts).await?;
             let metadata_only = matches!(action, Music::Meta(_));
             let (url, skip, output, archive) = match action {
                 Music::Convert(args) | Music::Meta(args) => {
                     return tokio::select! {
-                    result=process_audio(args.audio,AudioSource::Local(args.source),true,metadata_only,json)=>result,
+                    result=process_audio(&access,args.audio,AudioSource::Local(args.source),true,metadata_only,json)=>result,
                     _=tokio::signal::ctrl_c()=>anyhow::bail!("Cancelled"),
                     };
                 }
@@ -837,7 +839,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                         }),
                     };
                     return tokio::select! {
-                        result = process_audio(args.audio, source, !args.dont_filter_results, false, json) => result,
+                        result = process_audio(&access,args.audio, source, !args.dont_filter_results, false, json) => result,
                         _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
                     };
                 }
@@ -847,7 +849,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                         options: args.transfer.into(),
                     };
                     return tokio::select! {
-                        result = process_audio(args.audio, AudioSource::Url(remote), true, false, json) => result,
+                        result = process_audio(&access,args.audio, AudioSource::Url(remote), true, false, json) => result,
                         _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
                     };
                 }
@@ -861,7 +863,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                     only_verified_results,
                     dont_filter_results,
                 } => {
-                    let songs = sdl_music::catalog::load(&input, false).await?;
+                    let songs = access.load(&input, false).await?;
                     anyhow::ensure!(songs.len() == 1, "Select exactly one track");
                     if !audio.is_empty() {
                         let options = sdl_music::matching::SearchOptions {
@@ -940,7 +942,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                         .transpose()?
                         .unwrap_or_default();
                     let tracks = tokio::select! {
-                        result = sdl_music::lookup(&url, skip_explicit) => result?,
+                        result = access.lookup(&url, skip_explicit) => result?,
                         _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
                     };
                     let additions = sdl_music::sync::additions(&old, &tracks);
@@ -994,7 +996,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                 Music::Url { url, skip_explicit } => (url, skip_explicit, None, None),
             };
             let mut tracks = tokio::select! {
-                result = sdl_music::catalog::load(&url, skip) => result?,
+                result = access.load(&url, skip) => result?,
                 _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
             };
             if let Some(path) = output {
@@ -2123,7 +2125,11 @@ mod tests {
             "--dont-filter-results",
         ])
         .unwrap();
-        let Cmd::Music(Music::Download(args)) = cli.cmd else {
+        let Cmd::Music {
+            action: Music::Download(args),
+            ..
+        } = cli.cmd
+        else {
             panic!("Expected download")
         };
         assert!(args.source.is_none());
@@ -2146,7 +2152,11 @@ mod tests {
             "opus",
         ])
         .unwrap();
-        let Cmd::Music(Music::Fetch(args)) = cli.cmd else {
+        let Cmd::Music {
+            action: Music::Fetch(args),
+            ..
+        } = cli.cmd
+        else {
             panic!("Expected fetch")
         };
         assert!(args.transfer.sponsor_block);
@@ -2168,7 +2178,11 @@ mod tests {
             "https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp",
         ])
         .unwrap();
-        let Cmd::Music(Music::Download(args)) = cli.cmd else {
+        let Cmd::Music {
+            action: Music::Download(args),
+            ..
+        } = cli.cmd
+        else {
             panic!("Expected download")
         };
         assert_eq!(args.providers, ["youtube-music"]);
@@ -2381,10 +2395,13 @@ mod tests {
         assert!(cli.json);
         assert!(matches!(
             cli.cmd,
-            Cmd::Music(Music::Save {
-                skip_explicit: true,
+            Cmd::Music {
+                action: Music::Save {
+                    skip_explicit: true,
+                    ..
+                },
                 ..
-            })
+            }
         ));
         assert!(Cli::try_parse_from(["sdl", "music", "save", "link"]).is_err());
         assert!(Cli::try_parse_from(["sdl", "music", "url", "link"]).is_ok());

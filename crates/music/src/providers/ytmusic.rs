@@ -75,6 +75,86 @@ async fn post(
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+/// Fetch only public source metadata. Never follow media links in player responses.
+pub(crate) async fn source_titles(id: &str, list: bool) -> Result<Vec<(String, String)>> {
+    let client = client()?;
+    if !list {
+        let page = post(
+            &client,
+            "player",
+            &json!({"context":context(),"videoId":id}),
+            None,
+        )
+        .await?;
+        let details = &page["videoDetails"];
+        let artist = details["author"]
+            .as_str()
+            .context("Missing YouTube artist")?;
+        let title = details["title"].as_str().context("Missing YouTube title")?;
+        return Ok(vec![(id.to_owned(), format!("{artist} - {title}"))]);
+    }
+    let mut rows = vec![];
+    let mut seen = std::collections::HashSet::new();
+    let mut continuation = None::<String>;
+    loop {
+        let body = if let Some(token) = &continuation {
+            json!({"context":context(),"continuation":token})
+        } else {
+            json!({"context":context(),"browseId":format!("VL{id}")})
+        };
+        let page = post(&client, "browse", &body, None).await?;
+        let mut next = None;
+        playlist_rows(&page, &mut rows, &mut next)?;
+        let Some(token) = next else { break };
+        ensure!(seen.insert(token.clone()), "Repeated YouTube playlist page");
+        continuation = Some(token);
+    }
+    ensure!(!rows.is_empty(), "Empty YouTube playlist");
+    Ok(rows)
+}
+
+fn playlist_rows(
+    value: &Value,
+    rows: &mut Vec<(String, String)>,
+    next: &mut Option<String>,
+) -> Result<()> {
+    if let Some(item) = value.get("musicResponsiveListItemRenderer") {
+        let video=item.pointer("/playlistItemData/videoId").or_else(||item.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId")).and_then(Value::as_str).context("Unavailable YouTube playlist item")?;
+        let column = |i: usize| {
+            item["flexColumns"][i]
+                .pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text")
+                .and_then(Value::as_str)
+        };
+        let title = column(0).context("Missing YouTube playlist title")?;
+        let artist = column(1).unwrap_or_default();
+        rows.push((video.to_owned(), format!("{artist} {title}")));
+    } else if let Some(token) = value
+        .pointer("/continuationItemRenderer/continuationEndpoint/continuationCommand/token")
+        .or_else(|| value.pointer("/nextContinuationData/continuation"))
+        .and_then(Value::as_str)
+    {
+        *next = Some(token.to_owned());
+    } else if let Some(items) = value.as_array() {
+        for v in items {
+            playlist_rows(v, rows, next)?;
+        }
+    } else if let Some(map) = value.as_object() {
+        for (key, v) in map {
+            if !matches!(
+                key.as_str(),
+                "header"
+                    | "background"
+                    | "frameworkUpdates"
+                    | "responseContext"
+                    | "musicCarouselShelfRenderer"
+            ) {
+                playlist_rows(v, rows, next)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 impl SearchProvider for YouTubeMusic {
     fn watch_url(&self, row: &Candidate) -> String {
         watch_url(row)

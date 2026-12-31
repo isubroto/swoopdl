@@ -4,9 +4,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::time::Duration;
 use url::Url;
-async fn page(client: &reqwest::Client, url: &Url, token: &str) -> Result<Value> {
+async fn page(client: &reqwest::Client, url: &Url, token: &str, retries: usize) -> Result<Value> {
     Ok(serde_json::from_slice(
-        &response(client, url, Some(token)).await?,
+        &request(client.get(url.clone()).bearer_auth(token), retries).await?,
     )?)
 }
 
@@ -15,15 +15,23 @@ pub(super) async fn response(
     url: &Url,
     token: Option<&str>,
 ) -> Result<Vec<u8>> {
-    for attempt in 0..3 {
-        let mut delay = 1 << attempt;
-        let mut request = client.get(url.clone());
-        if let Some(token) = token {
-            request = request.bearer_auth(token);
-        } else {
-            request = request.header("Accept", "text/html");
-        }
-        match request.send().await {
+    let mut request = client.get(url.clone());
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    } else {
+        request = request.header("Accept", "text/html");
+    }
+    self::request(request, 2).await
+}
+pub(super) async fn request(builder: reqwest::RequestBuilder, retries: usize) -> Result<Vec<u8>> {
+    for attempt in 0..=retries {
+        let mut delay = 1u64 << attempt.min(5);
+        match builder
+            .try_clone()
+            .ok_or_else(|| anyhow::anyhow!("Cannot replay Spotify request"))?
+            .send()
+            .await
+        {
             Ok(mut r) if r.status().is_success() => {
                 let mut data = Vec::new();
                 while let Some(chunk) = r.chunk().await? {
@@ -50,38 +58,80 @@ pub(super) async fn response(
             Err(e) if e.is_timeout() || e.is_connect() => {}
             Err(_) => bail!("Spotify request failed"),
         }
-        if attempt < 2 {
+        if attempt < retries {
             tokio::time::sleep(Duration::from_secs(delay)).await;
         }
     }
-    bail!("Spotify unavailable after three attempts")
+    bail!("Spotify unavailable after retries")
 }
 
-pub(super) async fn fetch(path: &str, skip_explicit: bool, token: &str) -> Result<Vec<Track>> {
+pub(super) async fn fetch(
+    path: &str,
+    skip: bool,
+    token: &str,
+    retries: usize,
+) -> Result<Vec<Track>> {
     let url = Url::parse(&format!("https://api.spotify.com/v1/{path}"))?;
-    collect(url, token, skip_explicit).await
+    collect_pages(url, token, skip, retries).await
 }
-
+#[cfg(test)]
 pub(crate) async fn collect(url: Url, token: &str, skip: bool) -> Result<Vec<Track>> {
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(30))
-        .build()?;
+    collect_pages(url, token, skip, 2).await
+}
+async fn collect_pages(
+    mut url: Url,
+    token: &str,
+    skip: bool,
+    retries: usize,
+) -> Result<Vec<Track>> {
+    let client = client()?;
+    let mut owner = None;
+    if url.path().ends_with("/me/playlists") {
+        let mine = url.fragment() == Some("owned");
+        url.set_fragment(None);
+        let profile = page(&client, &url.join("/v1/me")?, token, retries).await?;
+        owner = Some((
+            profile["id"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("Missing Spotify user ID"))?
+                .to_owned(),
+            mine,
+        ));
+    }
     let mut tracks = Vec::new();
     let mut pending = std::collections::VecDeque::from([url]);
-    let mut albums = std::collections::HashSet::new();
+    let mut queued = std::collections::HashSet::new();
     while let Some(mut url) = pending.pop_front() {
         let album_tracks = url.path().contains("/albums/") && url.path().ends_with("/tracks");
-        let artist = url.path().ends_with("/albums");
+        let collections = if url.path().ends_with("/albums") {
+            Some("album")
+        } else if url.path().ends_with("/playlists") {
+            Some("playlist")
+        } else if url.path().ends_with("/following") {
+            Some("artist")
+        } else {
+            None
+        };
+        let search_type = url
+            .query_pairs()
+            .find(|(k, _)| k == "type")
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_else(|| "track".into());
         let search = url.path().ends_with("/search");
         let mut position = 0usize;
         let mut seen = std::collections::HashSet::new();
         loop {
             ensure!(seen.insert(url.clone()), "Repeated Spotify page");
-            let data = page(&client, &url, token).await?;
-            let data = if search { &data["tracks"] } else { &data };
+            let data = page(&client, &url, token, retries).await?;
+            let data = if search {
+                &data[format!("{search_type}s")]
+            } else if collections == Some("artist") {
+                &data["artists"]
+            } else {
+                &data
+            };
             let items = if search
-                || artist
+                || collections.is_some()
                 || url.path().ends_with("/items")
                 || url.path().ends_with("/tracks")
             {
@@ -93,16 +143,30 @@ pub(crate) async fn collect(url: Url, token: &str, skip: bool) -> Result<Vec<Tra
                 std::slice::from_ref(data)
             };
             for row in items {
-                if artist {
-                    let id = row["id"]
+                if let Some(kind) = collections
+                    .or_else(|| (search && search_type != "track").then_some(search_type.as_str()))
+                {
+                    let entity = row.get(kind).unwrap_or(row);
+                    if kind == "playlist" {
+                        if let Some((id, mine)) = &owner {
+                            ensure!(entity["owner"]["id"].is_string(), "Missing playlist owner");
+                            if (entity["owner"]["id"] == *id) != *mine {
+                                continue;
+                            }
+                        } else if url.path().contains("/users/")
+                            && entity["owner"]["id"]
+                                != url.path().split('/').nth(3).unwrap_or_default()
+                        {
+                            continue;
+                        }
+                    }
+                    let id = entity["id"]
                         .as_str()
-                        .ok_or_else(|| anyhow::anyhow!("Missing album ID"))?;
-                    ensure!(
-                        id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()),
-                        "Invalid album ID"
-                    );
-                    if albums.insert(id.to_string()) {
-                        pending.push_back(url.join(&format!("/v1/albums/{id}/tracks"))?);
+                        .ok_or_else(|| anyhow::anyhow!("Missing Spotify ID"))?;
+                    let path =
+                        crate::query::resource(&format!("https://open.spotify.com/{kind}/{id}"))?;
+                    if queued.insert(path.clone()) {
+                        pending.push_back(url.join(&format!("/v1/{path}"))?);
                     }
                     continue;
                 }
@@ -128,8 +192,13 @@ pub(crate) async fn collect(url: Url, token: &str, skip: bool) -> Result<Vec<Tra
                 if album_tracks
                     && (song["album"].is_null() || song["external_ids"]["isrc"].is_null())
                 {
-                    let detail =
-                        page(&client, &url.join(&format!("/v1/tracks/{}", s.id))?, token).await?;
+                    let detail = page(
+                        &client,
+                        &url.join(&format!("/v1/tracks/{}", s.id))?,
+                        token,
+                        retries,
+                    )
+                    .await?;
                     ensure!(detail["id"] == s.id, "Unexpected album track");
                     fields.extend(crate::catalog::from_api(&detail));
                 }
@@ -165,4 +234,11 @@ pub(crate) async fn collect(url: Url, token: &str, skip: bool) -> Result<Vec<Tra
         }
     }
     Ok(tracks)
+}
+
+pub(super) fn client() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30))
+        .build()?)
 }

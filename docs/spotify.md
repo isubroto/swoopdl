@@ -1,6 +1,27 @@
 # Spotify catalogs and audio
 
-Public Spotify track, artist, album and playlist links work without an API token when Spotify provides an embed. Swoopdl reads the metadata in that page. It does not follow preview links. Public lists can be incomplete, including in saved snapshots. For a paginated list, set `SDL_SPOTIFY_TOKEN` before launch. An API error ends the request without switching to the public page.
+Local lookups use Spotify’s public web player by default. Guest sessions stay in memory. Playlist and album lookups follow pages and check the reported total before export. Spotify can change the web player or restrict public results. Public artist results cover releases shown by the player. Remote automation still uses public embeds only.
+
+```text
+swoopdl-cli music url "artist song"
+swoopdl-cli music url "search:artist song" --max-retries 2
+swoopdl-cli music save "artist:artist name" --album-type album --ignore-albums deluxe,remix --output albums.spotdl
+swoopdl-cli music url "playlist:playlist name" --skip-explicit
+swoopdl-cli music url "album:album name"
+swoopdl-cli music url saved --user-auth --client-id CLIENT_ID --use-cache-file
+```
+
+Plain text selects the first track. `search:` returns up to ten. The other search prefixes select the first matching collection or artist. Spotify links, spotify.link redirects, Spotify URIs and public user profiles are accepted. `--fetch-albums` adds missing tracks from referenced albums. `--ignore-albums` excludes case-insensitive title substrings. `--album-type` accepts `album`, `single` or `compilation`.
+
+YouTube Music watch links and playlists can supply titles for Spotify searches. Quote paired links such as `"MEDIA_URL|SPOTIFY_TRACK_URL"` to preserve the pipe. Single tracks accept YouTube, SoundCloud and Bandcamp sources. YouTube playlists and album lists pair with Spotify playlists and albums of the same length, in order. Review matches before using them.
+
+### Official access
+
+`--use-official-api` requires credentials. Supplying credentials also selects the official API. Authentication failures stop the request. For public API calls, supply `--client-id` with `--client-secret`. For a user token, use `SDL_SPOTIFY_TOKEN` or `--auth-token`. Command-line secrets may appear in shell history or process listings.
+
+For browser login register `http://127.0.0.1:8888/callback` as the app redirect URI. Use `--user-auth --client-id CLIENT_ID`. Add `--headless` to print the login link and open it manually on the same machine. User sources include `saved`, `all-user-playlists` (owned), `all-saved-playlists` (followed), `all-user-followed-artists` and `all-user-saved-albums`.
+
+Caching is opt-in. `--use-cache-file` saves individual track lookups under `.swoopdl-spotify.tracks`. Cached metadata may become stale. Collections are fetched fresh. With credentials, the app stores a random keychain reference in `.swoopdl-spotify`. `--cache-path PATH` selects another reference file and changes the metadata directory to `PATH.tracks`. Secrets stay in the system keychain. Reuse the same client ID and cache options for subsequent logins. Use `--use-official-api` to select a previously cached direct token. `--no-cache` disables persistent caching. Remote automation never uses CLI credentials.
 
 ## Local provider files
 
@@ -56,14 +77,14 @@ swoopdl-cli music save https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp --o
 
 JSON contains the track name, artists, explicit flag and Spotify URL. M3U8 contains Spotify page links, which require Spotify to play. Neither format contains audio. CLI exports require new names. The desktop picker can replace an existing export after confirmation. Cancel during lookup to discard the results. A failed page stops the export. Large lists need memory proportional to the track count.
 
-Access depends on the token and Spotify's playlist permissions. Episodes, unavailable null entries and local files are omitted. Swoopdl does not sign in, refresh tokens or fetch recordings from Spotify. Respect provider terms and copyright when using music services.
+Access depends on the token and Spotify's playlist permissions. Episodes, unavailable null entries and local files are omitted. Spotify lookups retrieve metadata only. Respect provider terms and copyright when using music services.
 
 
 ## Find tracks
 
-An authenticated artist link lists tracks from the artist’s albums. Album lookup requests full track details for missing album fields and ISRC. The public embed can contain only a preview. Treat apparent removals from a public list as unconfirmed.
+An authenticated artist link lists tracks from the artist’s albums. Album lookup requests full track details for missing album fields and ISRC.
 
-Use a token with `user-library-read` for saved tracks. Prefix searches with `search:` to avoid interpreting a mistyped link or local path as a search. Search returns the first ten results.
+Saved tracks require the `user-library-read` scope.
 
 ```text
 swoopdl-cli music url "search:artist title" --json

@@ -7597,6 +7597,7 @@ dependencies = [
 name = "sdl-app"
 version = "0.3.0"
 dependencies = [
+ "anyhow",
  "arboard",
  "base64 0.23.1",
  "brotli",
@@ -7688,8 +7689,11 @@ name = "sdl-cli"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "clap",
  "ctrlc",
+ "getrandom 0.4.3",
+ "open",
  "reqwest 0.13.5",
  "sdl-engine",
  "sdl-ipc",
@@ -7698,6 +7702,7 @@ dependencies = [
  "sdl-torrent",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tempfile",
  "tokio",
  "tokio-util",

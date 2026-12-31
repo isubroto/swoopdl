@@ -13,6 +13,7 @@ use clap::{Parser, Subcommand};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use sdl_engine::download::{ConnStatus, MAX_CONNECTIONS_UNLOCKED, State};
 use sdl_engine::{Destination, Download, Options, Proxy, Request};
+use sdl_tools::music::Source as AudioSource;
 use serde_json::json;
 
 #[derive(Parser)]
@@ -48,6 +49,35 @@ struct FetchArgs {
     /// One media page you have permission to download.
     #[arg(long)]
     url: String,
+    #[command(flatten)]
+    transfer: TransferArgs,
+}
+
+#[derive(clap::Args)]
+struct MusicDownloadArgs {
+    #[command(flatten)]
+    audio: AudioArgs,
+    /// Use local conversion for compatibility with earlier download commands.
+    #[arg(long, conflicts_with_all = ["providers", "search_query", "only_verified_results", "dont_filter_results", "ffmpeg_args", "cookie_file", "proxy", "sponsor_block", "yt_dlp_args"])]
+    source: Option<PathBuf>,
+    /// Live search providers, in preference order.
+    #[arg(long = "audio", value_delimiter = ',', num_args = 1.., default_value = "youtube-music")]
+    providers: Vec<String>,
+    #[arg(long)]
+    search_query: Option<String>,
+    #[arg(long)]
+    only_verified_results: bool,
+    #[arg(long)]
+    dont_filter_results: bool,
+    /// Audio encoder or filter settings, for example "-ar 44100 -ac 2".
+    #[arg(long, allow_hyphen_values = true, default_value = "")]
+    ffmpeg_args: String,
+    #[command(flatten)]
+    transfer: TransferArgs,
+}
+
+#[derive(clap::Args)]
+struct TransferArgs {
     #[arg(long)]
     cookie_file: Option<PathBuf>,
     #[arg(long)]
@@ -57,6 +87,17 @@ struct FetchArgs {
     /// Quoted yt-dlp network and extractor options.
     #[arg(long, allow_hyphen_values = true, default_value = "")]
     yt_dlp_args: String,
+}
+
+impl From<TransferArgs> for sdl_tools::video::audio::Options {
+    fn from(args: TransferArgs) -> Self {
+        Self {
+            cookie_file: args.cookie_file,
+            proxy: args.proxy,
+            sponsor_block: args.sponsor_block,
+            yt_dlp_args: args.yt_dlp_args,
+        }
+    }
 }
 
 #[derive(clap::Args)]
@@ -103,8 +144,8 @@ struct AudioArgs {
 
 async fn process_audio(
     args: AudioArgs,
-    source: PathBuf,
-    remote: Option<sdl_tools::music::RemoteAudio>,
+    source: AudioSource,
+    filter_results: bool,
     metadata_only: bool,
     json: bool,
 ) -> anyhow::Result<()> {
@@ -131,14 +172,14 @@ async fn process_audio(
     if sdl_music::spotify::public_collection(&args.input) {
         eprintln!("Public Spotify lists may be incomplete.");
     }
-    let format = match args.format {
-        Some(f) => f,
-        None if metadata_only => source
+    let format = match (args.format, &source) {
+        (Some(f), _) => f,
+        (None, AudioSource::Local(path)) if metadata_only => path
             .extension()
             .and_then(|e| e.to_str())
             .context("Set --format for metadata batches")?
             .to_ascii_lowercase(),
-        None => "mp3".into(),
+        _ => "mp3".into(),
     };
     let mut lyrics = args.lyrics.map(std::fs::read_to_string).transpose()?;
     if let (Some(provider), Some(raw)) = (args.lyrics_provider, lyrics.as_ref()) {
@@ -161,6 +202,7 @@ async fn process_audio(
         overwrite: args.overwrite,
         id3_separator: args.id3_separator,
         skip_explicit: args.skip_explicit,
+        filter_results,
         ..Default::default()
     };
     let job = sdl_tools::music::Job {
@@ -174,7 +216,7 @@ async fn process_audio(
     let mut failed = 0;
     let mut completed = Vec::new();
     let mut files = Vec::new();
-    let rows = job.run_with_source(tracks.clone(), remote).await?;
+    let rows = job.run_installed(tracks.clone()).await?;
     for (mut row, song) in rows.into_iter().zip(tracks) {
         if !row.skipped && row.error.is_none() {
             if let Some(lrc) = &lrc
@@ -236,8 +278,9 @@ enum Music {
     },
 
     /// Convert and tag selected local audio files.
-    #[command(visible_alias = "download")]
     Convert(Box<LocalAudioArgs>),
+    /// Match and download catalog tracks, or convert local files with --source.
+    Download(Box<MusicDownloadArgs>),
     /// Download and convert one explicit URL with a single track's metadata.
     Fetch(Box<FetchArgs>),
     /// Write a tagged copy of local audio without re-encoding.
@@ -748,22 +791,33 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             let (url, skip, output, archive) = match action {
                 Music::Convert(args) | Music::Meta(args) => {
                     return tokio::select! {
-                    result=process_audio(args.audio,args.source,None,metadata_only,json)=>result,
+                    result=process_audio(args.audio,AudioSource::Local(args.source),true,metadata_only,json)=>result,
                     _=tokio::signal::ctrl_c()=>anyhow::bail!("Cancelled"),
+                    };
+                }
+                Music::Download(args) => {
+                    let source = match args.source {
+                        Some(path) => AudioSource::Local(path),
+                        None => AudioSource::Provider(sdl_tools::music::Provider {
+                            audio: args.providers,
+                            search_query: args.search_query,
+                            only_verified_results: args.only_verified_results,
+                            ffmpeg_args: args.ffmpeg_args,
+                            options: args.transfer.into(),
+                        }),
+                    };
+                    return tokio::select! {
+                        result = process_audio(args.audio, source, !args.dont_filter_results, false, json) => result,
+                        _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
                     };
                 }
                 Music::Fetch(args) => {
                     let remote = sdl_tools::music::RemoteAudio {
                         url: args.url,
-                        options: sdl_tools::video::audio::Options {
-                            cookie_file: args.cookie_file,
-                            proxy: args.proxy,
-                            sponsor_block: args.sponsor_block,
-                            yt_dlp_args: args.yt_dlp_args,
-                        },
+                        options: args.transfer.into(),
                     };
                     return tokio::select! {
-                        result = process_audio(args.audio, PathBuf::new(), Some(remote), false, json) => result,
+                        result = process_audio(args.audio, AudioSource::Url(remote), true, false, json) => result,
                         _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
                     };
                 }
@@ -867,7 +921,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                         anyhow::ensure!(!output.try_exists()?, "Snapshot already exists");
                         anyhow::ensure!(source.is_dir(), "Expected a local audio directory");
                         let job = sdl_tools::music::Job {
-                            source,
+                            source: AudioSource::Local(source),
                             directory,
                             opts: Default::default(),
                             cover: None,
@@ -2015,8 +2069,37 @@ mod tests {
         };
         for name in ["convert", "meta", "download"] {
             assert!(parse(&[name, "tracks.json", "--source", "local"]).is_ok());
-            assert!(parse(&[name, "tracks.json"]).is_err());
+            assert_eq!(parse(&[name, "tracks.json"]).is_ok(), name == "download");
         }
+        assert!(
+            parse(&[
+                "download",
+                "tracks.json",
+                "--source",
+                "local",
+                "--audio",
+                "youtube-music"
+            ])
+            .is_err()
+        );
+        let cli = parse(&[
+            "download",
+            "track.json",
+            "--audio",
+            "youtube-music",
+            "--search-query",
+            "{artist} {title}",
+            "--only-verified-results",
+            "--dont-filter-results",
+        ])
+        .unwrap();
+        let Cmd::Music(Music::Download(args)) = cli.cmd else {
+            panic!("Expected download")
+        };
+        assert!(args.source.is_none());
+        assert_eq!(args.providers, ["youtube-music"]);
+        assert!(args.only_verified_results && args.dont_filter_results);
+        assert_eq!(args.search_query.as_deref(), Some("{artist} {title}"));
         let cli = parse(&[
             "fetch",
             "track.json",
@@ -2036,11 +2119,142 @@ mod tests {
         let Cmd::Music(Music::Fetch(args)) = cli.cmd else {
             panic!("Expected fetch")
         };
-        assert!(args.sponsor_block);
-        assert_eq!(args.cookie_file, Some(PathBuf::from("jar.txt")));
-        assert_eq!(args.proxy.as_deref(), Some("http://localhost:8080"));
-        assert_eq!(args.yt_dlp_args, "--user-agent 'Example App'");
+        assert!(args.transfer.sponsor_block);
+        assert_eq!(args.transfer.cookie_file, Some(PathBuf::from("jar.txt")));
+        assert_eq!(
+            args.transfer.proxy.as_deref(),
+            Some("http://localhost:8080")
+        );
+        assert_eq!(args.transfer.yt_dlp_args, "--user-agent 'Example App'");
         assert_eq!(args.audio.format.as_deref(), Some("opus"));
+    }
+
+    #[test]
+    fn spotify_download_default() {
+        let cli = Cli::try_parse_from([
+            "sdl",
+            "music",
+            "download",
+            "https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp",
+        ])
+        .unwrap();
+        let Cmd::Music(Music::Download(args)) = cli.cmd else {
+            panic!("Expected download")
+        };
+        assert_eq!(args.providers, ["youtube-music"]);
+        assert_eq!(args.audio.output, "{artists} - {title}.{output-ext}");
+        assert!(args.source.is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires installed yt-dlp, FFmpeg and FFprobe, uses only generated silence on loopback"]
+    async fn spotify_download_batch() -> anyhow::Result<()> {
+        use std::fs;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let root = tempfile::tempdir()?;
+        let dir = root.path();
+        let tools = sdl_tools::tools_dir().unwrap();
+        let ff = sdl_tools::ffmpeg::installed(&tools).unwrap();
+        let wav = dir.join("silence.wav");
+        let mut generate = std::process::Command::new(&ff.exe);
+        generate
+            .args(["-f", "lavfi", "-i", "anullsrc", "-t", "0.4"])
+            .arg(&wav);
+        sdl_tools::proc::output(generate, "ffmpeg", Duration::from_secs(10))?;
+        let bytes = std::sync::Arc::new(fs::read(wav)?);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}/silence.wav", listener.local_addr()?);
+        let server = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let bytes = bytes.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0; 4096];
+                    let n = stream.read(&mut buf).await?;
+                    stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",bytes.len()).as_bytes()).await?;
+                    if !buf[..n].starts_with(b"HEAD ") {
+                        stream.write_all(&bytes).await?;
+                    }
+                    Ok::<_, std::io::Error>(())
+                });
+            }
+        });
+        let track = |id: u8, name: &str, source: &str| {
+            json!({
+                "name":name, "artists":["Example"], "explicit":false,
+                "url":format!("https://open.spotify.com/track/{id:022}"),"download_url":source
+            })
+        };
+        let input = dir.join("batch.spotdl");
+        let archive = dir.join("done.txt");
+        let playlist = dir.join("saved.m3u");
+        let existing = dir.join("Example - Existing.mp3");
+        fs::write(&existing, b"original")?;
+        let good = track(3, "Silence", &url);
+        fs::write(
+            &input,
+            json!([
+                track(1, "Failed", "file:///invalid"),
+                track(2, "Existing", "file:///invalid"),
+                good,
+                track(4, "silence", "file:///invalid")
+            ])
+            .to_string(),
+        )?;
+        let cli = Cli::try_parse_from([
+            "sdl",
+            "music",
+            "download",
+            input.to_str().unwrap(),
+            "--directory",
+            dir.to_str().unwrap(),
+            "--archive",
+            archive.to_str().unwrap(),
+            "--m3u",
+            playlist.to_str().unwrap(),
+            "--ffmpeg-args",
+            "-ar 32000 -ac 1",
+            "--threads",
+            "2",
+            "--bitrate",
+            "auto",
+            "--json",
+        ])?;
+        let result =
+            tokio::time::timeout(Duration::from_secs(60), run(cli.cmd, cli.json, None)).await?;
+        server.abort();
+        assert_eq!(result.unwrap_err().to_string(), "1 track(s) failed");
+        assert_eq!(fs::read(&existing)?, b"original");
+        let saved = dir.join("Example - Silence.mp3");
+        assert_eq!(fs::read_to_string(archive)?.trim(), good["url"]);
+        assert_eq!(
+            fs::read_to_string(playlist)?.lines().collect::<Vec<_>>(),
+            ["#EXTM3U", saved.to_str().unwrap()]
+        );
+        let mut probe = std::process::Command::new(
+            ff.exe
+                .with_file_name(format!("ffprobe{}", std::env::consts::EXE_SUFFIX)),
+        );
+        probe
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "format_tags=title,artist:stream=codec_name,sample_rate,channels",
+                "-of",
+                "json",
+            ])
+            .arg(saved);
+        let info: serde_json::Value = serde_json::from_slice(&sdl_tools::proc::output(
+            probe,
+            "ffprobe",
+            Duration::from_secs(10),
+        )?)?;
+        assert_eq!(info["streams"][0]["codec_name"], "mp3");
+        assert_eq!(info["streams"][0]["sample_rate"], "32000");
+        assert_eq!(info["streams"][0]["channels"], 1);
+        assert_eq!(info["format"]["tags"]["title"], "Silence");
+        assert_eq!(info["format"]["tags"]["artist"], "Example");
+        Ok(())
     }
 
     #[test]

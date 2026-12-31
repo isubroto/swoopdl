@@ -1,16 +1,93 @@
-//! Process selected local files or one explicit remote URL. Catalog fields never select input paths.
+//! Local conversion, explicit URL fetches and opt-in provider downloads.
 use crate::video::audio;
 use anyhow::{Context, Result, bail, ensure};
-use sdl_music::{Options, Song, text};
+use futures::stream::{FuturesUnordered, StreamExt};
+use sdl_music::{Options, Song, matching, text};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    sync::Arc,
 };
-use tokio::task::JoinSet;
+
+pub enum Source {
+    Local(PathBuf),
+    Provider(Provider),
+    Url(RemoteAudio),
+}
+
+pub struct Provider {
+    pub audio: Vec<String>,
+    pub search_query: Option<String>,
+    pub only_verified_results: bool,
+    pub options: audio::Options,
+    pub ffmpeg_args: String,
+}
+
+impl Provider {
+    async fn resolve(&self, song: &Song, filter: bool) -> Result<String> {
+        if let Some(url) = song.fields.get("download_url").and_then(|v| v.as_str())
+            && !url.trim().is_empty()
+        {
+            return Ok(url.trim().to_owned());
+        }
+        let options = matching::SearchOptions {
+            search_query: self.search_query.as_deref(),
+            only_verified_results: self.only_verified_results,
+            dont_filter_results: !filter,
+        };
+        Ok(matching::find(song, &self.audio, &options)
+            .await?
+            .context("No matching track")?
+            .url)
+    }
+}
+
+fn copy_audio(input: &Path, format: &str, bitrate: &str, provider: bool) -> bool {
+    input.extension().is_some_and(|ext| {
+        (matches!(bitrate, "auto" | "disable") && ext.eq_ignore_ascii_case(format))
+            || (provider
+                && bitrate == "disable"
+                && format == "opus"
+                && ext.eq_ignore_ascii_case("webm"))
+    })
+}
+
+fn encoder_args(input: &str) -> Result<Vec<String>> {
+    let args = shlex::split(input).context("Invalid quoting in --ffmpeg-args")?;
+    // Only output audio settings. Never accept extra files, protocols or filter scripts.
+    for pair in args.chunks(2) {
+        ensure!(pair.len() == 2, "Missing FFmpeg option value");
+        let value = &pair[1];
+        ensure!(!value.is_empty(), "Missing FFmpeg option value");
+        let valid = match pair[0].as_str() {
+            "-ar" | "-ac" | "-compression_level" | "-threads" | "-q:a" => {
+                value.parse::<u32>().is_ok()
+            }
+            "-b:a" => value
+                .strip_suffix('k')
+                .unwrap_or(value)
+                .parse::<u32>()
+                .is_ok(),
+            "-sample_fmt" | "-vbr" | "-application" | "-cutoff" => {
+                value.chars().all(|c| c.is_ascii_alphanumeric())
+            }
+            "-af" => value.split(',').all(|filter| {
+                let (name, params) = filter.split_once('=').unwrap_or((filter, ""));
+                matches!(
+                    name,
+                    "volume" | "loudnorm" | "aresample" | "highpass" | "lowpass" | "afade"
+                ) && params
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".:+-=_".contains(c))
+            }),
+            _ => false,
+        };
+        ensure!(valid, "Unsupported audio option in --ffmpeg-args");
+    }
+    Ok(args)
+}
 
 pub struct Job {
-    pub source: PathBuf,
+    pub source: Source,
     pub directory: PathBuf,
     pub opts: Options,
     pub cover: Option<PathBuf>,
@@ -164,13 +241,13 @@ fn prepare_parent(root: &Path, path: &Path) -> Result<()> {
 }
 
 impl Job {
-    fn source_for(&self, song: &Song) -> Result<PathBuf> {
-        if !self.source.is_dir() {
-            return Ok(self.source.clone());
+    fn source_for(source: &Path, song: &Song) -> Result<PathBuf> {
+        if !source.is_dir() {
+            return Ok(source.to_owned());
         }
         let id = sdl_music::catalog::track_id(&song.url)?;
         for ext in ["flac", "wav", "m4a", "opus", "ogg", "mp3", "webm", "aac"] {
-            let path = self.source.join(format!("{id}.{ext}"));
+            let path = source.join(format!("{id}.{ext}"));
             if path.symlink_metadata().is_ok_and(|m| m.is_file()) {
                 return Ok(path);
             }
@@ -183,7 +260,7 @@ impl Job {
         tool: &crate::Installed,
         song: &Song,
         path: &Path,
-        remote: Option<&RemoteAudio>,
+        extra: &[String],
     ) -> Result<bool> {
         let opts = &self.opts;
         prepare_parent(&self.directory, path)?;
@@ -194,21 +271,25 @@ impl Job {
         let mut staged = None;
         let input = if retag {
             path.to_owned()
-        } else if let Some(remote) = remote {
+        } else if let Source::Local(source) = &self.source {
+            Self::source_for(source, song)?
+        } else {
+            sdl_music::catalog::track_id(&song.url)?;
             let yt = crate::tools_dir()
                 .and_then(|dir| crate::installed(&dir))
                 .context("Install yt-dlp in Swoopdl first")?;
-            let download = audio::Download::start(
-                &yt.exe,
-                &tool.exe,
-                &remote.url,
-                song,
-                &opts.format,
-                &remote.options,
-            )?;
+            let resolved;
+            let (url, options) = match &self.source {
+                Source::Url(remote) => (&remote.url, &remote.options),
+                Source::Provider(provider) => {
+                    resolved = provider.resolve(song, opts.filter_results).await?;
+                    (&resolved, &provider.options)
+                }
+                Source::Local(_) => unreachable!(),
+            };
+            let download =
+                audio::Download::start(&yt.exe, &tool.exe, url, song, &opts.format, options)?;
             staged.insert(download.finish().await?).path.clone()
-        } else {
-            self.source_for(song)?
         };
         ensure!(
             retag || !path.exists() || path.canonicalize()? != input.canonicalize()?,
@@ -261,10 +342,13 @@ impl Job {
         }
         let copy = retag
             || self.metadata_only
-            || (matches!(opts.bitrate.as_str(), "auto" | "disable")
-                && input
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case(&opts.format)));
+            || (extra.is_empty()
+                && copy_audio(
+                    &input,
+                    &opts.format,
+                    &opts.bitrate,
+                    matches!(self.source, Source::Provider(_)),
+                ));
         cmd.args(["-c:a", if copy { "copy" } else { codec(&opts.format)? }]);
         if !copy {
             if opts.format == "flac" {
@@ -276,6 +360,7 @@ impl Job {
                     "auto" => {
                         let bits = match staged.as_ref().and_then(|file| file.bits_per_second) {
                             Some(rate) => Some(rate),
+                            None if matches!(self.source, Source::Provider(_)) => None,
                             None => source_rate(tool, &input).await,
                         };
                         cmd.arg("-b:a").arg(auto_rate(&opts.format, bits));
@@ -304,6 +389,9 @@ impl Job {
         if let Some(lyrics) = &self.lyrics {
             cmd.arg("-metadata").arg(format!("lyrics={lyrics}"));
         }
+        if !copy {
+            cmd.args(extra);
+        }
         cmd.arg("-y").arg(&temp);
         #[cfg(windows)]
         {
@@ -329,47 +417,39 @@ impl Job {
     }
 
     pub async fn run_installed(self, tracks: Vec<Song>) -> Result<Vec<Outcome>> {
-        self.run_with_source(tracks, None).await
-    }
-
-    pub async fn run_with_source(
-        self,
-        tracks: Vec<Song>,
-        remote: Option<RemoteAudio>,
-    ) -> Result<Vec<Outcome>> {
         let tool = crate::tools_dir()
             .and_then(|dir| crate::ffmpeg::installed(&dir))
             .context("Install FFmpeg in Swoopdl first")?;
-        self.run_inner(tool, tracks, remote).await
+        self.run(tool, tracks).await
     }
 
     pub async fn run(self, tool: crate::Installed, tracks: Vec<Song>) -> Result<Vec<Outcome>> {
-        self.run_inner(tool, tracks, None).await
-    }
-
-    async fn run_inner(
-        self,
-        tool: crate::Installed,
-        tracks: Vec<Song>,
-        remote: Option<RemoteAudio>,
-    ) -> Result<Vec<Outcome>> {
         codec(&self.opts.format)?;
         ensure!(self.opts.threads > 0, "Threads must be positive");
         ensure!(
             matches!(self.opts.overwrite.as_str(), "force" | "metadata" | "skip"),
             "Invalid overwrite policy"
         );
-        if remote.is_some() {
-            ensure!(
-                tracks.len() == 1 && !self.metadata_only,
-                "Select one track for an audio URL"
-            );
-        } else {
-            ensure!(
-                self.source.is_dir() || (self.source.is_file() && tracks.len() == 1),
-                "Select a local file for one track or a directory for a batch"
-            );
-        }
+        let extra = match &self.source {
+            Source::Local(source) => {
+                ensure!(
+                    source.is_dir() || (source.is_file() && tracks.len() == 1),
+                    "Select a local file for one track or a directory for a batch"
+                );
+                Vec::new()
+            }
+            Source::Url(_) => {
+                ensure!(
+                    tracks.len() == 1 && !self.metadata_only,
+                    "Select one track for an audio URL"
+                );
+                Vec::new()
+            }
+            Source::Provider(provider) => {
+                ensure!(!self.metadata_only, "Metadata requires local audio");
+                encoder_args(&provider.ffmpeg_args)?
+            }
+        };
         ensure!(
             tracks.len() <= 1 || (self.cover.is_none() && self.lyrics.is_none()),
             "Cover and lyrics require a single track"
@@ -383,11 +463,12 @@ impl Job {
         );
         std::fs::create_dir_all(&self.directory)?;
         let mut names = HashSet::new();
-        let mut jobs = JoinSet::new();
+        // Dropping the batch also drops each supervised download on cancellation.
+        let mut jobs = FuturesUnordered::new();
         let mut results = Vec::new();
-        let shared = Arc::new((self, tool, remote));
+        let (job, tool, extra) = (&self, &tool, &extra);
         for (index, song) in tracks.into_iter().enumerate() {
-            let opts = &shared.0.opts;
+            let opts = &job.opts;
             if opts.skip_explicit && song.explicit {
                 continue;
             }
@@ -410,19 +491,14 @@ impl Job {
                 ));
                 continue;
             }
-            let path = shared.0.directory.join(&name);
+            let path = job.directory.join(&name);
             let unique = names.insert(name.to_lowercase());
             if jobs.len() >= opts.threads {
-                results.push(jobs.join_next().await.context("Missing job")??);
+                results.push(jobs.next().await.context("Missing job")?);
             }
-            let shared = shared.clone();
-            let direct = shared.2.is_some();
             let render = async move {
                 let result = if unique {
-                    shared
-                        .0
-                        .render(&shared.1, &song, &path, shared.2.as_ref())
-                        .await
+                    job.render(tool, &song, &path, extra).await
                 } else {
                     Ok(true)
                 };
@@ -441,15 +517,10 @@ impl Job {
                     },
                 )
             };
-            // Direct downloads must be dropped synchronously on CLI cancellation.
-            if direct {
-                results.push(render.await);
-            } else {
-                jobs.spawn(render);
-            }
+            jobs.push(render);
         }
-        while let Some(job) = jobs.join_next().await {
-            results.push(job?);
+        while let Some(row) = jobs.next().await {
+            results.push(row);
         }
         results.sort_by_key(|(index, _)| *index);
         Ok(results.into_iter().map(|(_, row)| row).collect())
@@ -459,6 +530,67 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disabled_bitrate_copy_policy() {
+        let webm = Path::new("source.webm");
+        assert!(copy_audio(webm, "opus", "disable", true));
+        assert!(!copy_audio(webm, "opus", "auto", true));
+        assert!(!copy_audio(webm, "opus", "disable", false));
+        for provider in [true, false] {
+            let input = Path::new("source.m4a");
+            assert!(copy_audio(input, "m4a", "auto", provider));
+            assert!(copy_audio(input, "m4a", "disable", provider));
+            assert!(!copy_audio(input, "m4a", "192k", provider));
+        }
+    }
+
+    #[test]
+    fn audio_encoder_options() {
+        assert_eq!(
+            encoder_args("-af 'volume=0.5,aresample=48000' -ac 2").unwrap(),
+            ["-af", "volume=0.5,aresample=48000", "-ac", "2"]
+        );
+        for bad in [
+            "-i secret",
+            "-ac",
+            "-af amovie=file",
+            "-ar 44100 outside.wav",
+            "-af '",
+        ] {
+            assert!(encoder_args(bad).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn saved_url_precedes_search() {
+        let mut song: Song = serde_json::from_value(serde_json::json!({
+            "url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp",
+            "name":"Example","artists":["Artist"],"explicit":false,
+            "download_url":"https://example.org/test.wav"
+        }))
+        .unwrap();
+        let provider = Provider {
+            audio: vec!["unavailable".into()],
+            search_query: None,
+            only_verified_results: false,
+            options: Default::default(),
+            ffmpeg_args: String::new(),
+        };
+        assert_eq!(
+            provider.resolve(&song, true).await.unwrap(),
+            "https://example.org/test.wav"
+        );
+        song.fields.remove("download_url");
+        assert!(
+            provider
+                .resolve(&song, true)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("unavailable")
+        );
+    }
     #[test]
     fn spotdl_encoder_choices() {
         let fixture: serde_json::Value =
@@ -505,7 +637,7 @@ mod tests {
             exe: "unused".into(),
         };
         let job = |output: &str| Job {
-            source: dir.path().into(),
+            source: Source::Local(dir.path().into()),
             directory: dir.path().into(),
             opts: Options {
                 output: output.into(),
@@ -584,7 +716,7 @@ mod tests {
         ready.name = "...Ready For It?".into();
         std::fs::copy(&source, dir.path().join("3n3Ppam7vgaVa1iaRUc9Lp.wav")).unwrap();
         let batch = Job {
-            source: dir.path().into(),
+            source: Source::Local(dir.path().into()),
             directory: dir.path().into(),
             opts: Options {
                 output: "{title}.{output-ext}".into(),
@@ -621,7 +753,7 @@ mod tests {
         );
         for format in ["mp3", "flac", "m4a", "ogg", "opus", "wav"] {
             let job = || Job {
-                source: source.clone(),
+                source: Source::Local(source.clone()),
                 directory: dir.path().into(),
                 opts: Options {
                     format: format.into(),
@@ -668,7 +800,7 @@ mod tests {
             }
             assert!(job().run(tool.clone(), vec![song.clone()]).await.unwrap()[0].skipped);
             let mut meta = job();
-            meta.source = rows[0].path.clone();
+            meta.source = Source::Local(rows[0].path.clone());
             meta.directory = dir.path().join("tagged");
             meta.metadata_only = true;
             meta.cover = None;
@@ -676,8 +808,9 @@ mod tests {
             assert_eq!(tagged[0].error, None);
             let before = std::fs::read(&rows[0].path).unwrap();
             let mut bad = job();
-            bad.source = dir.path().join("not-audio.txt");
-            std::fs::write(&bad.source, "invalid audio").unwrap();
+            let invalid = dir.path().join("not-audio.txt");
+            std::fs::write(&invalid, "invalid audio").unwrap();
+            bad.source = Source::Local(invalid);
             bad.opts.overwrite = "force".into();
             assert!(
                 bad.run(tool.clone(), vec![song.clone()]).await.unwrap()[0]

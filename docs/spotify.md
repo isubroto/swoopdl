@@ -1,4 +1,4 @@
-# Spotify catalogs and local audio
+# Spotify catalogs and audio
 
 Public Spotify track, artist, album and playlist links work without an API token when Spotify provides an embed. Swoopdl reads the metadata in that page. It does not follow preview links. Public lists can be incomplete, including in saved snapshots. For a paginated list, set `SDL_SPOTIFY_TOKEN` before launch. An API error ends the request without switching to the public page.
 
@@ -79,6 +79,22 @@ With `--audio youtube-music`, Swoopdl sends the track's ISRC when available, the
 
 `--only-verified-results` removes unverified candidates from each search. `--dont-filter-results` selects the first eligible normal result after checking ISRC matches. Otherwise matching uses artist, title, duration, album, explicit status and views. Live search requests missing view counts for close matches. An unavailable count contributes zero. The reference cases come from spotDL 58ced9af. Two intentional normalization differences are `dont-stop` for “Don't Stop” and Hepburn romanization for Japanese text.
 
+## Download catalog tracks
+
+Use `music download` for audio you have permission to download. Install yt-dlp and FFmpeg in Swoopdl. YouTube also needs a supported JavaScript runtime.
+
+```text
+swoopdl-cli music download <track-link>
+swoopdl-cli music download tracks.spotdl --directory out --threads 2 --bitrate auto --archive done.txt --m3u saved.m3u
+swoopdl-cli music download tracks.json --audio youtube-music --only-verified-results --ffmpeg-args "-ar 44100 -ac 2"
+```
+
+The default output is a tagged 128k MP3 named `{artists} - {title}.mp3`. The command checks the archive, duplicate paths and existing files before searching. With `--overwrite metadata`, an existing file is retagged locally. With `--overwrite force`, a successful conversion replaces the old file.
+
+Use trusted catalogs. A saved `download_url` takes precedence over matching and can direct yt-dlp to another host. Otherwise the command uses the same search options as live `music match`. Transfer options match `music fetch`. Failed tracks are reported individually. Successful writes enter the playlist and archive in input order. The command exits with an error if any track failed.
+
+For downloads, `--bitrate auto` uses the source audio bitrate or 128k when missing. `--bitrate disable` leaves bitrate selection to the encoder. Both copy matching audio formats unless you supply encoder settings. With `disable`, provider downloads also copy WebM audio into Opus. `--ffmpeg-args` accepts audio settings such as `-ar`, `-ac`, `-b:a`, `-q:a` and filters such as `-af volume=0.8`. Extra inputs, output paths and scripts are rejected.
+
 ## Fetch one audio URL
 
 Use `music fetch` with a single catalog track and an explicit HTTP or HTTPS URL you have permission to download. Install yt-dlp and FFmpeg in Swoopdl. For YouTube, install Deno 2.3+ or Node.js 22+.
@@ -102,7 +118,7 @@ swoopdl-cli music convert saved.spotdl --source originals --directory out --thre
 swoopdl-cli music sync saved --previous saved.spotdl --output next.spotdl --source originals --directory out --json
 ```
 
-`download` is an alias for `convert` and requires a local source. No provider audio is fetched. Supported output formats are MP3, FLAC, M4A, Ogg Vorbis, Opus and WAV. `meta` copies the audio stream. Set `--format` for metadata batches and choose a compatible container. Cover art accepts a local JPEG or PNG for MP3, FLAC and M4A. Lyrics come from a local text file or a saved provider page selected with `--lyrics-provider`. Cover and lyrics options require a single track.
+`download --source` keeps the existing local `convert` behavior. No provider audio is fetched in this mode. Supported output formats are MP3, FLAC, M4A, Ogg Vorbis, Opus and WAV. `meta` copies the audio stream. Set `--format` for metadata batches and choose a compatible container. Cover art accepts a local JPEG or PNG for MP3, FLAC and M4A. Lyrics come from a local text file or a saved provider page selected with `--lyrics-provider`. Cover and lyrics options require a single track.
 
 Use `--directory` for folders. `--output` is a filename template, defaulting to `{artists} - {title}.{output-ext}`. Other fields include `{artist}`, `{album}`, `{album-artist}`, `{genre}`, `{disc-number}`, `{disc-count}`, `{duration}`, `{year}`, `{original-date}`, `{track-number}`, `{tracks-count}`, `{isrc}`, `{track-id}`, `{publisher}`, `{list-length}`, `{list-position}` and `{list-name}`. Missing fields become empty strings. Use `--restrict` to keep filenames in ASCII.
 

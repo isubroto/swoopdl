@@ -7931,6 +7931,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
  "craft-atomic",
+ "futures",
  "hex",
  "percent-encoding",
  "reqwest 0.13.5",

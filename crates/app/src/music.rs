@@ -66,7 +66,7 @@ impl Music {
             return;
         };
         let job = sdl_tools::music::Job {
-            source,
+            source: sdl_tools::music::Source::Local(source),
             directory,
             opts: Default::default(),
             metadata_only: false,

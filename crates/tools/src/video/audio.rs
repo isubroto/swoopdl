@@ -401,7 +401,10 @@ mod tests {
         let err = start("fail")?.finish().await.err().unwrap();
         assert!(!format!("{err:#}").contains("private-test"));
         let job = crate::music::Job {
-            source: PathBuf::new(),
+            source: crate::music::Source::Url(crate::music::RemoteAudio {
+                url: format!("{base}/ok.wav"),
+                options,
+            }),
             directory: root.path().join("out"),
             opts: sdl_music::Options {
                 bitrate: "auto".into(),
@@ -411,11 +414,7 @@ mod tests {
             lyrics: None,
             metadata_only: false,
         };
-        let remote = crate::music::RemoteAudio {
-            url: format!("{base}/ok.wav"),
-            options,
-        };
-        let rows = job.run_with_source(vec![song], Some(remote)).await?;
+        let rows = job.run_installed(vec![song]).await?;
         assert_eq!(rows[0].error, None);
         assert!(rows[0].path.is_file());
         server.abort();

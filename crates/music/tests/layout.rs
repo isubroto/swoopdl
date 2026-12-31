@@ -46,6 +46,12 @@ fn spotify_filename_fields_and_utf8_limits() {
         ..Default::default()
     };
     assert_eq!(text::filename(&song, &opts), "005_Album_02_Cafe.mp3");
+    let nested = Options {
+        output: r"{artist}\{album}/{title}.{output-ext}".into(),
+        ..opts
+    };
+    song.artists[0] = r"A/B\C".into();
+    assert_eq!(text::filename(&song, &nested), "ABC/Album/Cafe.mp3");
     song.name = "夜".repeat(200);
     let name = text::filename(&song, &Options::default());
     assert!(name.len() <= 255 && name.ends_with(".mp3"));

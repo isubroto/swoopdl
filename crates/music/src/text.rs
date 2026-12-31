@@ -11,13 +11,22 @@ pub fn sanitize(value: &str) -> String {
 }
 
 pub fn filename(song: &Song, options: &Options) -> String {
+    options
+        .output
+        .split(['/', '\\'])
+        .map(|part| component(song, options, part))
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn component(song: &Song, options: &Options, template: &str) -> String {
     let field = |key: &str| match song.fields.get(key) {
         Some(serde_json::Value::String(s)) => s.clone(),
         Some(serde_json::Value::Number(n)) => n.to_string(),
         _ => String::new(),
     };
     let mut output = String::new();
-    for part in options.output.split_inclusive('}') {
+    for part in template.split_inclusive('}') {
         let Some((prefix, key)) = part.strip_suffix('}').and_then(|s| s.rsplit_once('{')) else {
             output.push_str(part);
             continue;
@@ -83,7 +92,8 @@ pub fn filename(song: &Song, options: &Options) -> String {
         output.truncate(output.floor_char_boundary(255 - suffix.len()));
         output.push_str(&suffix);
     }
-    output
+    output.truncate(output.floor_char_boundary(255));
+    output.trim_end_matches([' ', '.']).to_owned()
 }
 
 pub fn slugify(value: &str) -> String {

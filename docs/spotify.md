@@ -92,6 +92,10 @@ The default overwrite policy is `skip`. Use `--overwrite force` to replace outpu
 
 Sync reports added counts and removed URLs. With both local folders specified, sync imports additions as MP3s before publishing a fresh snapshot. It never deletes audio. A failed import leaves the previous snapshot intact.
 
+For album folders, use `--output "{artist}/{album}/{title}.{output-ext}"`. Only template separators create folders. Each folder needs a nonempty name. The CLI reports existing files and duplicate paths separately. JSON results include `skip_reason`.
+
+With `--bitrate auto`, matching formats copy the audio stream. For lossy transcoding, Swoopdl reads the first audio stream’s bitrate with FFprobe beside FFmpeg. It falls back to 128k when unavailable. Conversion caps are 320k for MP3 and Vorbis, 510k for Opus and 512k for AAC.
+
 ## Remote access
 
 The MCP tool `spotify_tracks` accepts a public Spotify URL and optional `skip_explicit`. The paired web page exports JSON when you submit a Spotify link. Both use public embeds only, including when the desktop has a token. Neither accepts local catalog paths, saved tracks or search queries.

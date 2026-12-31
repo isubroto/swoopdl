@@ -66,4 +66,9 @@ fn spotify_winner_ties_and_views() {
     assert_eq!(winner(&rows, true), "first");
     rows[0].views = Some(100);
     assert_eq!(winner(&rows, false), "first");
+    rows[0].verified = false;
+    rows[1].name = "Unrelated".into();
+    let (only, score) = matching::best(&song, &rows, true, true, true).unwrap();
+    assert_eq!(only.result_id, "last");
+    assert_eq!(score, 100.);
 }

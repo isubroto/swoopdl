@@ -65,11 +65,18 @@ fn input_file(path: &Path) -> io::Result<PathBuf> {
 }
 
 pub(crate) fn ffmpeg_input(tool: &Installed, input: &Path) -> io::Result<Command> {
+    media_input(&tool.exe, input, false)
+}
+
+pub(crate) fn media_input(exe: &Path, input: &Path, probe: bool) -> io::Result<Command> {
     let input = input_file(input)?;
-    let mut cmd = Command::new(&tool.exe);
+    let mut cmd = Command::new(exe);
+    if !probe {
+        cmd.arg("-nostdin");
+    }
     // Restrict input to standalone formats. A playlist can open other paths on its own.
     cmd.args([
-        "-hide_banner", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file",
+        "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
         "-format_whitelist",
         "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,flv,mpeg,mpegts,asf,mp3,aac,wav,flac,ogg,aiff,png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,gif,gif_pipe,tiff_pipe",
     ]);

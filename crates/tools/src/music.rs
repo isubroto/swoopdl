@@ -22,6 +22,7 @@ pub struct Outcome {
     pub url: String,
     pub path: PathBuf,
     pub skipped: bool,
+    pub skip_reason: Option<&'static str>,
     pub error: Option<String>,
 }
 
@@ -90,6 +91,72 @@ fn tags(song: &Song, sep: &str) -> Vec<(&'static str, String)> {
     tags
 }
 
+fn auto_rate(format: &str, bits: Option<u64>) -> String {
+    let max = match format {
+        "mp3" | "ogg" => 320,
+        "opus" => 510,
+        _ => 512,
+    };
+    let kbps = bits.map(|b| b / 1000).filter(|&b| b > 0).unwrap_or(128);
+    format!("{}k", kbps.min(max))
+}
+
+async fn source_rate(tool: &crate::Installed, input: &Path) -> Option<u64> {
+    let probe = tool
+        .exe
+        .with_file_name(format!("ffprobe{}", std::env::consts::EXE_SUFFIX));
+    let mut cmd = crate::local_media::media_input(&probe, input, true).ok()?;
+    cmd.env_remove("SDL_SPOTIFY_TOKEN").args([
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=bit_rate",
+        "-of",
+        "csv=p=0",
+    ]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let output = tokio::process::Command::from(cmd)
+        .kill_on_drop(true)
+        .output()
+        .await
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    std::str::from_utf8(&output.stdout)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+fn prepare_parent(root: &Path, path: &Path) -> Result<()> {
+    let parent = path.parent().context("Missing output directory")?;
+    let mut current = root.to_owned();
+    for part in parent.strip_prefix(root)? {
+        current.push(part);
+        if let Err(err) = std::fs::create_dir(&current)
+            && err.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(err.into());
+        }
+        ensure!(
+            current.symlink_metadata()?.is_dir()
+                && current.canonicalize()?.starts_with(root.canonicalize()?),
+            "Unsafe output directory"
+        );
+    }
+    ensure!(
+        !path.symlink_metadata().is_ok_and(|m| m.is_symlink()),
+        "Unsafe output symlink"
+    );
+    Ok(())
+}
+
 impl Job {
     fn source_for(&self, song: &Song) -> Result<PathBuf> {
         if !self.source.is_dir() {
@@ -107,6 +174,7 @@ impl Job {
 
     async fn render(&self, tool: &crate::Installed, song: &Song, path: &Path) -> Result<bool> {
         let opts = &self.opts;
+        prepare_parent(&self.directory, path)?;
         if path.try_exists()? && opts.overwrite == "skip" {
             return Ok(true);
         }
@@ -122,7 +190,7 @@ impl Job {
         );
         let temp = tempfile::Builder::new()
             .suffix(&format!(".{}", opts.format))
-            .tempfile_in(&self.directory)?
+            .tempfile_in(path.parent().context("Missing output directory")?)?
             .into_temp_path();
         let mut cmd = crate::local_media::ffmpeg_input(tool, &input)?;
         cmd.env_remove("SDL_SPOTIFY_TOKEN");
@@ -180,7 +248,8 @@ impl Job {
                 match opts.bitrate.as_str() {
                     "disable" => {}
                     "auto" => {
-                        cmd.args(["-b:a", "128k"]);
+                        cmd.arg("-b:a")
+                            .arg(auto_rate(&opts.format, source_rate(tool, &input).await));
                     }
                     q if q.len() == 1 && q.as_bytes()[0].is_ascii_digit() => {
                         cmd.args(["-q:a", q]);
@@ -196,6 +265,11 @@ impl Job {
             }
         }
         for (tag, value) in tags(song, &opts.id3_separator) {
+            let tag = if tag == "ISRC" && opts.format == "mp3" {
+                "TSRC"
+            } else {
+                tag
+            };
             cmd.arg("-metadata").arg(format!("{tag}={value}"));
         }
         if let Some(lyrics) = &self.lyrics {
@@ -261,7 +335,9 @@ impl Job {
             ensure!(
                 name.ends_with(&format!(".{}", opts.format))
                     && !name.contains('\0')
-                    && !name.starts_with('.'),
+                    && name.split('/').all(|part| !part.is_empty()
+                        && !part.starts_with('.')
+                        && !part.contains([':', '\\'])),
                 "Invalid output filename or extension"
             );
             let path = shared.0.directory.join(&name);
@@ -282,6 +358,11 @@ impl Job {
                         url: song.url,
                         path,
                         skipped: matches!(result, Ok(true)),
+                        skip_reason: matches!(result, Ok(true)).then_some(if unique {
+                            "skipped (already exists)"
+                        } else {
+                            "skipped (duplicate output path)"
+                        }),
                         error: result.err().map(|e| e.to_string()),
                     },
                 )
@@ -298,6 +379,53 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn auto_uses_source_rate() {
+        assert_eq!(auto_rate("mp3", Some(192999)), "192k");
+        assert_eq!(auto_rate("mp3", None), "128k");
+        assert_eq!(auto_rate("mp3", Some(1411200)), "320k");
+    }
+
+    #[tokio::test]
+    async fn duplicate_and_unsafe_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let song: Song = serde_json::from_value(serde_json::json!({
+            "name":"Title","artists":["Artist"],"explicit":false,
+            "url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp"
+        }))
+        .unwrap();
+        let tool = crate::Installed {
+            version: "test".into(),
+            exe: "unused".into(),
+        };
+        let job = |output: &str| Job {
+            source: dir.path().into(),
+            directory: dir.path().into(),
+            opts: Options {
+                output: output.into(),
+                ..Default::default()
+            },
+            cover: None,
+            lyrics: None,
+            metadata_only: false,
+        };
+        std::fs::write(dir.path().join("Title.mp3"), []).unwrap();
+        let rows = job("{title}.mp3")
+            .run(tool.clone(), vec![song.clone(), song.clone()])
+            .await
+            .unwrap();
+        assert_eq!(rows[0].skip_reason, Some("skipped (already exists)"));
+        assert_eq!(rows[1].skip_reason, Some("skipped (duplicate output path)"));
+        for template in ["../{title}.mp3", "/{title}.mp3", "Artist/../{title}.mp3"] {
+            assert!(
+                job(template)
+                    .run(tool.clone(), vec![song.clone()])
+                    .await
+                    .is_err()
+            );
+        }
+    }
+
     #[tokio::test]
     async fn local_audio_formats() {
         let Some(exe) = std::env::var_os("SDL_TEST_FFMPEG") else {
@@ -326,7 +454,7 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        let song:Song=serde_json::from_value(serde_json::json!({"name":"Test title","artists":["Example"],"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp","explicit":false})).unwrap();
+        let song:Song=serde_json::from_value(serde_json::json!({"name":"Test title","isrc":"USABC1234567","artists":["Example"],"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp","explicit":false})).unwrap();
         let cover = dir.path().join("cover.png");
         assert!(
             std::process::Command::new(&tool.exe)
@@ -351,6 +479,8 @@ mod tests {
                 directory: dir.path().into(),
                 opts: Options {
                     format: format.into(),
+                    output: "{artist}/Record/{title}.{output-ext}".into(),
+                    bitrate: "auto".into(),
                     ..Default::default()
                 },
                 metadata_only: false,
@@ -359,6 +489,18 @@ mod tests {
             };
             let rows = job().run(tool.clone(), vec![song.clone()]).await.unwrap();
             assert_eq!(rows[0].error, None);
+            assert!(
+                rows[0]
+                    .path
+                    .ends_with(format!("Example/Record/Test title.{format}"))
+            );
+            if format == "mp3" {
+                let raw = std::fs::read(&rows[0].path).unwrap();
+                assert!(raw.windows(4).any(|w| w == b"TSRC"));
+                if crate::ffmpeg::has_probe(&tool.exe) {
+                    assert_eq!(source_rate(&tool, &rows[0].path).await, Some(320000));
+                }
+            }
             let info = std::process::Command::new(&tool.exe)
                 .arg("-i")
                 .arg(&rows[0].path)

@@ -174,7 +174,9 @@ pub fn best<'a>(
         return eligible.next().map(|r| (r, 100.));
     }
     if isrc
-        && let [only] = rows
+        && let mut candidates = eligible.clone()
+        && let Some(only) = candidates.next()
+        && candidates.next().is_none()
         && only.verified
     {
         return Some((only, 100.));

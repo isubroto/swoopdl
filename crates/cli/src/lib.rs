@@ -168,9 +168,7 @@ async fn process_audio(args: AudioArgs, metadata_only: bool, json: bool) -> anyh
             println!(
                 "{}  {}",
                 row.path.display(),
-                row.error
-                    .as_deref()
-                    .unwrap_or(if row.skipped { "skipped" } else { "saved" })
+                row.error.as_deref().or(row.skip_reason).unwrap_or("saved")
             );
         }
     }

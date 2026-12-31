@@ -1,4 +1,4 @@
-//! Normalize supplied provider search metadata. No network access.
+//! Offline provider parsing and opt-in network search.
 pub mod bandcamp;
 pub mod piped;
 pub mod sliderkz;
@@ -9,6 +9,21 @@ pub mod ytmusic;
 use crate::Result;
 use anyhow::{Context, bail};
 use serde_json::Value;
+use std::{future::Future, pin::Pin};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filter {
+    Songs,
+    Videos,
+    Isrc,
+}
+
+pub type ProviderFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
+
+pub trait SearchProvider: Send + Sync {
+    fn search<'a>(&'a self, query: &'a str, filter: Filter) -> ProviderFuture<'a, Vec<Candidate>>;
+    fn views<'a>(&'a self, id: &'a str) -> ProviderFuture<'a, u64>;
+}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Candidate {

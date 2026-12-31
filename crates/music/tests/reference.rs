@@ -79,10 +79,7 @@ fn spotify_reference_searches() {
             );
         }
         let winner = matching::best(&song, &rows, isrc, false, true);
-        let url = winner.map(|(row, _)| {
-            let host = if row.verified { "music" } else { "www" };
-            format!("https://{host}.youtube.com/watch?v={}", row.result_id)
-        });
+        let url = winner.map(|(row, _)| providers::ytmusic::watch_url(row));
         assert_eq!(json!(url), case["url"], "{label}");
         check_score(
             winner.map(|(_, score)| score),

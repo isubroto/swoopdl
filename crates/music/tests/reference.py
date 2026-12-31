@@ -57,6 +57,24 @@ def ranking(label, track, query, rows):
                 url=best.url if best else None, score=score)
 
 
+def public_page(value):
+    """Preserve the nested search layout without profile, session or tracking fields."""
+    if isinstance(value, list):
+        return [public_page(item) for item in value]
+    if isinstance(value, dict):
+        allowed = {
+            "contents", "tabbedSearchResultsRenderer", "tabs", "tabRenderer", "content",
+            "sectionListRenderer", "itemSectionRenderer", "musicShelfRenderer",
+            "musicCardShelfRenderer", "musicResponsiveListItemRenderer", "flexColumns",
+            "musicResponsiveListItemFlexColumnRenderer", "title", "subtitle", "text",
+            "runs", "navigationEndpoint", "watchEndpoint", "videoId", "browseEndpoint",
+            "browseId", "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig",
+            "musicVideoType", "playlistItemData", "badges", "musicInlineBadgeRenderer",
+        }
+        return {key: public_page(item) for key, item in value.items() if key in allowed}
+    return value
+
+
 def recorded_searches():
     path = Path(".tmp/spotdl-ref/tests/providers/audio/cassettes/test_ytmusic/test_ytm_search.yaml")
     track = replace(song, name="Nobody Else", artists=["Abstrakt"], artist="Abstrakt",
@@ -86,7 +104,9 @@ def recorded_searches():
             if item.get("album"):
                 row["album"] = {"name": item["album"]["name"]}
             rows.append(row)
-        yield ranking(kind, track, request["query"], rows)
+        case = ranking(kind, track, request["query"], rows)
+        case["page"] = public_page(response)
+        yield case
     assert seen == {"songs", "videos", "isrc"}
 
 

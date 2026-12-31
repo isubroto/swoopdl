@@ -10,6 +10,59 @@ use std::{
     path::{Path, PathBuf},
 };
 
+struct ManagedSearch;
+
+impl sdl_music::providers::SearchBackend for ManagedSearch {
+    fn flat(&self, request: String) -> sdl_music::providers::ProviderFuture<'_, serde_json::Value> {
+        Box::pin(async move {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            tokio::task::spawn_blocking(move || {
+                let result = flat_search(&request, || tx.is_closed());
+                let _ = tx.send(result);
+            });
+            rx.await.context("Search worker stopped")?
+        })
+    }
+}
+
+fn flat_search(request: &str, cancelled: impl Fn() -> bool) -> Result<serde_json::Value> {
+    let yt = crate::tools_dir()
+        .and_then(|dir| crate::installed(&dir))
+        .context("yt-dlp is not installed (install-ytdlp)")?;
+    let args = [
+        "--flat-playlist",
+        "--skip-download",
+        "--dump-single-json",
+        "--no-progress",
+        "--socket-timeout",
+        "12",
+        "--retries",
+        "1",
+    ]
+    .map(str::to_owned);
+    let mut command = crate::proc::ytdlp(&yt.exe, &[], &args, request)
+        .map_err(|_| anyhow::anyhow!("Invalid search settings or adapter"))?;
+    command.env_remove("SDL_SPOTIFY_TOKEN");
+    let data = crate::proc::output_limited(
+        command,
+        "yt-dlp",
+        std::time::Duration::from_secs(45),
+        8 * 1024 * 1024,
+        cancelled,
+    )
+    .map_err(|_| anyhow::anyhow!("yt-dlp metadata search failed"))?;
+    Ok(serde_json::from_slice(&data)?)
+}
+
+/// Both CLI matching and provider downloads use the same managed search helpers.
+pub async fn find(
+    song: &Song,
+    audio: &[String],
+    options: &matching::SearchOptions<'_>,
+) -> Result<Option<matching::Match>> {
+    matching::find_using(song, audio, options, &ManagedSearch).await
+}
+
 pub enum Source {
     Local(PathBuf),
     Provider(Provider),
@@ -36,7 +89,7 @@ impl Provider {
             only_verified_results: self.only_verified_results,
             dont_filter_results: !filter,
         };
-        Ok(matching::find(song, &self.audio, &options)
+        Ok(find(song, &self.audio, &options)
             .await?
             .context("No matching track")?
             .url)
@@ -865,4 +918,39 @@ mod tests {
             assert_eq!(std::fs::read(&rows[0].path).unwrap(), before);
         }
     }
+}
+
+#[tokio::test]
+#[ignore = "live provider metadata only, needs installed yt-dlp"]
+async fn live_provider_metadata() -> Result<()> {
+    let mut song: Song = serde_json::from_value(
+        serde_json::json!({"name":"space sounds","artists":["NASA"],"explicit":false,"duration":70,"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp"}),
+    )?;
+    let mut failures = vec![];
+    for (name, query) in [
+        ("youtube", "NASA space sounds"),
+        ("soundcloud", "NASA space sounds"),
+        ("bandcamp", "field recording"),
+        ("piped", "NASA"),
+    ] {
+        song.name = query.into();
+        let options = matching::SearchOptions {
+            dont_filter_results: true,
+            search_query: Some("{title}"),
+            ..Default::default()
+        };
+        match find(&song, &[name.to_string()], &options).await {
+            Ok(Some(hit)) => {
+                assert_eq!(hit.candidate.source, name);
+                assert!(hit.url.starts_with("https://"));
+                println!("{name} OK");
+            }
+            other => {
+                println!("{name} {other:?}");
+                failures.push(name);
+            }
+        }
+    }
+    ensure!(failures.is_empty(), "Unavailable metadata: {failures:?}");
+    Ok(())
 }

@@ -293,7 +293,7 @@ enum Music {
         provider: Option<String>,
         #[arg(required_unless_present = "audio")]
         file: Option<PathBuf>,
-        /// Search live providers in order (currently youtube-music).
+        /// Search in order using youtube-music, youtube, soundcloud, bandcamp, piped or sliderkz.
         #[arg(long, value_delimiter = ',', num_args = 1.., conflicts_with_all = ["provider", "file", "isrc"])]
         audio: Vec<String>,
         #[arg(long, requires = "audio")]
@@ -871,7 +871,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                             only_verified_results,
                             dont_filter_results,
                         };
-                        let found = sdl_music::matching::find(&songs[0], &audio, &options)
+                        let found = sdl_tools::music::find(&songs[0], &audio, &options)
                             .await?
                             .context("No matching track")?;
                         if json {

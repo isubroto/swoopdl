@@ -1,4 +1,7 @@
 //! Offline provider parsing and opt-in network search.
+mod live;
+pub(crate) use live::Live;
+pub use live::SearchBackend;
 pub mod bandcamp;
 pub mod piped;
 pub mod sliderkz;
@@ -30,6 +33,8 @@ pub trait SearchProvider: Send + Sync {
 pub struct Candidate {
     pub source: &'static str,
     pub result_id: String,
+    #[serde(skip)]
+    pub(crate) link: Option<String>,
     pub name: String,
     pub author: String,
     pub artists: Vec<String>,
@@ -58,6 +63,7 @@ impl Candidate {
         Some(Self {
             source,
             result_id,
+            link: None,
             name: name.into(),
             author: author.into(),
             duration,

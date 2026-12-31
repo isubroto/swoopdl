@@ -24,3 +24,29 @@ pub fn parse(r: &Value, music_songs: bool) -> Option<Candidate> {
     }
     Some(entry)
 }
+
+pub(super) async fn search(
+    backend: &dyn super::SearchBackend,
+    q: &str,
+    filter: super::Filter,
+) -> crate::Result<Vec<Candidate>> {
+    let songs = filter != super::Filter::Videos;
+    let mut url = url::Url::parse("https://api.piped.private.coffee/search")?;
+    url.query_pairs_mut()
+        .append_pair("q", q)
+        .append_pair("filter", if songs { "music_songs" } else { "music_videos" });
+    // A failed supplemental pass must not discard valid song matches.
+    let page = match backend.get(url).await {
+        Ok(page) => page,
+        Err(_) if filter != super::Filter::Songs => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let rows = page["items"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("Missing Piped items"))?;
+    Ok(rows
+        .iter()
+        .filter_map(|r| parse(r, songs))
+        .filter(super::live::video_id)
+        .collect())
+}

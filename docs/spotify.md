@@ -96,7 +96,16 @@ swoopdl-cli music match track.json --audio youtube-music --search-query "{artist
 
 `match` takes a single track with duration. Supplying a provider and a response file ranks saved candidates locally. Use `--isrc` for a saved ISRC lookup. This mode keeps its original output.
 
-With `--audio youtube-music`, Swoopdl sends the track's ISRC when available, then searches songs and videos as needed. The default query uses all artists and the title in lowercase. A custom `--search-query` skips the ISRC lookup. In custom queries, `{artists}` and `{artist}` both use the first artist. The command returns the selected watch URL without downloading audio. YouTube Music is the only live provider currently available.
+With `--audio youtube-music`, Swoopdl sends the track's ISRC when available, then searches songs and videos as needed. The default query uses all artists and the title in lowercase. A custom `--search-query` skips the ISRC lookup. In custom queries, `{artists}` and `{artist}` both use the first artist. The command returns the selected watch URL without downloading audio. YouTube Music remains the default.
+
+Use `--audio youtube-music,youtube,soundcloud,bandcamp,piped,sliderkz` to try providers in order. Both `music match` and `music download` stop at the first eligible match. If a search fails, the next selected provider gets a chance. The search shares track metadata with the selected services.
+
+YouTube and SoundCloud use the installed yt-dlp for metadata searches. SoundCloud also tries a shorter title query. Bandcamp checks individual track details. Piped searches songs and videos separately and returns YouTube links. Slider.kz depends on the availability of its search service. With `--only-verified-results`, providers without verification metadata may return no matches.
+
+```text
+swoopdl-cli music match track.json --audio soundcloud,bandcamp
+swoopdl-cli music match track.json --audio piped,youtube --json
+```
 
 `--only-verified-results` removes unverified candidates from each search. `--dont-filter-results` selects the first eligible normal result after checking ISRC matches. Otherwise matching uses artist, title, duration, album, explicit status and views. Live search requests missing view counts for close matches. An unavailable count contributes zero. The reference cases come from spotDL 58ced9af. Two intentional normalization differences are `dont-stop` for “Don't Stop” and Hepburn romanization for Japanese text.
 

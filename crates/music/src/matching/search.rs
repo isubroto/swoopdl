@@ -1,7 +1,7 @@
 use super::{score_with_query, select};
 use crate::{
     Result, Song, metadata,
-    providers::{Candidate, Filter, SearchProvider, ytmusic},
+    providers::{Candidate, Filter, Live, NAMES, SearchBackend, SearchProvider, ytmusic},
     text,
 };
 use anyhow::{bail, ensure};
@@ -26,15 +26,37 @@ pub async fn find(
     audio: &[String],
     options: &SearchOptions<'_>,
 ) -> Result<Option<Match>> {
-    let providers = audio
+    struct Native;
+    impl SearchBackend for Native {}
+    find_using(song, audio, options, &Native).await
+}
+
+/// Use the host's managed yt-dlp for providers requiring flat playlist search.
+pub async fn find_using(
+    song: &Song,
+    audio: &[String],
+    options: &SearchOptions<'_>,
+    backend: &dyn SearchBackend,
+) -> Result<Option<Match>> {
+    let live = audio
         .iter()
-        .map(|name| -> Result<&dyn SearchProvider> {
-            match name.as_str() {
-                ytmusic::NAME => Ok(&ytmusic::YouTubeMusic),
-                _ => bail!("Live search unavailable for {name}"),
-            }
+        .map(|name| {
+            let Some(&name) = NAMES.iter().find(|&&n| n == name) else {
+                bail!("Live search unavailable for {name}")
+            };
+            Ok(Live { name, backend })
         })
         .collect::<Result<Vec<_>>>()?;
+    let providers = live
+        .iter()
+        .map(|provider| -> &dyn SearchProvider {
+            if provider.name == ytmusic::NAME {
+                &ytmusic::YouTubeMusic
+            } else {
+                provider
+            }
+        })
+        .collect::<Vec<_>>();
     find_with(song, &providers, options).await
 }
 

@@ -1,0 +1,24 @@
+{
+  "results": [
+    {
+      "type": "t",
+      "id": 2207313462,
+      "band_id": 1150058869
+    }
+  ],
+  "detail": {
+    "bandcamp_url": "https://enchantments.bandcamp.com/track/field-recording",
+    "title": "field recording",
+    "album_title": "field recording",
+    "id": 2207313462,
+    "band": {
+      "name": "enchantments"
+    },
+    "tracks": [
+      {
+        "duration": 84.3304,
+        "is_streamable": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "audios": {
+    "": [
+      {"tit_art":"Invalid", "id":13, "duration":"60", "url":"//example.invalid/media"},
+      {"tit_art":"Test Artist - Blue River", "id":42, "duration":"180", "url":"audio/test.mp3"}
+    ]
+  }
+}

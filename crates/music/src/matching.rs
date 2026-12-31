@@ -1,7 +1,7 @@
 //! Local scoring and opt-in provider matching.
 mod search;
 use crate::{Song, metadata, text};
-pub use search::{Match, SearchOptions, find, find_with};
+pub use search::{Match, SearchOptions, find, find_using, find_with};
 
 pub fn similarity(a: &Song, b: &Song) -> f64 {
     let key = |s: &Song| text::slugify(&metadata::title(s));

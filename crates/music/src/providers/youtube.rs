@@ -13,3 +13,15 @@ pub fn parse(r: &Value) -> Option<Candidate> {
     entry.views = Some(count(&r["view_count"]).unwrap_or_default());
     Some(entry)
 }
+
+pub(super) async fn search(
+    backend: &dyn super::SearchBackend,
+    q: &str,
+) -> crate::Result<Vec<Candidate>> {
+    let page = backend.flat(format!("ytsearch10:{q}")).await?;
+    Ok(super::parse(NAME, &page)?
+        .into_iter()
+        .filter(super::live::video_id)
+        .take(10)
+        .collect())
+}

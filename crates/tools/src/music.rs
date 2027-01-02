@@ -511,6 +511,17 @@ impl Job {
         tracks: Vec<Song>,
         settings: Metadata,
     ) -> Result<Vec<Outcome>> {
+        self.run_with_progress(tool, tracks, settings, |_, _| {})
+            .await
+    }
+
+    pub async fn run_with_progress(
+        self,
+        tool: crate::Installed,
+        tracks: Vec<Song>,
+        settings: Metadata,
+        mut on_done: impl FnMut(usize, &Outcome),
+    ) -> Result<Vec<Outcome>> {
         let settings = &settings;
         codec(&self.opts.format)?;
         ensure!(self.opts.threads > 0, "Threads must be positive");
@@ -562,6 +573,10 @@ impl Job {
         // Dropping the batch also drops each supervised download on cancellation.
         let mut jobs = FuturesUnordered::new();
         let mut results = Vec::new();
+        let mut completed = |(index, row): (usize, Outcome)| {
+            on_done(index, &row);
+            results.push((index, row));
+        };
         let (job, tool, extra) = (&self, &tool, &extra);
         for (index, song) in tracks.into_iter().enumerate() {
             let opts = &job.opts;
@@ -575,7 +590,7 @@ impl Job {
                     part.is_empty() || part.starts_with('.') || part.contains([':', '\\'])
                 })
             {
-                results.push((
+                completed((
                     index,
                     Outcome {
                         lrc_written: false,
@@ -598,7 +613,7 @@ impl Job {
                 "skipped (duplicate output path)"
             };
             if jobs.len() >= opts.threads {
-                results.push(jobs.next().await.context("Missing job")?);
+                completed(jobs.next().await.context("Missing job")?);
             }
             let render = async move {
                 let result = if unique {
@@ -647,7 +662,7 @@ impl Job {
             jobs.push(render);
         }
         while let Some(row) = jobs.next().await {
-            results.push(row);
+            completed(row);
         }
         results.sort_by_key(|(index, _)| *index);
         Ok(results.into_iter().map(|(_, row)| row).collect())
@@ -783,10 +798,17 @@ mod tests {
         assert_eq!(rows[1].skip_reason, Some("skipped (duplicate output path)"));
         let mut dots = song.clone();
         dots.name = "...".into();
+        let mut events = Vec::new();
         let rows = job("{title}.{output-ext}")
-            .run(tool.clone(), vec![dots, song.clone()])
+            .run_with_progress(
+                tool.clone(),
+                vec![dots, song.clone()],
+                Metadata::default(),
+                |i, row| events.push((i, row.error.is_some(), row.skipped)),
+            )
             .await
             .unwrap();
+        assert_eq!(events, [(0, true, false), (1, false, true)]);
         assert_eq!(rows.len(), 2);
         assert!(!rows[0].skipped);
         assert_eq!(

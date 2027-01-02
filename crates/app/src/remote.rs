@@ -156,6 +156,22 @@ const PAGE: &[&str] = &[
     crate::i18n::mark("SDL could not add it."),
     // i18n: remote control page (on a phone): question before unpairing this phone
     crate::i18n::mark("Forget this device? It needs a new code to connect again."),
+    // i18n: Spotify panel on the paired remote control page
+    crate::i18n::mark("Spotify"),
+    crate::i18n::mark("Track name or Spotify link"),
+    crate::i18n::mark("Search"),
+    crate::i18n::mark("Format"),
+    crate::i18n::mark("Bitrate"),
+    crate::i18n::mark("Providers"),
+    crate::i18n::mark("Skip explicit tracks"),
+    crate::i18n::mark("Public Spotify lists may be incomplete."),
+    crate::i18n::mark("Download"),
+    crate::i18n::mark("Cancelled"),
+    crate::i18n::mark("Install FFmpeg first"),
+    crate::i18n::mark("Skipped"),
+    crate::i18n::mark("Failed"),
+    crate::i18n::mark("No tracks found"),
+    crate::i18n::mark("Select a Spotify link first"),
     // i18n: remote control page (on a phone): a download's state: added, waiting to start
     crate::i18n::mark("Queued"),
     crate::i18n::mark("Downloading"),

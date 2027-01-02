@@ -92,6 +92,8 @@ pub fn router(state: Arc<State>) -> Router {
         .route("/api/pair/confirm", post(pair_confirm))
         .route("/api/list", get(list))
         .route("/api/music", post(music))
+        .route("/api/music/search", post(music_search))
+        .route("/api/music/job", post(music_job))
         .route("/api/add", post(add))
         .route(
             "/api/torrent",
@@ -349,10 +351,41 @@ async fn pair(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct MusicQuery {
     url: String,
     #[serde(default)]
     skip_explicit: bool,
+}
+
+async fn music_search(
+    _: Browser,
+    axum::Json(q): axum::Json<sdl_music::controls::Search>,
+) -> Response {
+    match q.run().await {
+        Ok(rows) => json(serde_json::json!({"tracks":rows}).to_string()),
+        Err(_) => error(StatusCode::BAD_REQUEST, "search-failed"),
+    }
+}
+async fn music_job(
+    s: S,
+    p: Paired,
+    axum::Json(req): axum::Json<sdl_music::controls::Request>,
+) -> Response {
+    if p.kind != crate::devices::Kind::Browser {
+        return error(StatusCode::FORBIDDEN, "browser-only");
+    }
+    let Ok(query) = req.query(&p.id) else {
+        return error(StatusCode::BAD_REQUEST, "invalid-options");
+    };
+    ask(
+        &s,
+        sdl_ipc::Command {
+            query: Some(query),
+            ..Default::default()
+        },
+    )
+    .await
 }
 
 async fn music(_: Browser, axum::Json(query): axum::Json<MusicQuery>) -> Response {

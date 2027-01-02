@@ -158,6 +158,11 @@ fn an_assistant_lists_adds_and_acts_through_the_app() {
             "pause_downloads",
             "remove_downloads",
             "resume_downloads",
+            "spotify_cancel",
+            "spotify_download",
+            "spotify_progress",
+            "spotify_search",
+            "spotify_settings",
             "spotify_tracks",
             "start_queue"
         ]
@@ -220,6 +225,33 @@ fn an_assistant_lists_adds_and_acts_through_the_app() {
     );
     assert!(seen.iter().any(|r| r["start_queue"] == true));
     assert!(seen.iter().all(|r| r["token"] == "secret"));
+}
+
+#[test]
+fn spotify_download_sends_only_validated_job_options() {
+    let data = tempfile::tempdir().unwrap();
+    let seen = fake_app(data.path(), true);
+    let mut mcp = Mcp::start(data.path());
+    let (_, err) = mcp.call("spotify_download", json!({"url":"library.spotdl"}));
+    assert!(err);
+    let url = "https://open.spotify.com/track/1234567890123456789012";
+    let (_, err) = mcp.call(
+        "spotify_download",
+        json!({"url":url,"providers":["--exec"]}),
+    );
+    assert!(err);
+    let _ = mcp.call("spotify_download", json!({"url":url}));
+    let seen = seen.lock().unwrap();
+    let jobs: Vec<_> = seen
+        .iter()
+        .filter_map(|r| r["query"].as_str()?.strip_prefix("music:"))
+        .collect();
+    assert_eq!(jobs.len(), 1);
+    let request: Value = serde_json::from_str(jobs[0]).unwrap();
+    assert_eq!(
+        request,
+        json!(["",{"operation":"download","url":url,"format":"mp3","bitrate":"128k","providers":["youtube-music"],"skip_explicit":false}])
+    );
 }
 
 #[test]

@@ -102,6 +102,11 @@ function showPair() {
 }
 
 function signedOut() {
+  clearTimeout(musicTimer);
+  $('music').open = false;
+  $('music-results').replaceChildren();
+  $('music-status').textContent = '';
+  $('music-form').reset();
   token = null;
   try { localStorage.removeItem('sdl-token'); } catch (e) { /* nothing kept */ }
   showPair();
@@ -314,6 +319,76 @@ $('url').addEventListener('input', () => {
 document.querySelector('label.file').addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('file').click(); }
 });
+
+let musicTimer;
+const musicJob = (operation, options) => api('music/job', { json: { operation, ...options } });
+async function updateMusic(operation, options) {
+  clearTimeout(musicTimer);
+  const owner = token;
+  try {
+    const job = await musicJob(operation, options);
+    if (!token || token !== owner || !$('music').open) return;
+    const active = ['loading', 'running'].includes(job.state);
+    $('music-download').disabled = active;
+    $('music-cancel').hidden = !active;
+    const states = { idle: '', loading: T('Queued'), running: T('Downloading'),
+      complete: T('Complete'), cancelled: T('Cancelled'), 'missing-ffmpeg': T('Install FFmpeg first') };
+    const counts = job.total ? ' ' + job.completed + '/' + job.total + '  ' + T('Skipped') + ' ' + job.skipped : '';
+    const failed = job.failed?.length ? '  ' + T('Failed') + ' #' + job.failed.join(', #') : '';
+    $('music-status').textContent = (states[job.state] ?? T('Failed')) + counts + failed;
+    if (active) musicTimer = setTimeout(() => updateMusic('progress'), 1200);
+  } catch (e) {
+    toast(T('Failed'), true);
+    if (token && $('music').open && operation !== 'progress') updateMusic('progress');
+  }
+}
+$('music').addEventListener('toggle', async () => {
+  clearTimeout(musicTimer);
+  if (!token || !$('music').open) return;
+  $('music-download').disabled = true;
+  try {
+    const settings = await musicJob('settings');
+    for (const key of ['format', 'bitrate', 'provider']) {
+      const select = $('music-' + key);
+      const value = select.value || settings[key];
+      select.replaceChildren(...settings[key + 's'].map(item => new Option(item, item)));
+      select.value = value;
+    }
+    await updateMusic('progress');
+  } catch (e) { toast(T('Failed'), true); }
+});
+$('music-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const text = $('music-query').value.trim();
+  const owner = token;
+  const results = $('music-results');
+  results.replaceChildren();
+  try {
+    const link = text.startsWith('https://');
+    const json = { skip_explicit: $('music-skip').checked, ...(link ? { url: text } : { text }) };
+    const { tracks } = await api(link ? 'music' : 'music/search', { json });
+    if (!token || owner !== token || text !== $('music-query').value.trim()) return;
+    if (!tracks.length) results.textContent = T('No tracks found');
+    for (const track of tracks) {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.textContent = track.artists.join(', ') + ' - ' + track.name;
+      choice.addEventListener('click', () => {
+        $('music-query').value = track.url;
+        results.replaceChildren(choice);
+      });
+      results.append(choice);
+    }
+  } catch (e) { toast(T('Failed'), true); }
+});
+$('music-download').addEventListener('click', () => {
+  const url = $('music-query').value.trim();
+  if (!url.startsWith('https://')) return toast(T('Select a Spotify link first'), true);
+  $('music-download').disabled = true;
+  updateMusic('download', { url, format: $('music-format').value, bitrate: $('music-bitrate').value,
+    providers: [$('music-provider').value], skip_explicit: $('music-skip').checked });
+});
+$('music-cancel').addEventListener('click', () => updateMusic('cancel'));
 
 $('add').addEventListener('submit', async (ev) => {
   ev.preventDefault();

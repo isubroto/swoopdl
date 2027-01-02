@@ -95,6 +95,10 @@ fn pair_then_control() {
         assert_eq!(t["texts"]["Pair"], "Koppeln");
 
         // Nothing without pairing.
+        for endpoint in ["music/job","music/search"] {
+            let response=c.post(format!("{base}api/{endpoint}")).json(&serde_json::json!({})).send().await.unwrap();
+            assert_eq!(response.status(),401);
+        }
         let r = c.post(format!("{base}api/music"))
             .json(&serde_json::json!({"url":"saved"}))
             .send().await.unwrap();
@@ -133,6 +137,20 @@ fn pair_then_control() {
         assert_eq!(remote.pairing().1.as_deref(), Some("Test phone"));
         assert_eq!(remote.devices().len(), 1);
 
+        for field in ["cookie_file","ffmpeg_args","yt_dlp_args","output","owner"]{
+            let response=c.post(format!("{base}api/music/job")).bearer_auth(&token)
+                .json(&serde_json::json!({"operation":"progress",(field):"bad"})).send().await.unwrap();
+            assert_eq!(response.status(),422);
+        }
+        let status: serde_json::Value = c.post(format!("{base}api/music/job"))
+            .bearer_auth(&token)
+            .json(&serde_json::json!({"operation":"progress"}))
+            .send().await.unwrap().json().await.unwrap();
+        let payload = status["seen"].as_str().unwrap().strip_prefix("music:").unwrap();
+        let (device, operation): (String, serde_json::Value) = serde_json::from_str(payload).unwrap();
+        assert!(!device.is_empty());
+        assert_ne!(device, token);
+        assert_eq!(operation["operation"], "progress");
         // The remote metadata route must never interpret local files or account shortcuts.
         for url in ["saved", "library.spotdl", "https://example.com/track"] {
             let r = c.post(format!("{base}api/music"))

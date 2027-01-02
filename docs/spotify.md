@@ -275,4 +275,35 @@ The FFmpeg fixtures record spotDL's arguments with portable paths. Tests compare
 
 ## Remote access
 
-The MCP tool `spotify_tracks` accepts a public Spotify URL and optional `skip_explicit`. The paired web page exports JSON when you submit a Spotify link. Both use public embeds only, including when the desktop has a token. Neither accepts local catalog paths, saved tracks or search queries.
+### Desktop
+
+Load a Spotify link, select tracks and use Download to choose an output folder. The format, bitrate, relative filename template and comma-separated provider order apply to Download. Local MP3 keeps its existing conversion defaults. Save selected tracks still exports JSON or M3U8. Folder selection, conversion and export run asynchronously. Hover over a failed row for details.
+
+### Browser and MCP
+
+Pair the browser with Remote Control over HTTPS. The main Add form still exports Spotify metadata as JSON. Open Spotify to search by text or preview a public link. Select a search result or enter a Spotify link, choose audio settings and click Download. Public collections are previews and may omit tracks. A job accepts 1 to 100 visible tracks after explicit filtering.
+
+| Paired POST route | MCP tool | Purpose |
+| --- | --- | --- |
+| /api/music | spotify_tracks | Public metadata by URL |
+| /api/music/search | spotify_search | Guest search by text |
+| /api/music/job | spotify_settings | List formats, bitrates and providers |
+| /api/music/job | spotify_download | Start a job with url, format, bitrate, providers and optional skip_explicit |
+| /api/music/job | spotify_progress | Read state, completed, total, skipped and one-based failed track numbers |
+| /api/music/job | spotify_cancel | Stop the active job |
+
+For /api/music/job, send the tool suffix as the JSON operation, for example `{"operation":"progress"}`. MCP defaults to mp3, 128k and youtube-music. MCP jobs require desktop automation to be enabled. Each paired browser has a separate job. Local automation clients share one job. Up to four jobs run concurrently. The desktop keeps the latest status in memory per session and prunes finished sessions at 64 entries. Closing the browser leaves its job running. Reopen the panel to resume polling.
+
+### Comparison with spotDL web
+
+| spotDL setting or feature | Swoopdl behavior |
+| --- | --- |
+| --host, --port | Remote Control listen address and port, default port 8463 |
+| --keep-alive | Existing server connection policy and browser progress polling |
+| --allowed-origins | Existing host and same-origin checks, including the browser extension exception |
+| --keep-sessions | Pairings persist until revoked. Job state lasts only in memory |
+| --web-use-output-dir | Files stay in the desktop download folder. No browser file-serving endpoint |
+| --enable-tls, --cert-file, --key-file, --ca-file | Remote Control manages HTTPS. Music requests cannot disable TLS or supply certificates |
+| Settings update | Per-job audio choices only. No changes to desktop configuration |
+
+The music CLI does not accept these server flags. Browser and MCP music inputs exclude local files, cookie paths, output paths, custom FFmpeg or yt-dlp arguments and private Spotify account selectors. Public metadata lookup and guest search do not use the desktop Spotify token.

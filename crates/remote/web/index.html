@@ -56,6 +56,27 @@
       </div>
       <button class="primary" type="submit" data-t="Add"></button>
     </form>
+    <details class="card" id="music">
+      <summary data-t="Spotify"></summary>
+      <form id="music-form" autocomplete="off">
+        <label for="music-query" data-t="Track name or Spotify link"></label>
+        <div class="row">
+          <input id="music-query" type="text" required maxlength="2048">
+          <button type="submit" data-t="Search"></button>
+        </div>
+        <div class="row">
+          <label class="field"><span data-t="Format"></span><select id="music-format"></select></label>
+          <label class="field"><span data-t="Bitrate"></span><select id="music-bitrate"></select></label>
+        </div>
+        <label class="field"><span data-t="Providers"></span><select id="music-provider"></select></label>
+        <label><input type="checkbox" id="music-skip"> <span data-t="Skip explicit tracks"></span></label>
+        <p class="muted" data-t="Public Spotify lists may be incomplete."></p>
+        <button class="primary" id="music-download" type="button" disabled data-t="Download"></button>
+        <button id="music-cancel" type="button" hidden data-t="Cancel"></button>
+        <p id="music-status" role="status"></p>
+        <div id="music-results"></div>
+      </form>
+    </details>
 
     <div id="queues" class="chips" aria-live="polite"></div>
 

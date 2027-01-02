@@ -41,6 +41,7 @@ mod listbackup;
 mod media_library;
 mod model;
 mod music;
+mod music_jobs;
 mod native;
 mod netwatch;
 mod options;

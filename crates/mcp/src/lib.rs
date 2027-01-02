@@ -116,6 +116,7 @@ impl Server {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MusicQuery {
     /// Public Spotify track, album, artist or playlist link.
     pub url: String,
@@ -123,8 +124,93 @@ pub struct MusicQuery {
     pub skip_explicit: bool,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MusicSearch {
+    text: String,
+    #[serde(default)]
+    skip_explicit: bool,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MusicDownload {
+    url: String,
+    format: Option<String>,
+    bitrate: Option<String>,
+    providers: Option<Vec<String>>,
+    #[serde(default)]
+    skip_explicit: bool,
+}
+impl Server {
+    async fn music_job(&self, req: sdl_music::controls::Request) -> Result<String, String> {
+        let query = req.query("").map_err(|e| e.to_string())?;
+        self.call(Command {
+            query: Some(query),
+            ..Default::default()
+        })
+        .await
+    }
+}
+
 #[tool_router]
 impl Server {
+    #[tool(
+        description = "Search public Spotify tracks by text.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    async fn spotify_search(
+        &self,
+        Parameters(q): Parameters<MusicSearch>,
+    ) -> Result<String, String> {
+        let rows = sdl_music::controls::Search {
+            text: q.text,
+            skip_explicit: q.skip_explicit,
+        }
+        .run()
+        .await
+        .map_err(|_| "Spotify search failed".to_owned())?;
+        serde_json::to_string(&rows).map_err(|e| e.to_string())
+    }
+    #[tool(
+        description = "Download a public Spotify track or collection preview into desktop Downloads. Defaults to mp3, 128k and youtube-music. Requires desktop automation."
+    )]
+    async fn spotify_download(
+        &self,
+        Parameters(q): Parameters<MusicDownload>,
+    ) -> Result<String, String> {
+        self.music_job(sdl_music::controls::Request::Download {
+            url: q.url,
+            format: q.format.unwrap_or_else(|| "mp3".into()),
+            bitrate: q.bitrate.unwrap_or_else(|| "128k".into()),
+            providers: q.providers.unwrap_or_else(|| vec!["youtube-music".into()]),
+            skip_explicit: q.skip_explicit,
+        })
+        .await
+    }
+    #[tool(
+        description = "List allowed Spotify audio options.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn spotify_settings(&self) -> Result<String, String> {
+        self.music_job(sdl_music::controls::Request::Settings {})
+            .await
+    }
+    #[tool(
+        description = "Read progress of the latest automation music job.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn spotify_progress(&self) -> Result<String, String> {
+        self.music_job(sdl_music::controls::Request::Progress {})
+            .await
+    }
+    #[tool(
+        description = "Cancel the current automation music job.",
+        annotations(read_only_hint = false, open_world_hint = false)
+    )]
+    async fn spotify_cancel(&self) -> Result<String, String> {
+        self.music_job(sdl_music::controls::Request::Cancel {})
+            .await
+    }
     #[tool(
         description = "Read public Spotify track metadata. Collection previews can be incomplete. Does not access files or the user library.",
         annotations(read_only_hint = true, open_world_hint = true)

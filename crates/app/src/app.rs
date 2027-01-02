@@ -562,6 +562,7 @@ pub struct App {
     arxiv_dlg: Option<crate::arxivdlg::ArxivDialog>,
     video_dlg: Option<crate::videodlg::VideoDialog>,
     music: std::collections::VecDeque<crate::music::Music>,
+    music_jobs: crate::music_jobs::Jobs,
     /// Download a gallery (#58).
     gallery_dlg: Option<crate::gallerydlg::GalleryDialog>,
     media_library: crate::media_library::Dialog,
@@ -1243,6 +1244,7 @@ impl App {
             arxiv_dlg: None,
             video_dlg: None,
             music: Default::default(),
+            music_jobs: Default::default(),
             gallery_dlg: None,
             media_library: Default::default(),
             torrent_dlg: None,
@@ -5662,6 +5664,11 @@ impl App {
                 error: "the automation API is off (swoopdl-cli api on)".into(),
                 code: Some(ipc::api::API_OFF.into()),
             });
+        }
+        if let Some(payload) = cmd.query.as_deref().and_then(|q| q.strip_prefix("music:")) {
+            return line(
+                &self.music_jobs.handle(payload, cmd.remote, &self.rt, &self.downloads),
+            );
         }
         if let Some(action @ ("start_queue" | "stop_queue")) = cmd.action.as_deref() {
             let at = cmd

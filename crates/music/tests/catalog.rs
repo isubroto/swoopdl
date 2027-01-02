@@ -32,6 +32,20 @@ async fn spotify_catalog_roundtrip() {
 }
 
 #[test]
+fn spotdl_reference_song_roundtrip() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/reference.json")).unwrap();
+    let songs = serde_json::json!([fixture["song"]]);
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("python.spotdl");
+    let output = dir.path().join("rust.spotdl");
+    fs::write(&input, serde_json::to_vec(&songs).unwrap()).unwrap();
+    save(&output, &catalog::read(&input).unwrap()).unwrap();
+    let exported: serde_json::Value = serde_json::from_slice(&fs::read(output).unwrap()).unwrap();
+    assert_eq!(exported, songs);
+}
+
+#[test]
 fn spotify_archive_keeps_duplicates_and_old_data() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("in.json");

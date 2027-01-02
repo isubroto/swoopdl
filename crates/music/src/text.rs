@@ -125,7 +125,34 @@ fn component(song: &Song, options: &Options, template: &str) -> String {
         output.push_str(&suffix);
     }
     output.truncate(output.floor_char_boundary(limit));
-    output.trim_end_matches([' ', '.']).to_owned()
+    let mut output = output.trim_end_matches([' ', '.']).to_owned();
+    if cfg!(windows) && windows_device(&output) {
+        // Device names start with ASCII. Replace one byte only at the length limit.
+        let replaced = usize::from(output.len() == limit);
+        output.replace_range(..replaced, "_");
+    }
+    output
+}
+
+fn windows_device(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
 }
 
 pub fn slugify(value: &str) -> String {

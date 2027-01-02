@@ -93,6 +93,8 @@ pub(super) fn save(
                 let mut p = progress.lock().unwrap();
                 if p.state == State::Running {
                     publish(files, dir, stem, &mut p)?;
+                    // Clean up before releasing the lock that makes Done visible.
+                    drop(stage);
                 }
                 return Ok(());
             }

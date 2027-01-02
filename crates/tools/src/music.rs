@@ -369,6 +369,23 @@ impl Job {
             file.apply_metadata(&mut tagged);
         }
         let song = &tagged;
+        // Windows file moves need an extended path beyond MAX_PATH. Resolve only
+        // the checked parent so the destination still obeys no-clobber semantics.
+        #[cfg(windows)]
+        use std::os::windows::ffi::OsStrExt;
+        #[cfg(windows)]
+        let extended;
+        #[cfg(windows)]
+        let path = if std::path::absolute(path)?.as_os_str().encode_wide().count() >= 260 {
+            extended = path
+                .parent()
+                .context("Missing output directory")?
+                .canonicalize()?
+                .join(path.file_name().context("Missing output filename")?);
+            extended.as_path()
+        } else {
+            path
+        };
         let temp = tempfile::Builder::new()
             .suffix(&format!(".{}", opts.format))
             .tempfile_in(path.parent().context("Missing output directory")?)?
@@ -883,6 +900,30 @@ mod tests {
         assert_eq!(rows[1].error, None);
         assert!(dir.path().join("Ready For It.mp3").is_file());
 
+        #[cfg(windows)]
+        for (title, expected) in [
+            ("CON".to_owned(), "_CON.mp3".to_owned()),
+            ("夜".repeat(120), format!("{}.mp3", "夜".repeat(83))),
+        ] {
+            let mut track = song.clone();
+            track.name = title;
+            let directory = dir.path().join("long".repeat(45));
+            let job = Job {
+                source: Source::Local(source.clone()),
+                directory: directory.clone(),
+                opts: Options {
+                    output: "{title}.{output-ext}".into(),
+                    ..Default::default()
+                },
+                metadata_only: false,
+                cover: None,
+                lyrics: None,
+            };
+            let rows = job.run(tool.clone(), vec![track]).await.unwrap();
+            assert_eq!(rows[0].error, None);
+            assert!(directory.join(expected).is_file());
+        }
+
         let cover = dir.path().join("cover.png");
         assert!(
             std::process::Command::new(&tool.exe)
@@ -901,7 +942,14 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        for format in ["mp3", "flac", "m4a", "ogg", "opus", "wav"] {
+        for (format, expected_codec) in [
+            ("mp3", "mp3"),
+            ("flac", "flac"),
+            ("m4a", "aac"),
+            ("ogg", "vorbis"),
+            ("opus", "opus"),
+            ("wav", "pcm_s16le"),
+        ] {
             let job = || Job {
                 source: Source::Local(source.clone()),
                 directory: dir.path().into(),
@@ -917,6 +965,35 @@ mod tests {
             };
             let rows = job().run(tool.clone(), vec![song.clone()]).await.unwrap();
             assert_eq!(rows[0].error, None);
+            if crate::ffmpeg::has_probe(&tool.exe) {
+                let probe = tool
+                    .exe
+                    .with_file_name(format!("ffprobe{}", std::env::consts::EXE_SUFFIX));
+                let result = std::process::Command::new(probe)
+                    .args([
+                        "-v",
+                        "error",
+                        "-select_streams",
+                        "a:0",
+                        "-show_entries",
+                        "stream=codec_name",
+                        "-of",
+                        "csv=p=0",
+                    ])
+                    .arg(&rows[0].path)
+                    .output()
+                    .unwrap();
+                assert!(
+                    result.status.success(),
+                    "{format}: {}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                assert_eq!(
+                    String::from_utf8_lossy(&result.stdout).trim(),
+                    expected_codec,
+                    "{format}"
+                );
+            }
             if let Some(out) = std::env::var_os("SDL_TEST_TAG_DUMP") {
                 std::fs::copy(
                     &rows[0].path,

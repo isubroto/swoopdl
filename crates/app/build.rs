@@ -21,6 +21,10 @@ fn main() {
         && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
     {
         println!("cargo:rustc-link-arg-bins=/SUBSYSTEM:WINDOWS,5.02");
+        // Unoptimized music commands can exceed the default Windows main stack.
+        if std::env::var("OPT_LEVEL").as_deref() == Ok("0") {
+            println!("cargo:rustc-link-arg-bin=swoopdl=/STACK:8388608");
+        }
     }
     // The icon and version info are for a Windows program only (not one built on Windows for
     // Linux or macOS); winresource builds on Windows only.

@@ -5667,7 +5667,9 @@ impl App {
         }
         if let Some(payload) = cmd.query.as_deref().and_then(|q| q.strip_prefix("music:")) {
             return line(
-                &self.music_jobs.handle(payload, cmd.remote, &self.rt, &self.downloads),
+                &self
+                    .music_jobs
+                    .handle(payload, cmd.remote, &self.rt, &self.downloads),
             );
         }
         if let Some(action @ ("start_queue" | "stop_queue")) = cmd.action.as_deref() {

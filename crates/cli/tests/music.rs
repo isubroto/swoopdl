@@ -29,6 +29,33 @@ fn spotify_local_provider_commands() {
 }
 
 #[test]
+fn spotify_export_excludes_auth_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("input.json");
+    let output = dir.path().join("catalog.spotdl");
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../music/tests/fixtures/reference.json")).unwrap();
+    let songs = serde_json::json!([fixture["song"]]);
+    std::fs::write(&input, serde_json::to_vec(&songs).unwrap()).unwrap();
+    assert_eq!(
+        sdl_cli::main(vec![
+            "music".into(),
+            "save".into(),
+            input.into_os_string(),
+            "--output".into(),
+            output.clone().into_os_string(),
+            "--auth-token".into(),
+            "private-release-test-token".into(),
+            "--no-cache".into(),
+        ]),
+        ExitCode::SUCCESS
+    );
+    let exported: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    assert_eq!(exported, songs);
+}
+
+#[test]
 fn spotify_offline_cli_archive_and_export() {
     let dir = tempfile::tempdir().unwrap();
     let path = |name: &str| dir.path().join(name);

@@ -1,5 +1,9 @@
 # Spotify catalogs and audio
 
+`music download` uses Spotify metadata to find and download audio from the selected providers.
+Downloading may violate [YouTube's terms](https://www.youtube.com/t/terms) or [Spotify's terms](https://www.spotify.com/legal/end-user-agreement/).
+Depending on the content and your location, downloading may also infringe copyright. Only download material you have permission to use.
+
 Local lookups use Spotify’s public web player by default. Guest sessions stay in memory. Playlist and album lookups follow pages and check the reported total before export. Spotify can change the web player or restrict public results. Public artist results cover releases shown by the player. Remote automation still uses public embeds only.
 
 ```text
@@ -222,7 +226,7 @@ swoopdl-cli music convert saved.spotdl --source originals --directory out --thre
 swoopdl-cli music sync saved --previous saved.spotdl --output next.spotdl --source originals --directory out --json
 ```
 
-`download --source` keeps the existing local `convert` behavior. No provider audio is fetched in this mode. Supported output formats are MP3, FLAC, M4A, Ogg Vorbis, Opus and WAV. `meta` copies the audio stream. Set `--format` for metadata batches and choose a compatible container. All six formats support JPEG or PNG covers. Local cover and lyric files require one track. Use `--lyrics-provider` to extract text from a saved provider page.
+`download --source` keeps the existing local `convert` behavior and reads audio from the supplied path. Supported output formats are MP3, FLAC, M4A, Ogg Vorbis, Opus and WAV. `meta` copies the audio stream. Set `--format` for metadata batches and choose a compatible container. All six formats support JPEG or PNG covers. Local cover and lyric files require one track. Use `--lyrics-provider` to extract text from a saved provider page.
 
 Use `--directory` for folders. `--output` is a filename template, defaulting to `{artists} - {title}.{output-ext}`. Other fields include `{artist}`, `{album}`, `{album-artist}`, `{genre}`, `{disc-number}`, `{disc-count}`, `{duration}`, `{year}`, `{original-date}`, `{track-number}`, `{tracks-count}`, `{isrc}`, `{track-id}`, `{publisher}`, `{list-length}`, `{list-position}` and `{list-name}`. Missing fields become empty strings. Use `--restrict` to keep filenames in ASCII.
 

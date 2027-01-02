@@ -234,3 +234,36 @@ fn sync_owned_audio_and_library_files() -> anyhow::Result<()> {
     assert!(fs::read_to_string(path("archive.txt"))?.contains("0000000000000000000000"));
     Ok(())
 }
+
+#[test]
+fn sync_provider_failure_preserves_previous_snapshot() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let file = |name: &str| tmp.path().join(name).to_str().unwrap().to_owned();
+    let old = json!({"name":"Old","artists":["Test"],"explicit":false,"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp"});
+    let new = json!({"name":"New","artists":["Test"],"explicit":false,"url":"https://open.spotify.com/track/0000000000000000000000"});
+    fs::write(file("current.json"), json!([old]).to_string())?;
+    assert_eq!(
+        run(&["sync", &file("current.json"), "--output", &file("a.spotdl")]),
+        ExitCode::SUCCESS
+    );
+    let previous = fs::read(file("a.spotdl"))?;
+    fs::write(file("current.json"), json!([old, new]).to_string())?;
+    assert_eq!(
+        run(&[
+            "sync",
+            &file("current.json"),
+            "--previous",
+            &file("a.spotdl"),
+            "--directory",
+            &file("out"),
+            "--output",
+            &file("b.spotdl"),
+            "--ffmpeg",
+            &file("missing.exe")
+        ]),
+        ExitCode::FAILURE
+    );
+    assert_eq!(fs::read(file("a.spotdl"))?, previous);
+    assert!(!tmp.path().join("b.spotdl").exists());
+    Ok(())
+}

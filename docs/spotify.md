@@ -252,9 +252,12 @@ Audio jobs accept `--save-file` for the selected catalog after archive filtering
 
 ### Sync ownership
 
-Sync compares a Spotify source or a local catalog with `--previous`. With both local folders specified, sync imports additions as MP3s before publishing a fresh snapshot. A failed import leaves the previous snapshot intact. By default, existing files stay in place. `--sync-without-deleting` makes this explicit.
+Sync compares a Spotify source or a local catalog with `--previous`. Without `--directory`, sync only writes a snapshot. With `--directory`, sync downloads tracks missing from the previous snapshot through the same providers as `music download`. Without `--previous`, all selected tracks count as new. Add `--source originals` to import local audio by track ID instead. A failed download or import leaves the previous snapshot intact.
+
+Provider downloads accept `--audio`, `--proxy` and `--cookie-file`. Both modes accept `--format` (default MP3), `--bitrate` (default 128k), `--lyrics` and `--generate-lrc`. Renaming preserves each file’s original extension. By default, existing files stay in place. `--sync-without-deleting` makes this explicit.
 
 ```text
+swoopdl-cli music sync current.json --previous a.spotdl --directory out --output b.spotdl
 swoopdl-cli music sync current.json --source originals --directory out --output first.spotdl --generate-lrc
 swoopdl-cli music sync current.json --previous first.spotdl --directory out --output second.spotdl --sync-rename
 ```

@@ -55,7 +55,7 @@ struct MetaArgs {
     search: LibrarySearch,
 }
 
-#[derive(clap::Args)]
+#[derive(clap::Args, Default)]
 struct LibrarySearch {
     #[arg(long,value_delimiter=',',num_args=1..,default_value="youtube-music")]
     audio: Vec<String>,
@@ -101,7 +101,7 @@ struct MusicDownloadArgs {
     transfer: TransferArgs,
 }
 
-#[derive(clap::Args)]
+#[derive(clap::Args, Default)]
 struct TransferArgs {
     #[arg(long)]
     cookie_file: Option<PathBuf>,
@@ -151,21 +151,16 @@ struct AudioArgs {
     /// Local JPEG or PNG.
     #[arg(long)]
     cover: Option<PathBuf>,
-    /// Local file or ordered providers (genius, azlyrics, musixmatch, synced).
-    #[arg(long, num_args=1..)]
-    lyrics: Vec<PathBuf>,
+    #[command(flatten)]
+    lyrics: LyricsArgs,
     #[arg(long, conflicts_with = "cover")]
     skip_album_art: bool,
-    #[arg(long)]
-    genius_access_token: Option<String>,
     /// Retag existing outputs without downloading them again.
     #[arg(long)]
     force_update_metadata: bool,
     /// Prefer metadata from the downloaded source for tags.
     #[arg(long)]
     ytm_data: bool,
-    #[arg(long, requires = "lyrics")]
-    lyrics_provider: Option<String>,
     /// Limit output names to ASCII letters, digits, dot, dash and underscore.
     #[arg(long,num_args=0..=1,default_missing_value="strict",default_value="none",value_parser=["strict","ascii","none"])]
     restrict: String,
@@ -193,9 +188,64 @@ struct AudioArgs {
     /// Write a playlist of successfully rendered local files.
     #[arg(long,num_args=0..=1,default_missing_value="{list-name}.m3u8")]
     m3u: Option<PathBuf>,
+}
+
+#[derive(clap::Args, Default)]
+struct LyricsArgs {
+    /// Local file or ordered providers (genius, azlyrics, musixmatch, synced).
+    #[arg(long, num_args=1..)]
+    lyrics: Vec<PathBuf>,
+    #[arg(long)]
+    genius_access_token: Option<String>,
+    #[arg(long, requires = "lyrics")]
+    lyrics_provider: Option<String>,
     /// Write an LRC sidecar using supplied or online synchronized lyrics.
     #[arg(long)]
     generate_lrc: bool,
+}
+
+impl LyricsArgs {
+    fn resolve(self) -> anyhow::Result<(Option<String>, sdl_tools::music::Metadata)> {
+        let mut providers = Vec::new();
+        let mut lyrics = None;
+        if let [path] = self.lyrics.as_slice()
+            && (path.is_file()
+                || self.lyrics_provider.is_some()
+                || path.components().count() > 1
+                || path.extension().is_some())
+        {
+            lyrics = Some(std::fs::read_to_string(path)?);
+        } else {
+            for name in self
+                .lyrics
+                .iter()
+                .flat_map(|s| s.to_str().unwrap_or_default().split(','))
+            {
+                anyhow::ensure!(
+                    sdl_music::lyrics::NAMES.contains(&name) || name == "synced",
+                    "Unknown lyrics provider or missing lyrics file"
+                );
+                providers.push(name.to_owned());
+            }
+        }
+        if let (Some(provider), Some(raw)) = (self.lyrics_provider, lyrics.as_ref()) {
+            lyrics = Some(sdl_music::lyrics::extract(&provider, raw)?);
+        }
+        if self.generate_lrc
+            && let Some(raw) = &lyrics
+        {
+            lyrics = Some(sdl_music::lyrics::extract("synced", raw)?);
+        }
+        let settings = sdl_tools::music::Metadata {
+            providers,
+            genius_token: self
+                .genius_access_token
+                .or_else(|| std::env::var("GENIUS_ACCESS_TOKEN").ok()),
+            generate_lrc: self.generate_lrc,
+            ..Default::default()
+        };
+        Ok((lyrics, settings))
+    }
 }
 
 mod library;
@@ -261,46 +311,10 @@ async fn process_audio(
             .to_ascii_lowercase(),
         _ => "mp3".into(),
     };
-    let mut providers = Vec::new();
-    let mut lyrics = None;
-    if let [path] = args.lyrics.as_slice()
-        && (path.is_file()
-            || args.lyrics_provider.is_some()
-            || path.components().count() > 1
-            || path.extension().is_some())
-    {
-        lyrics = Some(std::fs::read_to_string(path)?);
-    } else {
-        for name in args
-            .lyrics
-            .iter()
-            .flat_map(|s| s.to_str().unwrap_or_default().split(','))
-        {
-            anyhow::ensure!(
-                sdl_music::lyrics::NAMES.contains(&name) || name == "synced",
-                "Unknown lyrics provider or missing lyrics file"
-            );
-            providers.push(name.to_owned());
-        }
-    }
-    if let (Some(provider), Some(raw)) = (args.lyrics_provider, lyrics.as_ref()) {
-        lyrics = Some(sdl_music::lyrics::extract(&provider, raw)?);
-    }
-    if args.generate_lrc
-        && let Some(raw) = &lyrics
-    {
-        lyrics = Some(sdl_music::lyrics::extract("synced", raw)?);
-    }
-    let settings = sdl_tools::music::Metadata {
-        providers,
-        genius_token: args
-            .genius_access_token
-            .or_else(|| std::env::var("GENIUS_ACCESS_TOKEN").ok()),
-        generate_lrc: args.generate_lrc,
-        force_update: args.force_update_metadata,
-        skip_album_art: args.skip_album_art,
-        ytm_data: args.ytm_data,
-    };
+    let (lyrics, mut settings) = args.lyrics.resolve()?;
+    settings.force_update = args.force_update_metadata;
+    settings.skip_album_art = args.skip_album_art;
+    settings.ytm_data = args.ytm_data;
     let opts = sdl_music::Options {
         output: args.output,
         restrict: args.restrict == "strict",
@@ -423,7 +437,7 @@ enum Music {
     Inspect { provider: String, file: PathBuf },
     /// Extract text from a local Genius, AZLyrics, Musixmatch or synced lyrics file.
     Lyrics { provider: String, file: PathBuf },
-    /// Write a fresh snapshot. Local file changes require explicit sync flags.
+    /// Write a fresh snapshot. With --directory, download or import new tracks.
     Sync {
         url: String,
         #[arg(short, long)]
@@ -431,12 +445,12 @@ enum Music {
         #[arg(long)]
         previous: Option<PathBuf>,
         /// Import new tracks from a local directory named by track IDs.
-        #[arg(long, requires = "directory")]
+        #[arg(long, requires = "directory", conflicts_with_all = ["audio", "search_query", "only_verified_results", "dont_filter_results", "proxy", "cookie_file", "yt_dlp_args", "sponsor_block"])]
         source: Option<PathBuf>,
         #[arg(long)]
         directory: Option<PathBuf>,
         #[command(flatten)]
-        changes: library_sync::Changes,
+        changes: Box<library_sync::Changes>,
         #[arg(long)]
         skip_explicit: bool,
     },
@@ -1151,7 +1165,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                         previous,
                         source,
                         directory,
-                        changes,
+                        changes: *changes,
                     };
                     return tokio::select! {
                         result=sync.run(&access,json)=>result,

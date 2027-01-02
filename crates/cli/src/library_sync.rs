@@ -14,7 +14,7 @@ use std::{
 
 #[derive(clap::Args, Default)]
 pub(super) struct Changes {
-    #[arg(long, requires = "source")]
+    #[arg(long, requires = "directory")]
     ffmpeg: Option<PathBuf>,
     /// Remove unchanged files created by a previous sync in this directory.
     #[arg(long,requires_all=["previous","directory"],conflicts_with="sync_without_deleting")]
@@ -27,8 +27,16 @@ pub(super) struct Changes {
     /// Also manage LRC files created by sync.
     #[arg(long,requires_all=["previous","directory"],conflicts_with="sync_without_deleting")]
     sync_remove_lrc: bool,
-    #[arg(long, requires = "source")]
-    generate_lrc: bool,
+    #[command(flatten)]
+    lyrics: super::LyricsArgs,
+    #[command(flatten)]
+    search: super::LibrarySearch,
+    #[command(flatten)]
+    transfer: super::TransferArgs,
+    #[arg(long, requires = "directory", default_value="mp3", value_parser=["mp3","flac","ogg","opus","m4a","wav"])]
+    format: String,
+    #[arg(long, requires = "directory", default_value = "128k")]
+    bitrate: String,
 }
 
 pub(super) struct Sync {
@@ -72,7 +80,7 @@ fn child(root: &Path, file: &str) -> Result<PathBuf> {
             && !file.starts_with('.')
             && matches!(
                 Path::new(file).extension().and_then(|s| s.to_str()),
-                Some("mp3" | "lrc")
+                Some("mp3" | "flac" | "ogg" | "opus" | "m4a" | "wav" | "lrc")
             ),
         "Unsafe sync path"
     );
@@ -137,9 +145,7 @@ fn plan(root: &Path, owned: Vec<Owned>, tracks: &[Song], flags: &Changes) -> Res
             && let Some(song) = current
         {
             let mut name = PathBuf::from(sdl_music::text::filename(song, &Default::default()));
-            if lrc {
-                name.set_extension("lrc");
-            }
+            name.set_extension(path.extension().context("Missing sync extension")?);
             let name = name.to_str().context("Invalid sync name")?;
             if name != entry.file {
                 let new = child(root, name)?;
@@ -222,10 +228,16 @@ impl Sync {
             let root = dir.canonicalize()?;
             let owned = read_owned(&root, self.previous.as_deref())?;
             let mut plan = plan(&root, owned, &tracks, &self.changes)?;
+            let opts = sdl_music::Options {
+                format: self.changes.format,
+                bitrate: self.changes.bitrate,
+                filter_results: !self.changes.search.dont_filter_results,
+                ..Default::default()
+            };
             // An old filename can be reused by a different track. Never delete its
             // existing audio after an import silently skipped that destination.
             for addition in &additions {
-                let name = sdl_music::text::filename(addition, &Default::default());
+                let name = sdl_music::text::filename(addition, &opts);
                 for path in plan
                     .remove
                     .iter()
@@ -240,21 +252,26 @@ impl Sync {
                     );
                 }
             }
-            if let Some(source) = self.source
-                && added > 0
-            {
-                ensure!(source.is_dir(), "Expected a local audio directory");
-                let job = sdl_tools::music::Job {
-                    source: super::AudioSource::Local(source),
-                    directory: root.clone(),
-                    opts: Default::default(),
-                    cover: None,
-                    lyrics: None,
-                    metadata_only: false,
+            if added > 0 {
+                let source = match self.source {
+                    Some(dir) => {
+                        ensure!(dir.is_dir(), "Expected a local audio directory");
+                        super::AudioSource::Local(dir)
+                    }
+                    None => {
+                        let mut provider = self.changes.search.provider();
+                        provider.options = self.changes.transfer.into();
+                        super::AudioSource::Provider(provider)
+                    }
                 };
-                let settings = sdl_tools::music::Metadata {
-                    generate_lrc: self.changes.generate_lrc,
-                    ..Default::default()
+                let (lyrics, settings) = self.changes.lyrics.resolve()?;
+                let job = sdl_tools::music::Job {
+                    source,
+                    directory: root.clone(),
+                    opts,
+                    cover: None,
+                    lyrics,
+                    metadata_only: false,
                 };
                 let rows = super::music_config::render(
                     job,

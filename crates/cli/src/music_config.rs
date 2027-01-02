@@ -179,6 +179,10 @@ pub fn parse(args: Vec<OsString>) -> Result<Cli> {
             );
             continue;
         }
+        if name == "sync" && !explicit("directory") && matches!(key.as_str(), "format" | "bitrate")
+        {
+            continue;
+        }
         if key == "output" && matches!(name, "save" | "sync") {
             continue;
         }

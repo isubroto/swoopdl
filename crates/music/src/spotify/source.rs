@@ -5,6 +5,8 @@ use std::{collections::HashSet, path::Path};
 use url::Url;
 
 pub struct Access {
+    pub playlist_numbering: bool,
+    pub playlist_retain_track_cover: bool,
     pub track_cache: Option<std::path::PathBuf>,
     pub token: Option<String>,
     pub retries: usize,
@@ -15,6 +17,8 @@ pub struct Access {
 impl Default for Access {
     fn default() -> Self {
         Self {
+            playlist_numbering: false,
+            playlist_retain_track_cover: false,
             track_cache: None,
             token: super::token(),
             retries: 2,
@@ -203,6 +207,9 @@ impl Access {
                         .contains(&term.to_lowercase())
                 })
         });
+        if self.playlist_numbering || self.playlist_retain_track_cover {
+            catalog::number_playlist(&mut rows, self.playlist_retain_track_cover);
+        }
         Ok(rows)
     }
 
@@ -256,7 +263,14 @@ impl Access {
                     format!("search?{params}")
                 }
             };
-            return official::fetch(&path, skip, token, self.retries).await;
+            return official::fetch(
+                &path,
+                skip,
+                token,
+                self.retries,
+                self.playlist_numbering || self.playlist_retain_track_cover,
+            )
+            .await;
         }
         let (guest, uris) = match source {
             Source::Private(_) => bail!(

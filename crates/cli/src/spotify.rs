@@ -46,6 +46,10 @@ pub(super) struct Args {
     fetch_albums: bool,
     #[arg(long,global=true,value_delimiter=',',num_args=1..)]
     ignore_albums: Vec<String>,
+    #[arg(long, global = true)]
+    playlist_numbering: bool,
+    #[arg(long, global = true)]
+    playlist_retain_track_cover: bool,
 }
 
 fn random() -> Result<String> {
@@ -83,6 +87,8 @@ impl Args {
     pub async fn access(self, accounts: Option<&dyn Accounts>) -> Result<Access> {
         let mut access = Access {
             retries: self.max_retries as usize,
+            playlist_numbering: self.playlist_numbering,
+            playlist_retain_track_cover: self.playlist_retain_track_cover,
             album_type: self.album_type,
             ignore_albums: self.ignore_albums,
             fetch_albums: self.fetch_albums,

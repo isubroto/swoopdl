@@ -62,7 +62,7 @@ impl Metadata {
             .fields
             .get("lyrics")
             .and_then(|v| v.as_str())
-            .filter(|s| remote && !s.trim().is_empty());
+            .filter(|s| (remote || self.generate_lrc) && !s.trim().is_empty());
         let mut text = job.lyrics.clone();
         if text.is_none() && !self.force_update {
             text = saved.map(str::to_owned);

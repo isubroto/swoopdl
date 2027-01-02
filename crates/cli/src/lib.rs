@@ -43,6 +43,31 @@ struct LocalAudioArgs {
 }
 
 #[derive(clap::Args)]
+struct MetaArgs {
+    #[command(flatten)]
+    audio: AudioArgs,
+    #[arg(long, required_unless_present = "redownload")]
+    source: Option<PathBuf>,
+    /// Resolve tagged audio or a catalog through providers in the requested format.
+    #[arg(long, conflicts_with = "source")]
+    redownload: bool,
+    #[command(flatten)]
+    search: LibrarySearch,
+}
+
+#[derive(clap::Args)]
+struct LibrarySearch {
+    #[arg(long,value_delimiter=',',num_args=1..,default_value="youtube-music")]
+    audio: Vec<String>,
+    #[arg(long)]
+    search_query: Option<String>,
+    #[arg(long)]
+    only_verified_results: bool,
+    #[arg(long)]
+    dont_filter_results: bool,
+}
+
+#[derive(clap::Args)]
 struct FetchArgs {
     #[command(flatten)]
     audio: AudioArgs,
@@ -139,29 +164,71 @@ struct AudioArgs {
     #[arg(long, requires = "lyrics")]
     lyrics_provider: Option<String>,
     /// Limit output names to ASCII letters, digits, dot, dash and underscore.
+    #[arg(long,num_args=0..=1,default_missing_value="strict",default_value="none",value_parser=["strict","ascii","none"])]
+    restrict: String,
+    #[arg(long, default_value_t = 255)]
+    max_filename_length: usize,
     #[arg(long)]
-    restrict: bool,
+    scan_for_songs: bool,
+    #[arg(long,num_args=0..,value_delimiter=',',default_missing_value="mp3,flac,ogg,opus,m4a,wav",value_parser=["mp3","flac","ogg","opus","m4a","wav"])]
+    detect_formats: Vec<String>,
+    #[arg(long)]
+    create_skip_file: bool,
+    #[arg(long)]
+    respect_skip_file: bool,
+    #[arg(long)]
+    save_file: Option<PathBuf>,
+    #[arg(long)]
+    save_errors: Option<PathBuf>,
+    #[arg(long)]
+    print_errors: bool,
+    #[arg(long)]
+    add_unavailable: bool,
     /// Append newly written track URLs after processing.
     #[arg(long)]
     archive: Option<PathBuf>,
     /// Write a playlist of successfully rendered local files.
-    #[arg(long)]
+    #[arg(long,num_args=0..=1,default_missing_value="{list-name}.m3u8")]
     m3u: Option<PathBuf>,
     /// Write an LRC sidecar using supplied or online synchronized lyrics.
     #[arg(long)]
     generate_lrc: bool,
 }
 
+mod library;
+mod library_sync;
 mod spotify;
+enum AudioMode {
+    Convert,
+    Meta,
+    Redownload,
+}
 async fn process_audio(
     access: &sdl_music::spotify::Access,
     args: AudioArgs,
     source: AudioSource,
     filter_results: bool,
-    metadata_only: bool,
+    mode: AudioMode,
     json: bool,
 ) -> anyhow::Result<()> {
-    let mut tracks = access.load(&args.input, args.skip_explicit).await?;
+    let mut args = args;
+    let metadata_only = matches!(mode, AudioMode::Meta);
+    let path = PathBuf::from(&args.input);
+    let mut tracks = if matches!(mode, AudioMode::Redownload)
+        && !sdl_music::catalog::is_catalog(&path)
+        && path.exists()
+    {
+        let urls =
+            tokio::task::spawn_blocking(move || sdl_tools::music::tagged_urls(&path)).await??;
+        let mut tracks = Vec::new();
+        for url in urls {
+            tracks.extend(access.lookup(&url, args.skip_explicit).await?);
+        }
+        tracks
+    } else {
+        access.load(&args.input, args.skip_explicit).await?
+    };
+    library::outputs(&mut args, &tracks)?;
     if let Some(path) = &args.archive {
         anyhow::ensure!(
             Some(path) != args.m3u.as_ref(),
@@ -232,7 +299,13 @@ async fn process_audio(
     };
     let opts = sdl_music::Options {
         output: args.output,
-        restrict: args.restrict,
+        restrict: args.restrict == "strict",
+        ascii: args.restrict == "ascii",
+        max_filename_length: args.max_filename_length,
+        scan_for_songs: args.scan_for_songs,
+        detect_formats: args.detect_formats,
+        create_skip_file: args.create_skip_file,
+        respect_skip_file: args.respect_skip_file,
         format,
         bitrate: args.bitrate,
         threads: args.threads,
@@ -250,17 +323,27 @@ async fn process_audio(
         lyrics,
         metadata_only,
     };
-    let mut failed = 0;
+    let mut errors = Vec::new();
     let mut completed = Vec::new();
     let mut files = Vec::new();
+    let job_detect = job.opts.scan_for_songs || !job.opts.detect_formats.is_empty();
     let rows = job.run_with_metadata(tracks.clone(), settings).await?;
-    for (row, song) in rows.into_iter().zip(tracks) {
-        if !row.skipped && row.error.is_none() {
-            files.push(row.path.clone());
-            completed.push(song);
+    for (row, song) in rows.into_iter().zip(&tracks) {
+        let detected = row.skipped
+            && job_detect
+            && matches!(
+                row.skip_reason,
+                Some("skipped (already exists)" | "skipped (detected existing audio)")
+            )
+            && row.path.is_file();
+        if (!row.skipped && row.error.is_none()) || detected || args.add_unavailable {
+            if !row.path.as_os_str().is_empty() {
+                files.push(row.path.clone());
+            }
+            completed.push(song.clone());
         }
-        if row.error.is_some() {
-            failed += 1;
+        if let Some(error) = &row.error {
+            errors.push(format!("{}  {}", song.url, error));
         }
         if json {
             emit(json!(row));
@@ -272,6 +355,11 @@ async fn process_audio(
             );
         }
     }
+    if let Some(path) = args.save_file {
+        sdl_music::save(&path, &tracks)?;
+    }
+    library::errors(&errors, args.print_errors, args.save_errors.as_deref())?;
+    let failed = errors.len();
     if !completed.is_empty() {
         if let Some(path) = args.m3u {
             sdl_music::m3u::local(&path, &files)?;
@@ -313,13 +401,13 @@ enum Music {
     /// Download and convert one explicit URL with a single track's metadata.
     Fetch(Box<FetchArgs>),
     /// Write a tagged copy of local audio without re-encoding.
-    Meta(Box<LocalAudioArgs>),
+    Meta(Box<MetaArgs>),
 
     /// Normalize a local provider result JSON file. No audio is requested.
     Inspect { provider: String, file: PathBuf },
     /// Extract text from a local Genius, AZLyrics, Musixmatch or synced lyrics file.
     Lyrics { provider: String, file: PathBuf },
-    /// Write a fresh sync snapshot. Compare with a previous catalog without deleting files.
+    /// Write a fresh snapshot. Local file changes require explicit sync flags.
     Sync {
         url: String,
         #[arg(short, long)]
@@ -329,14 +417,20 @@ enum Music {
         /// Import new tracks from a local directory named by track IDs.
         #[arg(long, requires = "directory")]
         source: Option<PathBuf>,
-        #[arg(long, requires = "source")]
+        #[arg(long)]
         directory: Option<PathBuf>,
+        #[command(flatten)]
+        changes: library_sync::Changes,
         #[arg(long)]
         skip_explicit: bool,
     },
     /// Write track metadata to a new JSON file or Spotify links to .m3u8.
     Save {
         url: String,
+        #[arg(long)]
+        preload: bool,
+        #[command(flatten)]
+        search: LibrarySearch,
         #[arg(short, long, alias = "save-file")]
         output: PathBuf,
         /// Skip archived URLs and append new ones after a successful export.
@@ -345,9 +439,13 @@ enum Music {
         #[arg(long)]
         skip_explicit: bool,
     },
-    /// List Spotify track links in source order.
+    /// List matched audio links in source order.
     Url {
         url: String,
+        #[arg(long)]
+        spotify_only: bool,
+        #[command(flatten)]
+        search: LibrarySearch,
         #[arg(long)]
         skip_explicit: bool,
     },
@@ -819,11 +917,27 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
     match cmd {
         Cmd::Music { spotify, action } => {
             let access = spotify.access(accounts).await?;
-            let metadata_only = matches!(action, Music::Meta(_));
-            let (url, skip, output, archive) = match action {
-                Music::Convert(args) | Music::Meta(args) => {
+
+            let (url, skip, output, archive, search, spotify_only) = match action {
+                Music::Meta(args) => {
+                    let mut audio = args.audio;
+                    let source = if args.redownload {
+                        AudioSource::Provider(args.search.provider())
+                    } else {
+                        let src = args.source.context("Select a local source")?;
+                        if audio.format.is_none() && src.is_dir() {
+                            audio.format = library::local_format(&src)?;
+                        }
+                        AudioSource::Local(src)
+                    };
                     return tokio::select! {
-                    result=process_audio(&access,args.audio,AudioSource::Local(args.source),true,metadata_only,json)=>result,
+                        result=process_audio(&access,audio,source,!args.search.dont_filter_results,if args.redownload{AudioMode::Redownload}else{AudioMode::Meta},json)=>result,
+                        _=tokio::signal::ctrl_c()=>anyhow::bail!("Cancelled"),
+                    };
+                }
+                Music::Convert(args) => {
+                    return tokio::select! {
+                    result=process_audio(&access,args.audio,AudioSource::Local(args.source),true,AudioMode::Convert,json)=>result,
                     _=tokio::signal::ctrl_c()=>anyhow::bail!("Cancelled"),
                     };
                 }
@@ -839,7 +953,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                         }),
                     };
                     return tokio::select! {
-                        result = process_audio(&access,args.audio, source, !args.dont_filter_results, false, json) => result,
+                        result = process_audio(&access,args.audio, source, !args.dont_filter_results, AudioMode::Convert, json) => result,
                         _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
                     };
                 }
@@ -849,7 +963,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                         options: args.transfer.into(),
                     };
                     return tokio::select! {
-                        result = process_audio(&access,args.audio, AudioSource::Url(remote), true, false, json) => result,
+                        result = process_audio(&access,args.audio, AudioSource::Url(remote), true, AudioMode::Convert, json) => result,
                         _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
                     };
                 }
@@ -935,65 +1049,43 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                     previous,
                     source,
                     directory,
+                    changes,
                 } => {
-                    let old = previous
-                        .as_deref()
-                        .map(sdl_music::catalog::read)
-                        .transpose()?
-                        .unwrap_or_default();
-                    let tracks = tokio::select! {
-                        result = access.lookup(&url, skip_explicit) => result?,
-                        _ = tokio::signal::ctrl_c() => anyhow::bail!("Cancelled"),
+                    let sync = library_sync::Sync {
+                        url,
+                        skip_explicit,
+                        output,
+                        previous,
+                        source,
+                        directory,
+                        changes,
                     };
-                    let additions = sdl_music::sync::additions(&old, &tracks);
-                    let added = additions.len();
-                    if let (Some(source), Some(directory)) = (source, directory)
-                        && added > 0
-                    {
-                        anyhow::ensure!(!output.try_exists()?, "Snapshot already exists");
-                        anyhow::ensure!(source.is_dir(), "Expected a local audio directory");
-                        let job = sdl_tools::music::Job {
-                            source: AudioSource::Local(source),
-                            directory,
-                            opts: Default::default(),
-                            cover: None,
-                            lyrics: None,
-                            metadata_only: false,
-                        };
-                        let rows = tokio::select! {
-                            result=job.run_installed(additions.into_iter().cloned().collect())=>result?,
-                            _=tokio::signal::ctrl_c()=>anyhow::bail!("Cancelled"),
-                        };
-                        if let Some(error) = rows.into_iter().find_map(|row| row.error) {
-                            anyhow::bail!("Snapshot not advanced: {error}");
-                        }
-                    }
-                    let removed: Vec<_> = sdl_music::sync::additions(&tracks, &old)
-                        .into_iter()
-                        .map(|s| &s.url)
-                        .collect();
-                    sdl_music::catalog::snapshot(&output, &url, &tracks)?;
-                    if json {
-                        emit(
-                            json!({"saved":output,"tracks":tracks.len(),"added":added,"removed":removed}),
-                        );
-                    } else {
-                        println!(
-                            "Saved {} tracks to {} ({added} new, {} removed)",
-                            tracks.len(),
-                            output.display(),
-                            removed.len()
-                        );
-                    }
-                    return Ok(());
+                    return tokio::select! {
+                        result=sync.run(&access,json)=>result,
+                        _=tokio::signal::ctrl_c()=>anyhow::bail!("Cancelled"),
+                    };
                 }
                 Music::Save {
+                    preload,
+                    search,
                     url,
                     skip_explicit,
                     output,
                     archive,
-                } => (url, skip_explicit, Some(output), archive),
-                Music::Url { url, skip_explicit } => (url, skip_explicit, None, None),
+                } => (
+                    url,
+                    skip_explicit,
+                    Some(output),
+                    archive,
+                    preload.then_some(search),
+                    false,
+                ),
+                Music::Url {
+                    url,
+                    skip_explicit,
+                    search,
+                    spotify_only,
+                } => (url, skip_explicit, None, None, Some(search), spotify_only),
             };
             let mut tracks = tokio::select! {
                 result = access.load(&url, skip) => result?,
@@ -1012,6 +1104,12 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                         return Ok(());
                     }
                 }
+                if let Some(search) = search {
+                    for song in &mut tracks {
+                        let link = search.link(song).await?;
+                        song.fields.insert("download_url".into(), link.into());
+                    }
+                }
                 sdl_music::save(&path, &tracks)?;
                 if let Some(file) = archive {
                     sdl_music::archive::record(&file, &tracks)
@@ -1023,13 +1121,36 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
                     println!("Saved {} tracks to {}", tracks.len(), path.display());
                 }
             } else {
+                let search = search.context("Missing audio options")?;
+                let mut failed = 0;
                 for track in tracks {
-                    if json {
-                        emit(json!(track));
+                    let link = if spotify_only {
+                        track.url.clone()
                     } else {
-                        println!("{}", track.url);
+                        match search.link(&track).await {
+                            Ok(url) => url,
+                            Err(e) => {
+                                failed += 1;
+                                if json {
+                                    emit(json!({"spotify_url":track.url,"error":e.to_string()}));
+                                } else {
+                                    eprintln!("{}  {e}", track.url);
+                                }
+                                continue;
+                            }
+                        }
+                    };
+                    if json {
+                        if spotify_only {
+                            emit(json!(track));
+                        } else {
+                            emit(json!({"url":link,"spotify_url":track.url}));
+                        }
+                    } else {
+                        println!("{link}");
                     }
                 }
+                anyhow::ensure!(failed == 0, "{failed} track(s) unmatched");
             }
             Ok(())
         }

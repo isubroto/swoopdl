@@ -142,12 +142,12 @@ pub(crate) fn interchange(song: &Song) -> Result<Value> {
 }
 
 pub fn snapshot(path: &Path, source: &str, tracks: &[Song]) -> Result<()> {
-    if source != "saved" {
-        query::resource(source)?;
-    }
-    let clean = if source == "saved" {
+    let clean = if source == "saved"
+        || (!source.contains("://") && is_catalog(Path::new(source)) && Path::new(source).is_file())
+    {
         source.to_owned()
     } else {
+        query::resource(source)?;
         let mut url = url::Url::parse(source.trim())?;
         url.set_query(None);
         url.set_fragment(None);
@@ -175,4 +175,30 @@ pub(crate) fn write_tracks(out: &mut dyn std::io::Write, tracks: &[Song]) -> Res
     }
     seq.end()?;
     Ok(())
+}
+
+/// Apply list metadata before expanding filenames and writing tags.
+pub fn number_playlist(tracks: &mut [Song], retain_track_cover: bool) {
+    for song in tracks {
+        let f = &mut song.fields;
+        if f.get("list_position").and_then(Value::as_u64).is_none() {
+            continue;
+        }
+        for (src, dst) in [
+            ("list_position", "track_number"),
+            ("list_length", "tracks_count"),
+            ("list_name", "album_name"),
+            ("list_author", "album_artist"),
+            ("list_cover_url", "cover_url"),
+        ] {
+            if retain_track_cover && dst == "cover_url" {
+                continue;
+            }
+            if let Some(v) = f.get(src).filter(|v| !v.is_null()).cloned() {
+                f.insert(dst.into(), v);
+            }
+        }
+        f.insert("disc_number".into(), json!(1));
+        f.insert("disc_count".into(), json!(1));
+    }
 }

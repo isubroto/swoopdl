@@ -65,7 +65,12 @@ fn spotify_offline_cli_archive_and_export() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].url, url);
     assert_eq!(
-        sdl_cli::main(vec!["music".into(), "url".into(), output.into_os_string()]),
+        sdl_cli::main(vec![
+            "music".into(),
+            "url".into(),
+            output.into_os_string(),
+            "--spotify-only".into()
+        ]),
         ExitCode::SUCCESS
     );
 }

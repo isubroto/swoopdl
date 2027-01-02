@@ -70,19 +70,21 @@ pub(super) async fn fetch(
     skip: bool,
     token: &str,
     retries: usize,
+    playlist_tags: bool,
 ) -> Result<Vec<Track>> {
     let url = Url::parse(&format!("https://api.spotify.com/v1/{path}"))?;
-    collect_pages(url, token, skip, retries).await
+    collect_pages(url, token, skip, retries, playlist_tags).await
 }
 #[cfg(test)]
 pub(crate) async fn collect(url: Url, token: &str, skip: bool) -> Result<Vec<Track>> {
-    collect_pages(url, token, skip, 2).await
+    collect_pages(url, token, skip, 2, false).await
 }
 async fn collect_pages(
     mut url: Url,
     token: &str,
     skip: bool,
     retries: usize,
+    playlist_tags: bool,
 ) -> Result<Vec<Track>> {
     let client = client()?;
     let mut owner = None;
@@ -118,6 +120,14 @@ async fn collect_pages(
             .map(|(_, v)| v.into_owned())
             .unwrap_or_else(|| "track".into());
         let search = url.path().ends_with("/search");
+        let playlist = if playlist_tags && url.path().ends_with("/items") {
+            let mut list = url.clone();
+            list.set_query(None);
+            list.set_path(url.path().trim_end_matches("/items"));
+            Some(page(&client, &list, token, retries).await?)
+        } else {
+            None
+        };
         let mut position = 0usize;
         let mut seen = std::collections::HashSet::new();
         loop {
@@ -189,6 +199,17 @@ async fn collect_pages(
                 let link = super::web::track_url(&s.id);
                 ensure!(s.id.len() == 22 && recognizes(&link), "Invalid track ID");
                 let mut fields = crate::catalog::from_api(song);
+                if let Some(info) = &playlist {
+                    for (key, value) in [
+                        ("list_name", &info["name"]),
+                        ("list_author", &info["owner"]["display_name"]),
+                        ("list_cover_url", &info["images"][0]["url"]),
+                    ] {
+                        if value.is_string() {
+                            fields.insert(key.into(), value.clone());
+                        }
+                    }
+                }
                 if album_tracks
                     && (song["album"].is_null() || song["external_ids"]["isrc"].is_null())
                 {

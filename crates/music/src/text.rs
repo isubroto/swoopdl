@@ -102,6 +102,9 @@ fn component(song: &Song, options: &Options, template: &str) -> String {
     if output.starts_with('.') && output != ".spotdl" {
         output = output.trim_start_matches('.').to_owned();
     }
+    if options.ascii {
+        output = sanitize(&deunicode::deunicode(&output));
+    }
     if options.restrict {
         output = deunicode::deunicode(&output)
             .chars()
@@ -116,11 +119,12 @@ fn component(song: &Song, options: &Options, template: &str) -> String {
     }
     // Keep the extension when truncating multi-byte titles for common filesystem limits.
     let suffix = format!(".{}", options.format);
-    if output.len() > 255 && suffix.len() < 255 && output.ends_with(&suffix) {
-        output.truncate(output.floor_char_boundary(255 - suffix.len()));
+    let limit = options.max_filename_length.min(255);
+    if output.len() > limit && suffix.len() < limit && output.ends_with(&suffix) {
+        output.truncate(output.floor_char_boundary(limit - suffix.len()));
         output.push_str(&suffix);
     }
-    output.truncate(output.floor_char_boundary(255));
+    output.truncate(output.floor_char_boundary(limit));
     output.trim_end_matches([' ', '.']).to_owned()
 }
 

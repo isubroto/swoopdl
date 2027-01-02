@@ -180,13 +180,13 @@ async fn piped_can_keep_song_when_video_pass_fails() {
         fn get(&self, url: url::Url) -> ProviderFuture<'_, Value> {
             self.0.lock().unwrap().push(url.to_string());
             Box::pin(async move {
-                if url.query().unwrap().ends_with("filter=music_videos")
+                if !url.query().unwrap().ends_with("filter=music_songs")
                     || url.query().unwrap().contains("USABC1234567")
                 {
                     anyhow::bail!("Service unavailable");
                 }
                 Ok(
-                    json!({"items":[{"type":"stream","title":"Blue Ri","uploaderName":"Test Art","url":"/watch?v=blue","duration":190}]}),
+                    json!({"items":[{"type":"stream","title":"Blue River 2025","uploaderName":"Test Art","url":"/watch?v=blue","duration":185}]}),
                 )
             })
         }
@@ -196,6 +196,42 @@ async fn piped_can_keep_song_when_video_pass_fails() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(backend.0.lock().unwrap().len(), 3);
+    assert!(hit.score < 80.0, "A strong song match skips the video pass");
+    let requests = backend.0.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[3].ends_with("filter=videos"));
+    assert!(requests[2].ends_with("filter=music_videos"));
     assert_eq!(hit.url, "https://www.youtube.com/watch?v=blue");
+}
+
+#[tokio::test]
+async fn piped_video_fallback_respects_verification() {
+    struct VideosOnly;
+    impl SearchBackend for VideosOnly {
+        fn get(&self, url: url::Url) -> ProviderFuture<'_, Value> {
+            Box::pin(async move {
+                if !url.query().unwrap().ends_with("filter=videos") {
+                    anyhow::bail!("Service unavailable");
+                }
+                Ok(
+                    json!({"items":[{"type":"stream","title":"Blue River","uploaderName":"Test Artist","url":"/watch?v=video","duration":180}]}),
+                )
+            })
+        }
+    }
+    let providers = ["piped".into()];
+    let hit = find_using(&song(), &providers, &Default::default(), &VideosOnly)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hit.url, "https://www.youtube.com/watch?v=video");
+    assert!(!hit.candidate.verified);
+    let verified = SearchOptions {
+        only_verified_results: true,
+        ..Default::default()
+    };
+    let error = find_using(&song(), &providers, &verified, &VideosOnly)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("piped search failed"));
 }

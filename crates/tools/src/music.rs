@@ -1,8 +1,10 @@
 //! Local conversion, explicit URL fetches and opt-in provider downloads.
 use crate::video::audio;
+mod library;
 mod metadata;
 use anyhow::{Context, Result, bail, ensure};
 use futures::stream::{FuturesUnordered, StreamExt};
+pub use library::tagged_urls;
 pub use metadata::Metadata;
 use sdl_music::{Options, Song, matching, text};
 use std::{
@@ -152,6 +154,8 @@ pub struct Job {
 
 #[derive(serde::Serialize)]
 pub struct Outcome {
+    #[serde(skip)]
+    pub lrc_written: bool,
     pub url: String,
     pub path: PathBuf,
     pub skipped: bool,
@@ -319,11 +323,11 @@ impl Job {
         path: &Path,
         extra: &[String],
         settings: &Metadata,
-    ) -> Result<bool> {
+    ) -> Result<(bool, bool)> {
         let opts = &self.opts;
         prepare_parent(&self.directory, path)?;
         if path.try_exists()? && opts.overwrite == "skip" && !settings.force_update {
-            return Ok(true);
+            return Ok((true, false));
         }
         let retag = (opts.overwrite == "metadata"
             || (settings.force_update && opts.overwrite == "skip"))
@@ -475,11 +479,11 @@ impl Job {
         } else {
             temp.persist_noclobber(path)?;
         }
-        if let Some(text) = lrc {
-            sdl_music::lyrics::synced::write(&path.with_extension("lrc"), &text)
+        if let Some(text) = &lrc {
+            sdl_music::lyrics::synced::write(&path.with_extension("lrc"), text)
                 .context("Audio saved, lyrics failed")?;
         }
-        Ok(false)
+        Ok((false, lrc.is_some()))
     }
 
     pub async fn run_installed(self, tracks: Vec<Song>) -> Result<Vec<Outcome>> {
@@ -546,6 +550,14 @@ impl Job {
             "Invalid output filename or extension"
         );
         std::fs::create_dir_all(&self.directory)?;
+        ensure!(
+            self.opts.max_filename_length > self.opts.format.len() + 1,
+            "Filename limit must fit a name and extension"
+        );
+        let index_root = self.directory.clone();
+        let index_opts = self.opts.clone();
+        let scanned =
+            tokio::task::spawn_blocking(move || library::scan(&index_root, &index_opts)).await??;
         let mut names = HashSet::new();
         // Dropping the batch also drops each supervised download on cancellation.
         let mut jobs = FuturesUnordered::new();
@@ -566,6 +578,7 @@ impl Job {
                 results.push((
                     index,
                     Outcome {
+                        lrc_written: false,
                         url: song.url,
                         path: PathBuf::new(),
                         skipped: false,
@@ -577,26 +590,56 @@ impl Job {
             }
             let path = job.directory.join(&name);
             let unique = names.insert(name.to_lowercase());
+            let scanned = scanned.get(&song.url);
+            let mut path = path;
+            let mut reason = if unique {
+                "skipped (already exists)"
+            } else {
+                "skipped (duplicate output path)"
+            };
             if jobs.len() >= opts.threads {
                 results.push(jobs.next().await.context("Missing job")?);
             }
             let render = async move {
                 let result = if unique {
-                    job.render(tool, &song, &path, extra, settings).await
+                    async {
+                        prepare_parent(&job.directory, &path)?;
+                        if opts.respect_skip_file && library::marker(&path).try_exists()? {
+                            reason = "skipped (skip file)";
+                            return Ok((true, false));
+                        }
+                        if opts.overwrite == "skip"
+                            && !settings.force_update
+                            && let Some(existing) = library::detect(&path, opts, scanned)?
+                        {
+                            path = existing;
+                            reason = "skipped (detected existing audio)";
+                            return Ok((true, false));
+                        }
+                        let skipped = job.render(tool, &song, &path, extra, settings).await?;
+                        if !skipped.0 && opts.create_skip_file {
+                            match std::fs::File::create_new(library::marker(&path)) {
+                                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+                                    return Err(anyhow::Error::from(e)
+                                        .context("Audio saved, skip file failed"));
+                                }
+                                _ => {}
+                            }
+                        }
+                        Ok(skipped)
+                    }
+                    .await
                 } else {
-                    Ok(true)
+                    Ok((true, false))
                 };
                 (
                     index,
                     Outcome {
+                        lrc_written: matches!(result, Ok((_, true))),
                         url: song.url,
                         path,
-                        skipped: matches!(result, Ok(true)),
-                        skip_reason: matches!(result, Ok(true)).then_some(if unique {
-                            "skipped (already exists)"
-                        } else {
-                            "skipped (duplicate output path)"
-                        }),
+                        skipped: matches!(result, Ok((true, false))),
+                        skip_reason: matches!(result, Ok((true, false))).then_some(reason),
                         error: result.err().map(|e| e.to_string()),
                     },
                 )

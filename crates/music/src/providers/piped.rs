@@ -31,15 +31,21 @@ pub(super) async fn search(
     filter: super::Filter,
 ) -> crate::Result<Vec<Candidate>> {
     let songs = filter != super::Filter::Videos;
-    let mut url = url::Url::parse("https://api.piped.private.coffee/search")?;
-    url.query_pairs_mut()
-        .append_pair("q", q)
-        .append_pair("filter", if songs { "music_songs" } else { "music_videos" });
-    // A failed supplemental pass must not discard valid song matches.
-    let page = match backend.get(url).await {
-        Ok(page) => page,
-        Err(_) if filter != super::Filter::Songs => return Ok(Vec::new()),
-        Err(error) => return Err(error),
+    let request = |kind: &str| -> crate::Result<url::Url> {
+        let mut url = url::Url::parse("https://api.piped.private.coffee/search")?;
+        url.query_pairs_mut()
+            .append_pair("q", q)
+            .append_pair("filter", kind);
+        Ok(url)
+    };
+    let page = if songs {
+        backend.get(request("music_songs")?).await?
+    } else {
+        // Some instances serve regular videos while the music index is unavailable.
+        match backend.get(request("music_videos")?).await {
+            Ok(page) => page,
+            Err(_) => backend.get(request("videos")?).await?,
+        }
     };
     let rows = page["items"]
         .as_array()

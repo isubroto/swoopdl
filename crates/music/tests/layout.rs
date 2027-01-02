@@ -56,3 +56,31 @@ fn spotify_filename_fields_and_utf8_limits() {
     let name = text::filename(&song, &Options::default());
     assert!(name.len() <= 255 && name.ends_with(".mp3"));
 }
+
+#[test]
+fn playlist_numbering_and_track_cover() {
+    let song:Song=serde_json::from_value(serde_json::json!({"name":"Test","artists":["A"],"explicit":false,"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp","list_position":2,"list_length":5,"list_name":"Set","list_author":"DJ","list_cover_url":"list","cover_url":"track"})).unwrap();
+    for retain in [false, true] {
+        let mut rows = [song.clone()];
+        sdl_music::catalog::number_playlist(&mut rows, retain);
+        let f = &rows[0].fields;
+        assert_eq!(f["track_number"], 2);
+        assert_eq!(f["tracks_count"], 5);
+        assert_eq!(f["disc_number"], 1);
+        assert_eq!(f["album_artist"], "DJ");
+        assert_eq!(f["album_name"], "Set");
+        assert_eq!(f["cover_url"], if retain { "track" } else { "list" });
+    }
+}
+#[test]
+fn max_filename_length_preserves_utf8_extension() {
+    let song:Song=serde_json::from_value(serde_json::json!({"name":"Café Café Café","artists":["A"],"explicit":false,"url":"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp"})).unwrap();
+    let mut opts = Options {
+        max_filename_length: 13,
+        ..Default::default()
+    };
+    let name = text::filename(&song, &opts);
+    assert!(name.len() <= 13 && name.ends_with(".mp3"));
+    opts.ascii = true;
+    assert!(text::filename(&song, &opts).is_ascii());
+}

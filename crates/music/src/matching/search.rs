@@ -104,6 +104,15 @@ async fn search(
         })
     };
     let mut isrc_urls = HashSet::new();
+    // A failed supplemental pass must not discard valid song matches.
+    let mut pass_error = None;
+    let mut recover = |error| {
+        if !provider.independent_passes() {
+            return Err(error);
+        }
+        pass_error = Some(error);
+        Ok(Vec::new())
+    };
     if custom.is_none()
         && let Some(code) = song
             .fields
@@ -111,7 +120,10 @@ async fn search(
             .and_then(|v| v.as_str())
             .filter(|s| !s.trim().is_empty())
     {
-        let mut rows = provider.search(code, Filter::Isrc).await?;
+        let mut rows = provider
+            .search(code, Filter::Isrc)
+            .await
+            .or_else(&mut recover)?;
         rows.retain(eligible);
         if let [only] = rows.as_slice()
             && only.verified
@@ -130,7 +142,7 @@ async fn search(
     let mut all = Vec::new();
     let mut views = HashMap::new();
     for filter in [Filter::Songs, Filter::Videos] {
-        let mut rows = provider.search(query, filter).await?;
+        let mut rows = provider.search(query, filter).await.or_else(&mut recover)?;
         rows.retain(eligible);
         if let Some(row) = rows
             .iter()
@@ -160,6 +172,11 @@ async fn search(
         {
             return Ok(found(row, score));
         }
+    }
+    if all.is_empty()
+        && let Some(error) = pass_error
+    {
+        return Err(error);
     }
     Ok(rank(provider, &mut all, &mut views)
         .await

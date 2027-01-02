@@ -58,6 +58,10 @@ pub(crate) struct Live<'a> {
 }
 
 impl SearchProvider for Live<'_> {
+    fn independent_passes(&self) -> bool {
+        self.name == piped::NAME
+    }
+
     fn search<'a>(&'a self, q: &'a str, filter: Filter) -> ProviderFuture<'a, Vec<Candidate>> {
         Box::pin(async move {
             ensure!(!q.trim().is_empty(), "Missing search text");

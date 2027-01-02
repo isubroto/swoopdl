@@ -49,7 +49,7 @@ swoopdl-cli music lyrics synced lines.lrc --json
 Drop a local `.spotdl` file on the desktop window and choose **Load tracks**. The CLI accepts local JSON track arrays and `.spotdl` track arrays or sync snapshots. Local files need no Spotify token. The importer reads saved tracks without running embedded queries.
 
 ```text
-swoopdl-cli music url library.spotdl --json
+swoopdl-cli music url library.spotdl --spotify-only --json
 swoopdl-cli music save library.spotdl --output links.m3u8 --skip-explicit --archive exported.txt
 swoopdl-cli music save tracks.json --save-file library.spotdl
 ```
@@ -57,6 +57,18 @@ swoopdl-cli music save tracks.json --save-file library.spotdl
 An archive is a dedicated text file containing one Spotify track URL per line. An export preserves duplicates within a batch. Swoopdl appends unique URLs after the export succeeds. When all tracks already appear in the archive, it creates no output. Keep the archive separate from the catalog and output.
 
 Use a new output name for each CLI export. The desktop save dialog also accepts `.spotdl` and `.m3u` extensions. Catalog files may contain private fields from their source. Review before sharing. Missing numeric fields in Python-compatible exports default to zero. Unknown fields survive import and export but may be rejected by other readers.
+
+## Audio links and saved matches
+
+`music url` prints matched audio URLs in track order. A saved HTTP or HTTPS `download_url` takes precedence. For fresh matches use the same `--audio`, `--search-query`, `--only-verified-results` and `--dont-filter-results` options as `music match`. JSON results include `url` and `spotify_url`. Use `--spotify-only` for the previous Spotify links or full catalog rows in JSON. This also keeps local catalogs offline.
+
+```text
+swoopdl-cli music save input.json --preload --audio youtube-music,youtube --save-file matched.spotdl
+swoopdl-cli music url matched.spotdl
+swoopdl-cli music url matched.spotdl --spotify-only
+```
+
+Preload resolves all matches before publishing a catalog. A missing match stops publication. Use a private catalog for URLs containing access parameters. Saved links can expire.
 
 ## Spotify API and snapshots
 
@@ -100,7 +112,7 @@ With `--audio youtube-music`, Swoopdl sends the track's ISRC when available, the
 
 Use `--audio youtube-music,youtube,soundcloud,bandcamp,piped,sliderkz` to try providers in order. Both `music match` and `music download` stop at the first eligible match. If a search fails, the next selected provider gets a chance. The search shares track metadata with the selected services.
 
-YouTube and SoundCloud use the installed yt-dlp for metadata searches. SoundCloud also tries a shorter title query. Bandcamp checks individual track details. Piped searches songs and videos separately and returns YouTube links. Slider.kz depends on the availability of its search service. With `--only-verified-results`, providers without verification metadata may return no matches.
+YouTube and SoundCloud use the installed yt-dlp for metadata searches. SoundCloud also tries a shorter title query. Bandcamp checks individual track details. Piped searches songs and videos separately and returns YouTube links. If its music video endpoint fails, Piped tries its regular video search. Both video searches return unverified results. Slider.kz depends on the availability of its search service. With `--only-verified-results`, providers without verification metadata may return no matches.
 
 ```text
 swoopdl-cli music match track.json --audio soundcloud,bandcamp
@@ -168,9 +180,38 @@ swoopdl-cli music sync saved --previous saved.spotdl --output next.spotdl --sour
 
 Use `--directory` for folders. `--output` is a filename template, defaulting to `{artists} - {title}.{output-ext}`. Other fields include `{artist}`, `{album}`, `{album-artist}`, `{genre}`, `{disc-number}`, `{disc-count}`, `{duration}`, `{year}`, `{original-date}`, `{track-number}`, `{tracks-count}`, `{isrc}`, `{track-id}`, `{publisher}`, `{list-length}`, `{list-position}` and `{list-name}`. Missing fields become empty strings. Use `--restrict` to keep filenames in ASCII.
 
-The default overwrite policy is `skip`. Use `--overwrite force` to replace outputs or `--overwrite metadata` to retag existing outputs without re-encoding. The first track owns a duplicate destination name. Include `{track-id}` to distinguish similar names. A failed conversion leaves the original in place. Successful outputs remain after cancellation. Playlists and archives include newly written files only.
+The default overwrite policy is `skip`. Use `--overwrite force` to replace outputs or `--overwrite metadata` to retag existing outputs without re-encoding. The first track owns a duplicate destination name. Include `{track-id}` to distinguish similar names. A failed conversion leaves the original in place. Successful outputs remain after cancellation. By default, playlists and archives include newly written files only.
 
-Sync reports added counts and removed URLs. With both local folders specified, sync imports additions as MP3s before publishing a fresh snapshot. It never deletes audio. A failed import leaves the previous snapshot intact.
+### Library updates
+
+`--scan-for-songs` scans the output tree for Spotify URLs in audio tags. Directory links are skipped. `--detect-formats flac,mp3` checks alternate extensions in order. Omit the values to check all supported formats. Under the default skip policy, detected files can enter the playlist and archive. Force and metadata updates target the requested output path. They leave alternate copies intact.
+
+`--create-skip-file` creates an empty marker such as `Song.mp3.skip` after a successful write. `--respect-skip-file` checks that marker before rendering. Use `--max-filename-length 120` to limit each component to 120 UTF-8 bytes including the extension. Bare `--restrict` and `--restrict strict` keep ASCII letters, numbers, dots, underscores and dashes. `--restrict ascii` transliterates names and preserves spaces. `--restrict none` keeps Unicode and the usual path safeguards.
+
+`--playlist-numbering` uses original list position and length, list name, one disc and available playlist owner and artwork. `--playlist-retain-track-cover` applies the same numbering and keeps each track’s artwork.
+
+```text
+swoopdl-cli music download tracks.spotdl --directory out --scan-for-songs --detect-formats flac,mp3 --m3u --archive done.txt
+swoopdl-cli music convert tracks.spotdl --source originals --directory out --save-file batch.spotdl --print-errors --save-errors failures.txt
+swoopdl-cli music meta tagged --redownload --format flac --directory converted
+```
+
+Audio jobs accept `--save-file` for the selected catalog after archive filtering. Bare `--m3u` uses the first list name or `playlist.m3u8` in the output folder. `--add-unavailable` includes unavailable tracks in the archive and their planned paths in M3U output when available. This can suppress later retries. `--print-errors` repeats failures on stderr and `--save-errors` writes one line per failure to a new file. Failures still cause a nonzero exit.
+
+`meta --redownload` accepts a catalog, a tagged audio file or a folder of tagged audio. For audio input, Swoopdl reads Spotify track URLs from tags, loads metadata and searches the selected providers. Omit `--redownload` and pass `--source` for local stream copying. A directory with one supported format can supply the format automatically.
+
+### Sync ownership
+
+Sync compares a Spotify source or a local catalog with `--previous`. With both local folders specified, sync imports additions as MP3s before publishing a fresh snapshot. A failed import leaves the previous snapshot intact. By default, existing files stay in place. `--sync-without-deleting` makes this explicit.
+
+```text
+swoopdl-cli music sync current.json --source originals --directory out --output first.spotdl --generate-lrc
+swoopdl-cli music sync current.json --previous first.spotdl --directory out --output second.spotdl --sync-rename
+```
+
+`--sync-rename` updates filenames for changed titles or artists. It uses hard links and requires filesystem support. `--sync-delete` removes audio absent from the new selection. Filtering tracks can therefore cause removals. Add `--sync-remove-lrc` to include owned lyrics in either operation.
+
+Swoopdl records files it created under the app data folder in `music-sync`. Ownership requires a matching snapshot path, snapshot digest, output directory and file digest. Keep the previous snapshot in place. Imported catalogs and earlier snapshots without a receipt grant no authority over existing files. Modified files, links, conflicting targets and paths outside the output folder are refused.
 
 For album folders, use `--output "{artist}/{album}/{title}.{output-ext}"`. Only template separators create folders. Each folder needs a nonempty name. The CLI reports existing files and duplicate paths separately. JSON results include `skip_reason`.
 

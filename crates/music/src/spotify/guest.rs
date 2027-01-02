@@ -169,6 +169,19 @@ impl Guest {
                     .insert("list_position".into(), json!(offset + i + 1));
                 song.fields.insert("list_length".into(), json!(n));
                 song.fields.insert("list_name".into(), list["name"].clone());
+                if kind == "playlist" {
+                    for (key, v) in [
+                        ("list_author", &list["ownerV2"]["data"]["name"]),
+                        (
+                            "list_cover_url",
+                            &list["images"]["items"][0]["sources"][0]["url"],
+                        ),
+                    ] {
+                        if v.is_string() {
+                            song.fields.insert(key.into(), v.clone());
+                        }
+                    }
+                }
                 song.fields.insert(
                     "list_url".into(),
                     json!(format!(

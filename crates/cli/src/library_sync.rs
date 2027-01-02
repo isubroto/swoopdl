@@ -14,6 +14,8 @@ use std::{
 
 #[derive(clap::Args, Default)]
 pub(super) struct Changes {
+    #[arg(long, requires = "source")]
+    ffmpeg: Option<PathBuf>,
     /// Remove unchanged files created by a previous sync in this directory.
     #[arg(long,requires_all=["previous","directory"],conflicts_with="sync_without_deleting")]
     sync_delete: bool,
@@ -254,9 +256,13 @@ impl Sync {
                     generate_lrc: self.changes.generate_lrc,
                     ..Default::default()
                 };
-                let rows = job
-                    .run_with_metadata(additions.into_iter().cloned().collect(), settings)
-                    .await?;
+                let rows = super::music_config::render(
+                    job,
+                    additions.into_iter().cloned().collect(),
+                    settings,
+                    self.changes.ffmpeg.as_deref(),
+                )
+                .await?;
                 for row in rows {
                     if let Some(error) = row.error {
                         anyhow::bail!("Snapshot not advanced: {error}")

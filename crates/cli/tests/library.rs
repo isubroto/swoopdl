@@ -42,6 +42,37 @@ fn sync_owned_audio_and_library_files() -> anyhow::Result<()> {
     let out = path("audio");
     let input = input.to_str().unwrap();
     let ok = ExitCode::SUCCESS;
+    assert_eq!(run(&["--generate-config"]), ok);
+    assert_eq!(run(&["--generate-config"]), ExitCode::FAILURE);
+    let config = sdl_ipc::data_dir().unwrap().join("music/config.json");
+    let mut settings: serde_json::Value = serde_json::from_slice(&fs::read(&config)?)?;
+    settings["format"] = json!("flac");
+    settings["output"] = json!("{title}.{output-ext}");
+    fs::write(&config, serde_json::to_vec(&settings)?)?;
+    assert_eq!(
+        run(&[
+            "convert",
+            input,
+            "--config",
+            "--source",
+            &src,
+            "--directory",
+            &path("custom"),
+            "--ffmpeg",
+            tool.exe.to_str().unwrap(),
+            "--profile",
+            "--log-level",
+            "INFO"
+        ]),
+        ok
+    );
+    assert!(dir.join("custom/First.flac").is_file());
+    assert_eq!(
+        sdl_tools::ffmpeg::installed(&sdl_tools::tools_dir().unwrap())
+            .unwrap()
+            .exe,
+        tool.exe
+    );
     assert_eq!(
         run(&[
             "save",

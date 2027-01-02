@@ -23,6 +23,52 @@ For browser login register `http://127.0.0.1:8888/callback` as the app redirect 
 
 Caching is opt-in. `--use-cache-file` saves individual track lookups under `.swoopdl-spotify.tracks`. Cached metadata may become stale. Collections are fetched fresh. With credentials, the app stores a random keychain reference in `.swoopdl-spotify`. `--cache-path PATH` selects another reference file and changes the metadata directory to `PATH.tracks`. Secrets stay in the system keychain. Reuse the same client ID and cache options for subsequent logins. Use `--use-official-api` to select a previously cached direct token. `--no-cache` disables persistent caching. Remote automation never uses CLI credentials.
 
+## Music configuration and tools
+
+Music settings are opt-in. Generate a file once, edit the JSON, then select it on each command.
+
+```text
+swoopdl-cli music --generate-config
+swoopdl-cli music download library.spotdl --config
+swoopdl-cli music --generate-config local.json
+swoopdl-cli music --config=local.json download library.spotdl --threads 2
+swoopdl-cli music convert track.json --source own.wav --ffmpeg "/path/to/ffmpeg"
+swoopdl-cli music --download-ffmpeg
+swoopdl-cli music --download-deno
+swoopdl-cli music --check-for-updates
+swoopdl-cli music --version
+```
+
+The default file is `music/config.json` under Swoopdl’s data folder. Use `--config=PATH` for a different file. Generation refuses to overwrite existing files. Only load trusted files. Paths resolve from the current working directory. Existing commands without `--config` retain their defaults.
+
+Use a flat JSON object up to 1 MiB with snake_case option names. For example, `{"format":"flac","threads":2,"audio_providers":["youtube-music","youtube"],"filter_results":true}`. Explicit arguments take precedence. Only settings applicable to the command are used. Supply required inputs, local sources and export destinations on the command line. The `output` setting is a filename template for audio jobs. A false `filter_results` selects `--dont-filter-results`. Null entries and empty lists leave defaults unchanged.
+
+The generated template lists accepted settings. Credentials, client IDs, user authentication, proxies, cookie files, cache paths, web options and `load_config` from spotDL are ignored. Supply them through the supported CLI or keychain options. Unknown non-null keys are rejected. A custom executable path requires explicit `--ffmpeg`. The value `ffmpeg` uses normal app discovery. An explicit path is checked with `-version` and applies only to the current job. Choose an executable you trust.
+
+`--download-ffmpeg` uses the existing `install-ffmpeg` command and platform rules. `--download-deno` installs Deno 2.9.10 from a pinned SHA-256 archive on Windows, Linux or macOS for x86-64 or ARM64. The managed runtime is a fallback for yt-dlp. Existing system runtimes take precedence. Neither installer changes the system PATH.
+
+`--log-level DEBUG` prints command start and completion to stderr. `INFO` prints completion. Higher thresholds suppress these diagnostics. Errors and normal results keep their usual channels. `--log-format` accepts `{level}`, `{message}`, `%(levelname)s` and `%(message)s`. `--profile` reports elapsed milliseconds on stderr. `--simple-tui` selects the existing line-oriented output. `--check-for-updates` queries the desktop release feed without installing an update. `--version` reports the Swoopdl version.
+
+### spotDL option coverage
+
+| Status | Options | Swoopdl behavior |
+| --- | --- | --- |
+| Supported | `--config`, `--generate-config` | Explicit music settings |
+| Supported | `--audio`, `--search-query`, `--only-verified-results`, `--dont-filter-results` | Provider matching |
+| Supported | `--user-auth`, `--client-id`, `--client-secret`, `--auth-token`, `--headless`, `--max-retries`, `--use-official-api` | Spotify access |
+| Mapped | `--cache-path`, `--no-cache`, `--use-cache-file` | Keychain references and track metadata cache |
+| Supported | `--album-type`, `--fetch-albums`, `--ignore-albums`, `--skip-explicit`, `--playlist-numbering`, `--playlist-retain-track-cover` | Catalog filtering and tags |
+| Supported | `--format`, `--bitrate`, `--threads`, `--output`, `--id3-separator`, `--lyrics`, `--genius-access-token`, `--generate-lrc`, `--skip-album-art`, `--force-update-metadata`, `--ytm-data` | Audio and metadata options |
+| Supported | `--cookie-file`, `--proxy`, `--sponsor-block` | Provider transfers |
+| Mapped | `--ffmpeg-args`, `--yt-dlp-args` | Validated argument subsets |
+| Mapped | `--ffmpeg`, `--download-ffmpeg`, `--download-deno` | Per-job FFmpeg path and managed installers |
+| Supported | `--create-skip-file`, `--respect-skip-file`, `--print-errors`, `--save-errors`, `--preload`, `--add-unavailable` | Library jobs |
+| Mapped | `--scan-for-songs`, `--detect-formats`, `--overwrite`, `--redownload`, `--restrict`, `--max-filename-length` | Local library safeguards and UTF-8 filename limits |
+| Mapped | `--m3u`, `--archive`, `--save-file` | Fresh playlists, URL archive and catalog exports |
+| Mapped | `--sync-without-deleting`, `--sync-remove-lrc` | Explicit ownership-checked sync changes |
+| Mapped | `--log-level`, `--log-format`, `--simple-tui`, `--profile`, `--check-for-updates`, `--version`, `-v` | Swoopdl diagnostics, release feed and version |
+| Unsupported | `--host`, `--port`, `--keep-alive`, `--enable-tls`, `--key-file`, `--cert-file`, `--ca-file`, `--allowed-origins`, `--keep-sessions`, `--web-use-output-dir` | spotDL web server options have no music CLI equivalent |
+
 ## Local provider files
 
 Use `music inspect` with a saved JSON response. It prints one row per recognized item, preserves source order and skips malformed entries. With `--json`, each line includes the provider, result ID, title, author, artists, duration in seconds, album, views, explicit flag and verification status when available.

@@ -240,7 +240,12 @@ fn main() -> std::process::ExitCode {
         #[cfg(windows)]
         win32::cli_console(cli.launcher);
         // Downloads go through the debrid accounts of Options → Accounts (#44).
-        return sdl_cli::main_with(cli.args, Some(&debrid::CliAccounts));
+        return sdl_cli::main_with_updates(cli.args, Some(&debrid::CliAccounts), || async {
+            Ok(match help::latest().await.map_err(anyhow::Error::msg)? {
+                help::Found::Latest => None,
+                help::Found::Newer(release) => Some(release.version),
+            })
+        });
     }
     // The Windows uninstaller, when the user chose to remove the data too: SDL's sign-ins leave
     // the system's keychain with it (#44).

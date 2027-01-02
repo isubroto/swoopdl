@@ -127,6 +127,9 @@ impl From<TransferArgs> for sdl_tools::video::audio::Options {
 
 #[derive(clap::Args)]
 struct AudioArgs {
+    /// Use this FFmpeg executable for this command only.
+    #[arg(long)]
+    ffmpeg: Option<PathBuf>,
     /// Spotify link, saved, search:query, or local catalog.
     input: String,
     #[arg(long, default_value = ".")]
@@ -197,6 +200,7 @@ struct AudioArgs {
 
 mod library;
 mod library_sync;
+mod music_config;
 mod spotify;
 enum AudioMode {
     Convert,
@@ -327,7 +331,7 @@ async fn process_audio(
     let mut completed = Vec::new();
     let mut files = Vec::new();
     let job_detect = job.opts.scan_for_songs || !job.opts.detect_formats.is_empty();
-    let rows = job.run_with_metadata(tracks.clone(), settings).await?;
+    let rows = music_config::render(job, tracks.clone(), settings, args.ffmpeg.as_deref()).await?;
     for (row, song) in rows.into_iter().zip(&tracks) {
         let detected = row.skipped
             && job_detect
@@ -374,6 +378,18 @@ async fn process_audio(
 
 #[derive(Subcommand)]
 enum Music {
+    /// Write a new settings file without credentials.
+    #[command(long_flag = "generate-config")]
+    GenerateConfig { path: Option<PathBuf> },
+    /// Install FFmpeg using Swoopdl's verified installer.
+    #[command(long_flag = "download-ffmpeg")]
+    DownloadFfmpeg,
+    /// Install the checksum-pinned Deno runtime.
+    #[command(long_flag = "download-deno")]
+    DownloadDeno,
+    /// Check the desktop app's configured release feed.
+    #[command(long_flag = "check-for-updates")]
+    CheckForUpdates,
     /// Rank a saved response or search live with --audio.
     Match {
         input: String,
@@ -454,7 +470,10 @@ enum Music {
 #[derive(Subcommand)]
 enum Cmd {
     /// Look up Spotify metadata, manage catalogs or process audio.
+    #[command(version, disable_version_flag = true)]
     Music {
+        #[command(flatten)]
+        controls: Box<music_config::Controls>,
         #[command(flatten)]
         spotify: Box<spotify::Args>,
         #[command(subcommand)]
@@ -896,10 +915,71 @@ pub fn main(args: Vec<OsString>) -> ExitCode {
 
 /// [`main`], downloading through the app's debrid `accounts` (#44).
 pub fn main_with(args: Vec<OsString>, accounts: Option<&dyn Accounts>) -> ExitCode {
-    let cli = Cli::parse_from(std::iter::once(OsString::from(NAME)).chain(args));
+    main_with_updates(args, accounts, || async {
+        anyhow::bail!("Update check requires the desktop app")
+    })
+}
+
+/// The desktop host supplies its existing release feed and network policy.
+pub fn main_with_updates<F: Future<Output = anyhow::Result<Option<String>>>>(
+    args: Vec<OsString>,
+    accounts: Option<&dyn Accounts>,
+    check: impl FnOnce() -> F,
+) -> ExitCode {
+    let json = args.iter().any(|a| a == "--json");
+    let cli = match music_config::parse(args) {
+        Ok(cli) => cli,
+        Err(error) => {
+            if let Some(e) = error.downcast_ref::<clap::Error>() {
+                e.exit();
+            }
+            if json {
+                emit(json!({"error":error.to_string()}))
+            } else {
+                eprintln!("Error: {error}")
+            }
+            return ExitCode::FAILURE;
+        }
+    };
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
     let json = cli.json;
-    match rt.block_on(run(cli.cmd, json, accounts)) {
+    let controls = if let Cmd::Music { controls, .. } = &cli.cmd {
+        Some(controls.as_ref().clone())
+    } else {
+        None
+    };
+    let start = Instant::now();
+    if let Some(c) = &controls {
+        c.log("DEBUG", "Starting music command");
+    }
+    let result = if matches!(
+        cli.cmd,
+        Cmd::Music {
+            action: Music::CheckForUpdates,
+            ..
+        }
+    ) {
+        rt.block_on(check()).map(|latest| {
+            if json {
+                emit(json!({"current":env!("CARGO_PKG_VERSION"),"update":latest}));
+            } else if let Some(version) = latest {
+                println!("Swoopdl {version} available");
+            } else {
+                println!("Swoopdl is up to date");
+            }
+        })
+    } else {
+        rt.block_on(run(cli.cmd, json, accounts))
+    };
+    if let Some(c) = &controls {
+        if c.profile {
+            eprintln!("music elapsed_ms={}", start.elapsed().as_millis());
+        }
+        if result.is_ok() {
+            c.log("INFO", "Music command completed");
+        }
+    }
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is::<Reported>() => ExitCode::FAILURE,
         Err(e) => {
@@ -915,10 +995,23 @@ pub fn main_with(args: Vec<OsString>, accounts: Option<&dyn Accounts>) -> ExitCo
 
 async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::Result<()> {
     match cmd {
-        Cmd::Music { spotify, action } => {
+        Cmd::Music {
+            spotify, action, ..
+        } => {
+            match action {
+                Music::GenerateConfig { path } => return music_config::generate(path, json),
+                Music::DownloadFfmpeg => return music_config::install(false, json).await,
+                Music::DownloadDeno => return music_config::install(true, json).await,
+                Music::CheckForUpdates => anyhow::bail!("Update check requires the desktop app"),
+                _ => {}
+            }
             let access = spotify.access(accounts).await?;
 
             let (url, skip, output, archive, search, spotify_only) = match action {
+                Music::GenerateConfig { .. }
+                | Music::DownloadFfmpeg
+                | Music::DownloadDeno
+                | Music::CheckForUpdates => unreachable!(),
                 Music::Meta(args) => {
                     let mut audio = args.audio;
                     let source = if args.redownload {
@@ -1234,21 +1327,7 @@ async fn run(cmd: Cmd, json: bool, accounts: Option<&dyn Accounts>) -> anyhow::R
             }
             Ok(())
         }
-        Cmd::InstallFfmpeg => {
-            let dir = sdl_tools::tools_dir().ok_or_else(|| anyhow::anyhow!("no data folder"))?;
-            let i = sdl_tools::ffmpeg::install_latest(&dir, &sdl_tools::net(Proxy::System), None)
-                .await?;
-            if json {
-                emit(json!({ "tool": "ffmpeg", "version": i.version, "path": i.exe }));
-            } else {
-                println!(
-                    "ffmpeg {} verified and installed: {}",
-                    i.version,
-                    i.exe.display()
-                );
-            }
-            Ok(())
-        }
+        Cmd::InstallFfmpeg => music_config::install(false, json).await,
         Cmd::InstallGalleryDl => {
             let dir = sdl_tools::tools_dir().ok_or_else(|| anyhow::anyhow!("no data folder"))?;
             let i = sdl_tools::gallery::install_latest(&dir, &sdl_tools::net(Proxy::System), None)

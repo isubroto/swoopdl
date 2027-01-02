@@ -498,14 +498,14 @@ impl Job {
         let tool = crate::tools_dir()
             .and_then(|dir| crate::ffmpeg::installed(&dir))
             .context("Install FFmpeg in Swoopdl first")?;
-        self.run_inner(tool, tracks, settings).await
+        self.run_with_tool(tool, tracks, settings).await
     }
 
     pub async fn run(self, tool: crate::Installed, tracks: Vec<Song>) -> Result<Vec<Outcome>> {
-        self.run_inner(tool, tracks, Metadata::default()).await
+        self.run_with_tool(tool, tracks, Metadata::default()).await
     }
 
-    async fn run_inner(
+    pub async fn run_with_tool(
         self,
         tool: crate::Installed,
         tracks: Vec<Song>,

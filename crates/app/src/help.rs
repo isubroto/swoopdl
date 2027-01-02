@@ -201,7 +201,7 @@ pub fn check(rt: &tokio::runtime::Handle, ctx: &egui::Context) -> Slot {
     slot
 }
 
-async fn latest() -> Result<Found, String> {
+pub(crate) async fn latest() -> Result<Found, String> {
     // SDL_UPDATE_FEED: another address for the latest release (tests of Update now, as
     // SDL_DATA_DIR is for a separate list).
     let override_feed = std::env::var("SDL_UPDATE_FEED").ok();

@@ -730,6 +730,7 @@ pub(crate) fn youtube_runtime() -> Option<(&'static str, PathBuf)> {
     program_in(&dirs, "deno")
         .map(|path| ("deno", path))
         .or_else(|| js_runtime(&dirs, home.as_deref()))
+        .or_else(|| crate::deno::installed().map(|path| ("deno", path)))
 }
 
 /// The folders of `path` (a PATH value) a helper can walk, in their order (#508): yt-dlp looks
@@ -822,6 +823,13 @@ fn js_runtime_args() -> &'static [String] {
             .unwrap_or_default();
         let home = std::env::var_os("HOME").map(PathBuf::from);
         js_runtime(&dirs, home.as_deref())
+            .or_else(|| {
+                if program_in(&dirs, "deno").is_none() {
+                    crate::deno::installed().map(|path| ("deno", path))
+                } else {
+                    None
+                }
+            })
             .map(|(name, path)| {
                 vec![
                     "--js-runtimes".to_owned(),
